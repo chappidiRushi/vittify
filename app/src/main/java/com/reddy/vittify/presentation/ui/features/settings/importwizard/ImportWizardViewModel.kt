@@ -169,6 +169,26 @@ class ImportWizardViewModel @Inject constructor(
         return imported.map { item ->
             val cleanName = item.name.trim().lowercase(Locale.ROOT)
 
+            // If this is a subcategory (has a parentCategoryName), match against subcategories only
+            if (!item.parentCategoryName.isNullOrBlank()) {
+                val exactSub = appSubcats.firstOrNull { it.name.trim().lowercase(Locale.ROOT) == cleanName }
+                if (exactSub != null) {
+                    val parent = appCats.firstOrNull { it.id == exactSub.categoryId }
+                    return@map item.copy(
+                        matchStatus = CategoryMatchStatus.EXACT_MATCH,
+                        mappedCategoryId = exactSub.categoryId,
+                        mappedCategoryName = parent?.name,
+                        mappedSubcategoryId = exactSub.id,
+                        mappedSubcategoryName = exactSub.name,
+                        createAsNew = false
+                    )
+                }
+                return@map item.copy(
+                    matchStatus = CategoryMatchStatus.NEW_CATEGORY,
+                    createAsNew = true
+                )
+            }
+
             // 1. Exact match on parent category
             val exactCat = appCats.firstOrNull { it.name.trim().lowercase(Locale.ROOT) == cleanName }
             if (exactCat != null) {
