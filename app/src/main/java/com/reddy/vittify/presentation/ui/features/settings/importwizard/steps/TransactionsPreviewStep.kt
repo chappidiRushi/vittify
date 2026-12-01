@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
@@ -292,28 +294,164 @@ private fun TransactionPreviewListItem(
             )
         },
         supporting = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = transaction.dateTime.format(dateFormatter),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "•",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                )
-                Text(
-                    text = transaction.categoryName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isTransfer) Color(0xFF9C27B0) else MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = transaction.dateTime.format(dateFormatter),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                    )
+                    Text(
+                        text = transaction.categoryName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isTransfer) Color(0xFF9C27B0) else MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                if (isTransfer) {
+                    val fromTitle = mappedAccount?.displayTitle ?: (transaction.originalBankName ?: "From")
+                    val toTitle = mappedToAccount?.displayTitle ?: (transaction.toBankName ?: "To")
+                    val transferColor = Color(0xFF9C27B0)
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // From Account Pill
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            Surface(
+                                shape = MaterialTheme.shapes.extraSmall,
+                                color = if (mappedAccount != null) transferColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.clickable { accountDropdownExpanded = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = fromTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (mappedAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "Select source account",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = if (mappedAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = accountDropdownExpanded,
+                                onDismissRequest = { accountDropdownExpanded = false }
+                            ) {
+                                accounts.forEach { acc ->
+                                    val isSelected = acc.id == transaction.mappedAccountId
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = acc.displayTitle,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.AccountBalance,
+                                                contentDescription = null,
+                                                tint = if (isSelected) transferColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            onMapAccount(acc.id)
+                                            accountDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = transferColor
+                        )
+
+                        // To Account Pill
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            Surface(
+                                shape = MaterialTheme.shapes.extraSmall,
+                                color = if (mappedToAccount != null) transferColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.clickable { toAccountDropdownExpanded = true }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = toTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (mappedToAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDropDown,
+                                        contentDescription = "Select destination account",
+                                        modifier = Modifier.size(14.dp),
+                                        tint = if (mappedToAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = toAccountDropdownExpanded,
+                                onDismissRequest = { toAccountDropdownExpanded = false }
+                            ) {
+                                accounts.forEach { acc ->
+                                    val isSelected = acc.id == transaction.mappedToAccountId
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = acc.displayTitle,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.AccountBalance,
+                                                contentDescription = null,
+                                                tint = if (isSelected) transferColor else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            onMapToAccount(acc.id)
+                                            toAccountDropdownExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         trailing = {
@@ -336,78 +474,7 @@ private fun TransactionPreviewListItem(
                     color = amountColor
                 )
 
-                if (isTransfer) {
-                    // Transfer account pill: From -> To
-                    Box {
-                        val fromTitle = mappedAccount?.displayTitle ?: (transaction.originalBankName ?: "From")
-                        val toTitle = mappedToAccount?.displayTitle ?: (transaction.toBankName ?: "To")
-
-                        Surface(
-                            shape = MaterialTheme.shapes.extraSmall,
-                            color = Color(0xFF9C27B0).copy(alpha = 0.12f),
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .clickable { accountDropdownExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = 140.dp)
-                                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = "$fromTitle → $toTitle",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF9C27B0),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = Color(0xFF9C27B0)
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = accountDropdownExpanded,
-                            onDismissRequest = { accountDropdownExpanded = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Transfer Source Account (From):", fontWeight = FontWeight.Bold) },
-                                onClick = {}
-                            )
-                            accounts.forEach { acc ->
-                                DropdownMenuItem(
-                                    text = { Text("From: ${acc.displayTitle}") },
-                                    leadingIcon = { Icon(Icons.Rounded.AccountBalance, contentDescription = null) },
-                                    onClick = {
-                                        onMapAccount(acc.id)
-                                        accountDropdownExpanded = false
-                                    }
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Transfer Target Account (To):", fontWeight = FontWeight.Bold) },
-                                onClick = {}
-                            )
-                            accounts.forEach { acc ->
-                                DropdownMenuItem(
-                                    text = { Text("To: ${acc.displayTitle}") },
-                                    leadingIcon = { Icon(Icons.Rounded.AccountBalance, contentDescription = null) },
-                                    onClick = {
-                                        onMapToAccount(acc.id)
-                                        accountDropdownExpanded = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                } else {
+                if (!isTransfer) {
                     // Non-transfer single account pill
                     Box {
                         Surface(
