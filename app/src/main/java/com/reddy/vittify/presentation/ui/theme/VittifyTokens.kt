@@ -7,14 +7,16 @@ import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 /**
- * Dynamic Material 3 Expressive centralized surface and geometry tokens for Vittify.
- * Adjustments in Settings > Appearance immediately update all components consuming these tokens.
+ * Legacy surface token model retained for un-migrated screens.
+ * New components must consume [VittifyTheme] directly.
  */
 data class VittifySurfaceTokens(
     val surfaceOpacity: Float = 0.85f,
@@ -26,10 +28,7 @@ data class VittifySurfaceTokens(
 
 val LocalVittifyTokens = compositionLocalOf { VittifySurfaceTokens() }
 
-/**
- * Material 3 Expressive centralized spacing tokens for Vittify
- * strictly following GEMINI.md standards.
- */
+@Deprecated("Use VittifyTheme.spacing instead", ReplaceWith("VittifyTheme.spacing", "com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme"))
 object VittifySpacing {
     val micro = 4.dp
     val tight = 8.dp
@@ -41,148 +40,65 @@ object VittifySpacing {
     val hero = 32.dp
     val huge = 48.dp
 
-    // Dynamic scaled spacing tokens responding to paddingScale
-    val scaledMicro: Dp
-        @Composable get() = (4f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledTight: Dp
-        @Composable get() = (8f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledCompact: Dp
-        @Composable get() = (12f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledStandard: Dp
-        @Composable get() = (16f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledComfortable: Dp
-        @Composable get() = (20f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledSection: Dp
-        @Composable get() = (24f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledExpressive: Dp
-        @Composable get() = (28f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledHero: Dp
-        @Composable get() = (32f * LocalVittifyTokens.current.paddingScale).dp
-
-    val scaledHuge: Dp
-        @Composable get() = (48f * LocalVittifyTokens.current.paddingScale).dp
+    val scaledMicro: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledMicro
+    val scaledTight: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledTight
+    val scaledCompact: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledCompact
+    val scaledStandard: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledStandard
+    val scaledComfortable: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledComfortable
+    val scaledSection: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledSection
+    val scaledExpressive: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledExpressive
+    val scaledHero: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledHero
+    val scaledHuge: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.scaledHuge
 
     @Composable
-    fun scaled(base: Dp): Dp = (base.value * LocalVittifyTokens.current.paddingScale).dp
+    @ReadOnlyComposable
+    fun scaled(base: Dp): Dp = VittifyTheme.spacing.scaled(base)
 }
 
-/**
- * Dynamic squircle geometry respecting the global corner radius scale.
- */
+@Deprecated("Use VittifyTheme.shapes instead", ReplaceWith("VittifyTheme.shapes", "com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme"))
 object VittifyShapes {
-    private val heroBase = 28.dp
-    private val platterBase = 28.dp
-    private val inputBase = 16.dp
-    private val buttonBase = 18.dp
-    private val bottomSheetBase = 32.dp
-    private val dialogBase = 28.dp
-
-    // 28dp squircle for hero balances and modular widgets
     val hero: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            return RoundedCornerShape((heroBase.value * scale).dp)
-        }
-
-    // 28dp squircle for grouped platters and content islands
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.hero as RoundedCornerShape
     val platter: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            return RoundedCornerShape((platterBase.value * scale).dp)
-        }
-
-    // 16dp squircle for inputs, search bars, and nested pickers
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.platter as RoundedCornerShape
     val input: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            return RoundedCornerShape((inputBase.value * scale).dp)
-        }
-
-    // 18dp squircle for buttons and primary CTAs
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.input as RoundedCornerShape
     val button: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            return RoundedCornerShape((buttonBase.value * scale).dp)
-        }
-
-    // 50dp / capsule for pills, chips, and tags
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.button as RoundedCornerShape
     val pill = CircleShape
-
-    // 32dp top corners for bottom sheets
     val bottomSheet: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            val r = (bottomSheetBase.value * scale).dp
-            return RoundedCornerShape(topStart = r, topEnd = r)
-        }
-
-    // 28dp squircle for dialogs
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.bottomSheet as RoundedCornerShape
     val dialog: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            return RoundedCornerShape((dialogBase.value * scale).dp)
-        }
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.dialog as RoundedCornerShape
     val small: RoundedCornerShape
-        @Composable get() = scaled(8.dp)
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.small as RoundedCornerShape
     val medium: RoundedCornerShape
-        @Composable get() = scaled(16.dp)
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.medium as RoundedCornerShape
     val large: RoundedCornerShape
-        @Composable get() = scaled(24.dp)
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.large as RoundedCornerShape
     val extraLarge: RoundedCornerShape
-        @Composable get() = scaled(32.dp)
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.extraLarge as RoundedCornerShape
     val card: RoundedCornerShape
-        @Composable get() = platter
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.platter as RoundedCornerShape
 
-    // Dynamic list item shapes respecting cornerRadiusScale
     val listTop: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            val large = (24f * scale).dp
-            val small = (4f * scale).dp
-            return RoundedCornerShape(topStart = large, topEnd = large, bottomStart = small, bottomEnd = small)
-        }
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.listTop as RoundedCornerShape
     val listMiddle: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            val small = (4f * scale).dp
-            return RoundedCornerShape(small)
-        }
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.listMiddle as RoundedCornerShape
     val listBottom: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            val large = (24f * scale).dp
-            val small = (4f * scale).dp
-            return RoundedCornerShape(topStart = small, topEnd = small, bottomStart = large, bottomEnd = large)
-        }
-
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.listBottom as RoundedCornerShape
     val listSingle: RoundedCornerShape
-        @Composable get() {
-            val scale = LocalVittifyTokens.current.cornerRadiusScale
-            val large = (24f * scale).dp
-            return RoundedCornerShape(large)
-        }
+        @Composable @ReadOnlyComposable get() = VittifyTheme.shapes.listSingle as RoundedCornerShape
 
     @Composable
+    @ReadOnlyComposable
     fun scaled(radius: Dp): RoundedCornerShape {
         val scale = LocalVittifyTokens.current.cornerRadiusScale
         return RoundedCornerShape((radius.value * scale).dp)
     }
 
     @Composable
+    @ReadOnlyComposable
     fun scaled(
         topStart: Dp = 0.dp,
         topEnd: Dp = 0.dp,
@@ -199,124 +115,67 @@ object VittifyShapes {
     }
 }
 
-/**
- * Dynamic surface and border styling driven by LocalVittifyTokens.
- */
+@Deprecated("Use VittifyTheme surface helpers instead", ReplaceWith("VittifyTheme", "com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme"))
 object VittifySurface {
-    val platterAlpha: Float
-        @Composable get() = LocalVittifyTokens.current.surfaceOpacity
-
-    val platterCardAlpha: Float
-        @Composable get() = LocalVittifyTokens.current.surfaceOpacity
-
-    val borderThickness: Dp
-        @Composable get() = LocalVittifyTokens.current.borderThickness
-
-    val borderOpacity: Float
-        @Composable get() = LocalVittifyTokens.current.borderOpacity
-
-    val cornerRadiusScale: Float
-        @Composable get() = LocalVittifyTokens.current.cornerRadiusScale
-
-    val paddingScale: Float
-        @Composable get() = LocalVittifyTokens.current.paddingScale
-
+    val platterAlpha: Float @Composable @ReadOnlyComposable get() = VittifyTheme.alpha.surfaceOpacity
+    val platterCardAlpha: Float @Composable @ReadOnlyComposable get() = VittifyTheme.alpha.surfaceOpacity
+    val borderThickness: Dp @Composable @ReadOnlyComposable get() = VittifyTheme.current.borderThickness
+    val borderOpacity: Float @Composable @ReadOnlyComposable get() = VittifyTheme.alpha.borderOpacity
+    val cornerRadiusScale: Float @Composable @ReadOnlyComposable get() = LocalVittifyTokens.current.cornerRadiusScale
+    val paddingScale: Float @Composable @ReadOnlyComposable get() = VittifyTheme.spacing.paddingScale
     val dividerAlpha = 0.20f
 
-    @Composable
-    fun surfaceContainerLowestColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun surfaceContainerLowestColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLowest)
 
-    @Composable
-    fun surfaceContainerLowColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun surfaceContainerLowColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow)
 
-    @Composable
-    fun platterContainerColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun platterContainerColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
 
-    @Composable
-    fun platterCardColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun platterCardColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerHigh)
 
-    @Composable
-    fun surfaceContainerColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun surfaceContainerColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
 
-    @Composable
-    fun surfaceContainerHighColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun surfaceContainerHighColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerHigh)
 
-    @Composable
-    fun surfaceContainerHighestColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun surfaceContainerHighestColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerHighest)
 
-    @Composable
-    fun surfaceColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.surface.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun surfaceColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surface)
 
-    @Composable
-    fun primaryContainerColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.primaryContainer.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun primaryContainerColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.primaryContainer)
 
-    @Composable
-    fun secondaryContainerColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.secondaryContainer.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun secondaryContainerColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.secondaryContainer)
 
-    @Composable
-    fun tertiaryContainerColor(): Color {
-        val tokens = LocalVittifyTokens.current
-        return MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = tokens.surfaceOpacity)
-    }
+    @Composable @ReadOnlyComposable
+    fun tertiaryContainerColor(): Color = VittifyTheme.platterColor(MaterialTheme.colorScheme.tertiaryContainer)
 
-    @Composable
-    fun platterBorder(strokeColor: Color? = null): BorderStroke? {
-        val tokens = LocalVittifyTokens.current
-        if (tokens.borderThickness <= 0.dp || tokens.borderOpacity <= 0f) return null
-        val baseColor = strokeColor ?: MaterialTheme.colorScheme.outlineVariant
-        return BorderStroke(
-            width = tokens.borderThickness,
-            color = baseColor.copy(alpha = tokens.borderOpacity)
-        )
-    }
+    @Composable @ReadOnlyComposable
+    fun platterBorder(strokeColor: Color? = null): BorderStroke? = VittifyTheme.platterBorder(strokeColor)
 
-    @Composable
-    fun cardBorder(strokeColor: Color? = null): BorderStroke? = platterBorder(strokeColor)
+    @Composable @ReadOnlyComposable
+    fun cardBorder(strokeColor: Color? = null): BorderStroke? = VittifyTheme.platterBorder(strokeColor)
 
-    @Composable
-    fun inputBorder(strokeColor: Color? = null): BorderStroke? = platterBorder(strokeColor)
+    @Composable @ReadOnlyComposable
+    fun inputBorder(strokeColor: Color? = null): BorderStroke? = VittifyTheme.platterBorder(strokeColor)
 
     @Composable
     fun cardColors(
         containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor: Color = MaterialTheme.colorScheme.onSurface
     ): CardColors = CardDefaults.cardColors(
-        containerColor = containerColor.copy(alpha = LocalVittifyTokens.current.surfaceOpacity),
+        containerColor = VittifyTheme.platterColor(containerColor),
         contentColor = contentColor
     )
 
-    @Composable
-    fun dividerColor(): Color {
-        return MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha)
-    }
+    @Composable @ReadOnlyComposable
+    fun dividerColor(): Color = VittifyTheme.dividerColor()
 }

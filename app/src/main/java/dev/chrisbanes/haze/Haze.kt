@@ -16,17 +16,21 @@ import androidx.compose.ui.unit.dp
  * delivering 60/120 FPS performance while maintaining translucent surface theming.
  */
 
+@Deprecated("Removed in redesign; do not use in new components")
 @RequiresOptIn(message = "This is an experimental Haze API.")
 @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)
 @Retention(AnnotationRetention.BINARY)
 annotation class ExperimentalHazeApi
 
+@Deprecated("Removed in redesign; do not use in new components")
 @Stable
 class HazeState(val areas: List<Any> = emptyList())
 
+@Deprecated("Removed in redesign; do not use in new components")
 @Composable
 fun rememberHazeState(): HazeState = remember { HazeState() }
 
+@Deprecated("Removed in redesign; do not use in new components")
 @Stable
 fun Modifier.hazeSource(
     state: HazeState,
@@ -34,6 +38,7 @@ fun Modifier.hazeSource(
     key: Any? = null
 ): Modifier = this
 
+@Deprecated("Removed in redesign; do not use in new components")
 @Stable
 fun Modifier.hazeEffect(
     state: HazeState,
@@ -41,6 +46,7 @@ fun Modifier.hazeEffect(
     block: (HazeEffectScope.() -> Unit)? = null
 ): Modifier = this
 
+@Deprecated("Removed in redesign; do not use in new components")
 @Stable
 fun Modifier.hazeEffect(
     state: HazeState,

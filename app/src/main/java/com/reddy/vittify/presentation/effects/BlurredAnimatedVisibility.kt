@@ -1,24 +1,26 @@
 package com.reddy.vittify.presentation.effects
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.os.Build
-import android.renderscript.Allocation
-import android.renderscript.Element
-import android.renderscript.RenderScript
-import android.renderscript.ScriptIntrinsicBlur
-import android.util.Log
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntSize
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
+/**
+ * Lightweight replacement for the legacy blur-animated visibility wrapper.
+ * Eliminates permanent hardware RenderEffect layers and RenderScript Bitmap allocations
+ * while preserving transition behavior for un-migrated screens and honoring reduced motion.
+ */
+@Deprecated(
+    "Use standard AnimatedVisibility with VittifyTheme.motion instead",
+    ReplaceWith("AnimatedVisibility(visible = visible, modifier = modifier, enter = enter, exit = exit, content = content)")
+)
 @Composable
 fun BlurredAnimatedVisibility(
     visible: Boolean,
@@ -27,126 +29,12 @@ fun BlurredAnimatedVisibility(
     exit: ExitTransition = fadeOut() + scaleOut(),
     content: @Composable AnimatedVisibilityScope.() -> Unit,
 ) {
-    val transition = updateTransition(
-        targetState = visible,
-        label = "blurTransition"
+    val reducedMotion = VittifyTheme.motion.reducedMotion
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (reducedMotion) fadeIn() else enter,
+        exit = if (reducedMotion) fadeOut() else exit,
+        modifier = modifier,
+        content = content
     )
-
-    val blurRadius by transition.animateFloat(
-        label = "blurRadius",
-        transitionSpec = {
-            tween(durationMillis = 300)
-        }
-    ) { state ->
-        if (state && transition.currentState == transition.targetState) 0f else 5f
-    }
-
-    // For Android 12+, use the native RenderEffect
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = enter,
-            exit = exit,
-            modifier = modifier
-        ) {
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    renderEffect = BlurEffect(
-                        radiusX = blurRadius,
-                        radiusY = blurRadius,
-                        edgeTreatment = TileMode.Decal
-                    )
-                    alpha = 0.95f + (0.05f * (1f - blurRadius / 5f))
-                }
-            ) {
-                content()
-            }
-        }
-    } else {
-        // For Android 10 and 11, use a custom blur implementation
-        AnimatedVisibility(
-            visible = visible,
-            enter = enter,
-            exit = exit,
-            modifier = modifier
-        ) {
-            CustomBlurEffect(blurRadius = blurRadius) {
-                content()
-            }
-        }
-    }
-}
-
-@Suppress("DEPRECATION")
-@Composable
-fun CustomBlurEffect(
-    blurRadius: Float,
-    content: @Composable () -> Unit,
-) {
-    val context = LocalContext.current
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    val renderScript = remember { RenderScript.create(context) }
-    val scriptBlur = remember { ScriptIntrinsicBlur.create(renderScript, Element.U8_4(renderScript)) }
-
-    Box(
-        modifier = Modifier
-            .onGloballyPositioned { coordinates ->
-                if (size != coordinates.size) {
-                    size = coordinates.size
-                    if (size.width > 0 && size.height > 0) {
-                        bitmap?.recycle()
-                        bitmap = Bitmap.createBitmap(
-                            (size.width * 0.25f).toInt().coerceAtLeast(1),
-                            (size.height * 0.25f).toInt().coerceAtLeast(1),
-                            Bitmap.Config.ARGB_8888
-                        )
-                    }
-                }
-            }
-            .drawWithCache {
-                onDrawWithContent {
-                    drawContent()
-                    if (blurRadius > 0f && bitmap != null && size.width > 0 && size.height > 0) {
-                        try {
-                            val scaleFactor = 0.25f
-                            val calculatedRadius = (blurRadius * 5f).coerceIn(0.1f, 25f)
-
-                            val canvas = Canvas(bitmap!!)
-                            canvas.scale(scaleFactor, scaleFactor)
-
-                            drawContext.canvas.nativeCanvas.save()
-                            drawContext.canvas.nativeCanvas.drawBitmap(bitmap!!, 0f, 0f, null)
-                            drawContext.canvas.nativeCanvas.restore()
-
-                            val input = Allocation.createFromBitmap(
-                                renderScript,
-                                bitmap!!,
-                                Allocation.MipmapControl.MIPMAP_NONE,
-                                Allocation.USAGE_SCRIPT
-                            )
-                            val output = Allocation.createTyped(renderScript, input.type)
-
-                            scriptBlur.setRadius(calculatedRadius)
-                            scriptBlur.setInput(input)
-                            scriptBlur.forEach(output)
-                            output.copyTo(bitmap!!)
-
-                            drawImage(
-                                bitmap!!.asImageBitmap(),
-                                alpha = 0.95f + (0.05f * (1f - blurRadius / 5f))
-                            )
-
-                            input.destroy()
-                            output.destroy()
-                        } catch (e: Exception) {
-                            // Just proceed without blur if there's an error
-                            Log.e("CustomBlurEffect", "Error applying blur", e)
-                        }
-                    }
-                }
-            }
-    ) {
-        content()
-    }
 }

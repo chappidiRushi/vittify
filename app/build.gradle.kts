@@ -261,6 +261,7 @@ dependencies {
     
     // Kotlin Serialization
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.collections.immutable)
 
     // Ktor for HTTP requests
     implementation(libs.ktor.client.core)
