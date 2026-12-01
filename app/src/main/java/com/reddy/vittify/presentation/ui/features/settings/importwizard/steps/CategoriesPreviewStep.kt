@@ -159,7 +159,11 @@ fun CategoriesPreviewStep(
                     supporting = {
                         val (desc, chipBg, chipText) = when {
                             category.createAsNew -> Triple(
-                                "✨ Create as new root category",
+                                if (!category.parentCategoryName.isNullOrBlank()) {
+                                    "✨ Create under: ${category.parentCategoryName}"
+                                } else {
+                                    "✨ Create as new root category"
+                                },
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             )

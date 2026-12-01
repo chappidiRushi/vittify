@@ -99,7 +99,9 @@ class VittifyBackupParser @Inject constructor(
 
         // 4. Transactions
         val transactions = (db.transactions ?: emptyList()).map { txn ->
-            val mappedAccount = txn.accountId?.let { accountMap[it] }
+            val effectiveFromId = txn.fromAccountId ?: txn.accountId
+            val mappedAccount = effectiveFromId?.let { accountMap[it] }
+            val mappedToAccount = txn.toAccountId?.let { accountMap[it] }
             ImportTransactionItem(
                 id = txn.id,
                 merchantName = txn.merchantName,
@@ -110,7 +112,11 @@ class VittifyBackupParser @Inject constructor(
                 subcategoryName = txn.subcategory,
                 originalBankName = mappedAccount?.bankName ?: txn.fromAccount,
                 originalAccountLast4 = mappedAccount?.accountLast4 ?: "",
-                mappedAccountId = txn.accountId,
+                mappedAccountId = effectiveFromId,
+                toBankName = mappedToAccount?.bankName ?: txn.toAccount,
+                toAccountLast4 = mappedToAccount?.accountLast4 ?: "",
+                mappedToAccountId = txn.toAccountId,
+                targetAmount = txn.targetAmount,
                 currency = txn.currency,
                 description = txn.description,
                 isSelected = true
