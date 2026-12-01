@@ -19,6 +19,7 @@ import com.reddy.vittify.presentation.ui.components.ListItemPosition
 data class VittifyShapeTokens(
     val none: Shape = RectangleShape,
     val pill: CornerBasedShape = CircleShape,
+    val micro: CornerBasedShape,
     val xs: CornerBasedShape,
     val small: CornerBasedShape,
     val medium: CornerBasedShape,
@@ -51,6 +52,7 @@ fun createVittifyShapeTokens(cornerRadiusScale: Float = 1.0f): VittifyShapeToken
     val scale = cornerRadiusScale.coerceIn(0.0f, 2.0f)
     fun r(dp: Float): Dp = (dp * scale).dp
 
+    val micro = RoundedCornerShape(r(3f))
     val xs = RoundedCornerShape(r(4f))
     val small = RoundedCornerShape(r(8f))
     val badge = RoundedCornerShape(r(14f))
@@ -104,6 +106,7 @@ fun createVittifyShapeTokens(cornerRadiusScale: Float = 1.0f): VittifyShapeToken
     )
 
     return VittifyShapeTokens(
+        micro = micro,
         xs = xs,
         small = small,
         medium = input,

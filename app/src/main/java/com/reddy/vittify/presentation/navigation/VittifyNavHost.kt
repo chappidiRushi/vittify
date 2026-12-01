@@ -108,6 +108,7 @@ import com.reddy.vittify.presentation.ui.features.settings.cloudbackup.BackupSyn
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.ImportWizardScreen
 import com.reddy.vittify.presentation.ui.features.sync.p2p.P2pSyncScreen
 import com.reddy.vittify.presentation.ui.features.couple.CoupleTrackerScreen
+import com.reddy.vittify.presentation.ui.features.settings.developer.ComponentPreviewScreen
 import com.reddy.vittify.presentation.ui.features.settings.developer.DeveloperScreen
 import com.reddy.vittify.presentation.ui.features.splash.SplashScreen
 import com.reddy.vittify.presentation.ui.features.settings.notifications.NotificationScreen
@@ -664,6 +665,18 @@ fun VittifyNavHost(
                     popExitTransition = VittifyTransitions.horizontalSlidePopExit
                 ) {
                     DeveloperScreen(
+                        onNavigateBack = { navController.safePopBackStack() },
+                        onNavigateToComponentPreview = { navController.safeNavigate(ComponentPreview) }
+                    )
+                }
+
+                composable<ComponentPreview>(
+                    enterTransition = VittifyTransitions.horizontalSlideEnter,
+                    exitTransition = VittifyTransitions.horizontalSlideExit,
+                    popEnterTransition = VittifyTransitions.horizontalSlidePopEnter,
+                    popExitTransition = VittifyTransitions.horizontalSlidePopExit
+                ) {
+                    ComponentPreviewScreen(
                         onNavigateBack = { navController.safePopBackStack() }
                     )
                 }

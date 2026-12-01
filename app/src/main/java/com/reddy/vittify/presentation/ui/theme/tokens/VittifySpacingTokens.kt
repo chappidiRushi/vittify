@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 data class VittifySpacingTokens(
     val none: Dp = 0.dp,
     val hairline: Dp = 1.5.dp,
+    val segmentedGap: Dp = 3.dp,
     val micro: Dp = 4.dp,
     val tight: Dp = 8.dp,
     val compact: Dp = 12.dp,

@@ -30,7 +30,7 @@ import com.reddy.vittify.presentation.navigation.TransactionDetail
 import com.reddy.vittify.presentation.ui.theme.VittifyTheme
 import com.reddy.vittify.presentation.ui.features.settings.applock.AppLockViewModel
 import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeViewModel
-import com.reddy.vittify.presentation.ui.components.GlobalToastHost
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyToastHost
 
 import com.reddy.vittify.presentation.ui.features.update.UpdateViewModel
 import com.reddy.vittify.presentation.ui.features.update.UpdateDialog
@@ -170,7 +170,7 @@ fun VittifyApp(
                 startDestination = startDestination,
                 onEditComplete = onEditComplete
             )
-            GlobalToastHost()
+            VittifyToastHost()
 
             updateUiState.availableUpdate?.let { updateInfo ->
                 UpdateDialog(

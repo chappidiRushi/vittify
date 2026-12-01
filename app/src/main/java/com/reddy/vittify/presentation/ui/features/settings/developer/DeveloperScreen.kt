@@ -74,6 +74,8 @@ import com.reddy.vittify.presentation.ui.theme.grey_dark
 import com.reddy.vittify.presentation.ui.theme.grey_light
 import androidx.compose.material.icons.rounded.Webhook
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.ChevronRight
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
@@ -82,6 +84,7 @@ import dev.chrisbanes.haze.hazeSource
 fun DeveloperScreen(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
+    onNavigateToComponentPreview: () -> Unit = {},
     settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val isWebhookModeEnabled by
@@ -193,6 +196,39 @@ fun DeveloperScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(1.5.dp)
             ) {
+                ListItem(
+                    headline = { Text("Generic Component Showcase") },
+                    supporting = { Text("Interactive preview of all token-only generic UI components") },
+                    leading = {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(
+                                    color = grey_light,
+                                    shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.CLOVER_4.composeShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Widgets,
+                                contentDescription = null,
+                                tint = grey_dark
+                            )
+                        }
+                    },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null
+                        )
+                    },
+                    onClick = onNavigateToComponentPreview,
+                    padding = PaddingValues(0.dp),
+                    shape = ListItemPosition.Single.toShape()
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
                 PreferenceSwitch(
                     title = stringResource(R.string.webhook_mode),
                     subtitle = stringResource(R.string.webhook_mode_desc),

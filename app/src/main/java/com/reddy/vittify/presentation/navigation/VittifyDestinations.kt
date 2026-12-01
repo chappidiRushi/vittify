@@ -386,6 +386,8 @@ data class Transactions(
 
 @Serializable object DeveloperOptions
 
+@Serializable object ComponentPreview
+
 @Serializable object AddAccount
 
 @Serializable data class AccountAudit(
@@ -431,6 +433,7 @@ val SETTINGS_ROUTES = setOf(
     Webhooks::class.qualifiedName,
     WebhookEditor::class.qualifiedName,
     DeveloperOptions::class.qualifiedName,
+    ComponentPreview::class.qualifiedName,
     Rules::class.qualifiedName,
     CreateRule::class.qualifiedName,
     Categories::class.qualifiedName,
