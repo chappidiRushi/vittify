@@ -1,10 +1,6 @@
 package com.reddy.vittify.presentation.navigation
 
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.ui.icons.FavoriteChart

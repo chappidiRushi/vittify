@@ -82,10 +82,8 @@ fun VittifyNavHost(
                 navController = navController,
                 homeViewModel = homeViewModel,
                 transactionsViewModel = transactionsViewModel,
-                themeViewModel = themeViewModel,
                 themeUiState = themeUiState,
-                sharedTransitionScope = sharedTransitionScope,
-                onRequestFullResync = { showFullResyncDialog = true }
+                sharedTransitionScope = sharedTransitionScope
             )
 
             financeNavGraph(

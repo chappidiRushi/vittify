@@ -22,7 +22,6 @@ import com.reddy.vittify.presentation.ui.features.add.AddViewModel
 import com.reddy.vittify.presentation.ui.features.analytics.AnalyticsViewModel
 import com.reddy.vittify.presentation.ui.features.budgets.BudgetViewModel
 import com.reddy.vittify.presentation.ui.features.categories.CategoriesViewModel
-import com.reddy.vittify.presentation.ui.features.home.HomeViewModel
 import com.reddy.vittify.presentation.ui.features.onboarding.OnBoardingViewModel
 import com.reddy.vittify.presentation.ui.features.profile.ProfileViewModel
 import com.reddy.vittify.presentation.ui.features.settings.SettingsViewModel

@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.ui.components.financial
 
+import android.content.Context
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -8,6 +9,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,9 +28,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
+import com.reddy.vittify.presentation.common.icons.BrandIcons
+import com.reddy.vittify.presentation.common.icons.IconResource
 import com.reddy.vittify.presentation.ui.components.VittifySvgShape
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.utils.IconResolutionUtils
 
 @Immutable
 enum class VittifyBadgeShape {
@@ -50,7 +57,8 @@ sealed interface VittifyIconSpec {
     @Immutable
     data class Drawable(
         @DrawableRes val resId: Int,
-        val preserveOriginalTint: Boolean = true
+        val preserveOriginalTint: Boolean = true,
+        val fillContainer: Boolean = false
     ) : VittifyIconSpec
 
     @Immutable
@@ -112,14 +120,23 @@ fun VittifyCategoryBadge(
                 tint = if (iconSpec.preserveOriginalTint) Color.Unspecified else contentColor,
                 modifier = Modifier.size(iconSize)
             )
-            is VittifyIconSpec.Drawable -> Icon(
-                painter = painterResource(id = iconSpec.resId),
-                contentDescription = contentDescription,
-                tint = if (iconSpec.preserveOriginalTint) Color.Unspecified else contentColor,
-                modifier = Modifier
-                    .size(iconSize)
-                    .padding(spacing.none)
-            )
+            is VittifyIconSpec.Drawable -> if (iconSpec.fillContainer) {
+                Image(
+                    painter = painterResource(id = iconSpec.resId),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Icon(
+                    painter = painterResource(id = iconSpec.resId),
+                    contentDescription = contentDescription,
+                    tint = if (iconSpec.preserveOriginalTint) Color.Unspecified else contentColor,
+                    modifier = Modifier
+                        .size(iconSize)
+                        .padding(spacing.none)
+                )
+            }
             is VittifyIconSpec.RemoteUri -> AsyncImage(
                 model = iconSpec.uri,
                 contentDescription = contentDescription,
@@ -188,4 +205,70 @@ fun VittifyBrandAvatar(
             )
         }
     }
+}
+
+/**
+ * Converts a resolved [IconResource] into [VittifyIconSpec], preserving multi-color
+ * artwork on brand logos and 3D category illustrations while letting full brand marks fill the badge.
+ */
+fun IconResource.toVittifyIconSpec(): VittifyIconSpec = when (this) {
+    is IconResource.DrawableResource -> VittifyIconSpec.Drawable(
+        resId = resId,
+        preserveOriginalTint = true,
+        fillContainer = true
+    )
+    is IconResource.TintedResIcon -> VittifyIconSpec.Drawable(
+        resId = resId,
+        preserveOriginalTint = true,
+        fillContainer = false
+    )
+    is IconResource.VectorIcon -> VittifyIconSpec.Vector(
+        imageVector = icon,
+        preserveOriginalTint = false
+    )
+}
+
+/**
+ * Resolves the display [VittifyIconSpec] for a bank/card/wallet account, prioritizing matched
+ * brand logos before custom account icons and vector fallbacks.
+ */
+fun resolveAccountIconSpec(
+    context: Context,
+    bankName: String,
+    accountName: String? = null,
+    iconResId: Int = 0,
+    iconName: String? = null,
+    isCreditCard: Boolean = false
+): VittifyIconSpec {
+    val brandLogoResId = BrandIcons.getIconResource(bankName)
+        ?: accountName?.takeIf { it.isNotBlank() }?.let { BrandIcons.getIconResource(it) }
+    if (brandLogoResId != null) {
+        return VittifyIconSpec.Drawable(
+            resId = brandLogoResId,
+            preserveOriginalTint = true,
+            fillContainer = true
+        )
+    }
+
+    val customResId = when {
+        !iconName.isNullOrBlank() -> IconResolutionUtils.nameToResId(context, iconName)
+        iconResId != 0 -> IconResolutionUtils.getSafeResId(context, iconResId, 0)
+        else -> 0
+    }
+    if (customResId != 0) {
+        val isBrandDrawable = !iconName.isNullOrBlank() && (
+            iconName.startsWith("ic_brand") ||
+                iconName.startsWith("ic_launcher") ||
+                iconName.startsWith("merchant_")
+            )
+        return VittifyIconSpec.Drawable(
+            resId = customResId,
+            preserveOriginalTint = true,
+            fillContainer = isBrandDrawable
+        )
+    }
+
+    return VittifyIconSpec.Vector(
+        if (isCreditCard) Icons.Rounded.CreditCard else Icons.Rounded.AccountBalance
+    )
 }

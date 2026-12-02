@@ -1,6 +1,5 @@
 package com.reddy.vittify.presentation.ui.components.financial
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +17,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ReportProblem
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.common.core.MoneyDisplay
@@ -41,10 +36,14 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuList
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 @Immutable
 enum class VittifyTransactionBadge {
@@ -221,61 +220,46 @@ fun VittifyTransactionRow(
                                 variant = VittifyIconButtonVariant.Standard,
                                 onClick = { menuExpanded = true }
                             )
-                            val border = VittifyTheme.platterBorder()
-                            DropdownMenu(
+                            VittifyDropdownMenu(
                                 expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                shape = shapes.platter,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier
-                                    .clip(shapes.platter)
-                                    .then(if (border != null) Modifier.border(border, shapes.platter) else Modifier)
+                                onDismissRequest = { menuExpanded = false }
                             ) {
-                                if (onDuplicate != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Duplicate") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.ContentCopy, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onDuplicate()
-                                        }
-                                    )
-                                }
-                                if (onReport != null) {
-                                    DropdownMenuItem(
-                                        text = { Text("Report parsing issue") },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.ReportProblem, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onReport()
-                                        }
-                                    )
-                                }
-                                if (onDelete != null) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = "Delete",
-                                                color = MaterialTheme.colorScheme.error
+                                val menuActions = remember(onDuplicate, onReport, onDelete) {
+                                    buildList {
+                                        onDuplicate?.let {
+                                            add(
+                                                VittifyMenuAction(
+                                                    text = "Duplicate",
+                                                    icon = Icons.Rounded.ContentCopy,
+                                                    onClick = it
+                                                )
                                             )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                Icons.Rounded.DeleteOutline,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        },
-                                        onClick = {
-                                            menuExpanded = false
-                                            onDelete()
                                         }
-                                    )
+                                        onReport?.let {
+                                            add(
+                                                VittifyMenuAction(
+                                                    text = "Report parsing issue",
+                                                    icon = Icons.Rounded.ReportProblem,
+                                                    onClick = it
+                                                )
+                                            )
+                                        }
+                                        onDelete?.let {
+                                            add(
+                                                VittifyMenuAction(
+                                                    text = "Delete",
+                                                    icon = Icons.Rounded.DeleteOutline,
+                                                    isDestructive = true,
+                                                    onClick = it
+                                                )
+                                            )
+                                        }
+                                    }.toImmutableList()
                                 }
+                                VittifyDropdownMenuList(
+                                    actions = menuActions,
+                                    onDismiss = { menuExpanded = false }
+                                )
                             }
                         }
                     }

@@ -492,8 +492,7 @@ fun VittifyAppShell(
                         val exportTransactions = remember { provideExportTransactions() }
                         ExportTransactionsDialog(
                             transactions = exportTransactions,
-                            onDismiss = { showExportDialog = false },
-                            blurEffects = themeUiState.blurEffects
+                            onDismiss = { showExportDialog = false }
                         )
                     }
                 }

@@ -8,10 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.toRoute
+import com.reddy.vittify.data.preferences.NavigationBarStyle
 import com.reddy.vittify.presentation.navigation.AddTransaction
 import com.reddy.vittify.presentation.navigation.Analytics
 import com.reddy.vittify.presentation.navigation.BudgetDetail
-import com.reddy.vittify.presentation.navigation.BudgetHistory
 import com.reddy.vittify.presentation.navigation.Budgets
 import com.reddy.vittify.presentation.navigation.DataSanitization
 import com.reddy.vittify.presentation.navigation.Home
@@ -25,7 +25,6 @@ import com.reddy.vittify.presentation.ui.features.analytics.AnalyticsScreen
 import com.reddy.vittify.presentation.ui.features.home.HomeScreen
 import com.reddy.vittify.presentation.ui.features.home.HomeViewModel
 import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeUiState
-import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeViewModel
 import com.reddy.vittify.presentation.ui.features.transactions.TransactionsScreen
 import com.reddy.vittify.presentation.ui.features.transactions.TransactionsViewModel
 
@@ -34,40 +33,31 @@ fun NavGraphBuilder.coreTabsNavGraph(
     navController: NavHostController,
     homeViewModel: HomeViewModel,
     transactionsViewModel: TransactionsViewModel,
-    themeViewModel: ThemeViewModel,
     themeUiState: ThemeUiState,
-    sharedTransitionScope: SharedTransitionScope,
-    onRequestFullResync: () -> Unit
+    sharedTransitionScope: SharedTransitionScope
 ) {
     bottomTabComposable<Home> {
-        with(sharedTransitionScope) {
-            HomeScreen(
-                homeViewModel = homeViewModel,
-                themeViewModel = themeViewModel,
-                navController = navController,
-                onNavigateToSettings = { navController.safeNavigate(Settings()) },
-                onNavigateToTransactions = { navController.safeNavigate(Transactions()) },
-                onNavigateToTransactionsWithSearch = {
-                    navController.safeNavigate(Transactions(focusSearch = true))
-                },
-                onNavigateToSubscriptions = { navController.safeNavigate(Subscriptions) },
-                onNavigateToBudgets = { id ->
-                    if (id != null) {
-                        navController.safeNavigate(BudgetDetail(budgetId = id, sharedElementKey = "budget_card_$id"))
-                    } else {
-                        navController.safeNavigate(Budgets())
-                    }
-                },
-                onNavigateToBudgetHistory = { id ->
-                    navController.safeNavigate(BudgetHistory(id))
-                },
-                onTransactionClick = { transactionId, key ->
-                    navController.safeNavigate(TransactionDetail(transactionId, key))
-                },
-                onFullResyncClick = onRequestFullResync,
-                animatedContentScope = this@bottomTabComposable
-            )
-        }
+        HomeScreen(
+            homeViewModel = homeViewModel,
+            isNormalNav = themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL,
+            onNavigate = { route -> navController.safeNavigate(route) },
+            onNavigateToSettings = { navController.safeNavigate(Settings()) },
+            onNavigateToTransactions = { navController.safeNavigate(Transactions()) },
+            onNavigateToTransactionsWithSearch = {
+                navController.safeNavigate(Transactions(focusSearch = true))
+            },
+            onNavigateToSubscriptions = { navController.safeNavigate(Subscriptions) },
+            onNavigateToBudgets = { id ->
+                if (id != null) {
+                    navController.safeNavigate(BudgetDetail(budgetId = id, sharedElementKey = "budget_card_$id"))
+                } else {
+                    navController.safeNavigate(Budgets())
+                }
+            },
+            onTransactionClick = { transactionId, key ->
+                navController.safeNavigate(TransactionDetail(transactionId, key))
+            }
+        )
     }
 
     bottomTabComposable<Analytics> {

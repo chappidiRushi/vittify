@@ -60,6 +60,8 @@ fun VittifySearchBar(
     trailingContent: (@Composable () -> Unit)? = null,
     shape: Shape = VittifyTheme.shapes.input,
     focusRequester: FocusRequester? = null,
+    isCompact: Boolean = false,
+    onFocusChange: ((Boolean) -> Unit)? = null,
     onSearch: (() -> Unit)? = null,
     onTriggerClick: (() -> Unit)? = null
 ) {
@@ -122,6 +124,7 @@ fun VittifySearchBar(
         return
     }
 
+    val targetHeight = if (isCompact) sizes.avatarSm + spacing.micro else sizes.inputHeight
     var isFocused by remember { mutableStateOf(false) }
     val containerColor = if (isFocused) {
         MaterialTheme.colorScheme.surfaceContainerHighest
@@ -184,6 +187,7 @@ fun VittifySearchBar(
         ),
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = targetHeight)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .clip(shape)
             .background(containerColor, shape)
@@ -194,6 +198,9 @@ fun VittifySearchBar(
                 ),
                 shape = shape
             )
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                onFocusChange?.invoke(it.isFocused)
+            }
     )
 }

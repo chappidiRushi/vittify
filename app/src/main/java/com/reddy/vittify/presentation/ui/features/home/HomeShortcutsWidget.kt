@@ -1,30 +1,18 @@
 package com.reddy.vittify.presentation.ui.features.home
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import com.reddy.vittify.presentation.ui.components.springPress
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifySpacing
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Rule
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.BarChart
@@ -34,19 +22,10 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Rule
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,17 +35,42 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.reddy.vittify.presentation.ui.theme.Spacing
+import com.reddy.vittify.R
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyAdaptiveGrid
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
+import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.toImmutableList
+
+private val SHORTCUT_SHAPES = listOf(
+    VittifyBadgeShape.Squircle,
+    VittifyBadgeShape.Clover,
+    VittifyBadgeShape.Flower,
+    VittifyBadgeShape.Scallop,
+    VittifyBadgeShape.Pentagon,
+    VittifyBadgeShape.TiltedOval
+)
 
 enum class HomeShortcutItem(
     val key: String,
@@ -78,146 +82,111 @@ enum class HomeShortcutItem(
     ACCOUNTS("ACCOUNTS", "Accounts", Icons.Rounded.AccountBalance),
     CATEGORIES("CATEGORIES", "Categories", Icons.Rounded.Category),
     BUDGETS("BUDGETS", "Budgets", Icons.Rounded.AccountBalanceWallet),
-    RULES("RULES", "Rules", Icons.Rounded.Rule),
+    RULES("RULES", "Rules", Icons.AutoMirrored.Rounded.Rule),
     ANALYTICS("ANALYTICS", "Analytics", Icons.Rounded.BarChart),
     SMS("SMS", "SMS Rules", Icons.Rounded.Sms),
     REPORTS("REPORTS", "Reports", Icons.Rounded.Description),
     COUPLE("COUPLE", "Couple", Icons.Rounded.Favorite),
-    SCAN_RECEIPT("SCAN_RECEIPT", "Scan Receipt", Iconax.ReceiptSearch);
-
-    companion object {
-        fun fromKey(key: String): HomeShortcutItem? = entries.firstOrNull { it.key == key }
-    }
+    SCAN_RECEIPT("SCAN_RECEIPT", "Scan Receipt", Iconax.ReceiptSearch)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeShortcutsWidget(
-    activeShortcuts: Set<String>,
+    activeShortcuts: ImmutableSet<String>,
     onShortcutClick: (HomeShortcutItem) -> Unit,
     onUpdateShortcuts: (Set<String>) -> Unit,
-    blurEffects: Boolean = false,
-    hazeState: HazeState? = null,
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    val haptic = rememberAppHapticFeedback()
     var showCustomizeDialog by remember { mutableStateOf(false) }
-    val haptic = LocalHapticFeedback.current
 
     val enabledItems = remember(activeShortcuts) {
-        HomeShortcutItem.entries.filter { activeShortcuts.contains(it.key) }
+        HomeShortcutItem.entries.filter { activeShortcuts.contains(it.key) }.toImmutableList()
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = VittifySpacing.scaledStandard),
-        shape = VittifyShapes.platter,
-        color = VittifySurface.platterContainerColor(),
-        border = VittifySurface.platterBorder(),
-        tonalElevation = 0.dp
+    VittifyPlatter(
+        modifier = modifier.padding(horizontal = spacing.scaledStandard),
+        shape = shapes.hero,
+        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = VittifySpacing.scaledStandard, vertical = VittifySpacing.scaled(14.dp))
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Quick Shortcuts",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
+        VittifySectionHeader(
+            title = "Quick Shortcuts",
+            trailingContent = {
+                VittifyIconButton(
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "Customize Shortcuts",
+                    variant = VittifyIconButtonVariant.Standard,
+                    onClick = { showCustomizeDialog = true }
                 )
-                IconButton(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        showCustomizeDialog = true
-                    },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Customize Shortcuts",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
+        )
 
-            Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(spacing.compact))
 
-            if (enabledItems.isEmpty()) {
-                Text(
-                    text = "No shortcuts selected. Tap options above to add.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp)
-                )
-            } else {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val minItemWidth = 68.dp
-                    val minSpacing = 12.dp
-                    val columns = ((maxWidth + minSpacing) / (minItemWidth + minSpacing)).toInt().coerceAtLeast(4)
-                    val itemWidth = ((maxWidth - (minSpacing * (columns - 1))) / columns).coerceAtMost(80.dp)
-                    val spacing = if (columns > 1) {
-                        ((maxWidth - (itemWidth * columns)) / (columns - 1)).coerceAtLeast(minSpacing)
-                    } else minSpacing
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(spacing),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        maxItemsInEachRow = columns
-                    ) {
-                        enabledItems.forEachIndexed { index, item ->
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(itemWidth)
-                                    .springPress(0.92f)
-                                    .clip(VittifyShapes.scaled(12.dp))
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        onShortcutClick(item)
-                                    }
-                                    .padding(vertical = 4.dp)
-                            ) {
-                            com.reddy.vittify.presentation.ui.components.SettingsShapeIconBadge(
-                                icon = item.icon,
-                                shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.forIndex(index),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                size = 46.dp,
-                                iconSize = 22.dp,
-                                contentDescription = item.title
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = item.title,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
+        if (enabledItems.isEmpty()) {
+            Text(
+                text = "No shortcuts selected. Tap options above to add.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = spacing.tight)
+            )
+        } else {
+            VittifyAdaptiveGrid(
+                items = enabledItems,
+                compactColumns = 4,
+                mediumColumns = 6,
+                expandedColumns = 8
+            ) { index, item ->
+                val interactionSource = remember { MutableInteractionSource() }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.badge)
+                        .vittifyPressScale(
+                            interactionSource = interactionSource,
+                            pressedScale = motion.cardPressScale,
+                            reducedMotion = motion.reducedMotion
+                        )
+                        .semantics { role = Role.Button }
+                        .clickable(interactionSource = interactionSource, indication = null) {
+                            haptic.click()
+                            onShortcutClick(item)
                         }
-                    }
+                        .padding(vertical = spacing.micro)
+                ) {
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(item.icon),
+                        tone = VittifyBadgeTone.BLUE,
+                        badgeShape = SHORTCUT_SHAPES[index % SHORTCUT_SHAPES.size],
+                        badgeSize = sizes.categoryBadge,
+                        iconSize = sizes.iconMd,
+                        contentDescription = item.title
+                    )
+                    Spacer(modifier = Modifier.height(spacing.tight))
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
     }
-}
 
     if (showCustomizeDialog) {
         CustomizeShortcutsDialog(
             currentShortcuts = activeShortcuts,
             onDismiss = { showCustomizeDialog = false },
-            onSave = {
-                onUpdateShortcuts(it)
+            onSave = { updated ->
+                onUpdateShortcuts(updated)
                 showCustomizeDialog = false
             }
         )
@@ -226,90 +195,49 @@ fun HomeShortcutsWidget(
 
 @Composable
 private fun CustomizeShortcutsDialog(
-    currentShortcuts: Set<String>,
+    currentShortcuts: ImmutableSet<String>,
     onDismiss: () -> Unit,
     onSave: (Set<String>) -> Unit
 ) {
-    var selectedKeys by remember { mutableStateOf(currentShortcuts.toSet()) }
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    var selectedKeys by remember(currentShortcuts) { mutableStateOf(currentShortcuts.toSet()) }
+    val allEntries = remember { HomeShortcutItem.entries }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = VittifyShapes.dialog,
-        title = {
-            Text(
-                text = "Customize Shortcuts",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-            ) {
-                items(HomeShortcutItem.entries) { item ->
-                    val isChecked = selectedKeys.contains(item.key)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selectedKeys = if (isChecked) {
-                                    selectedKeys - item.key
-                                } else {
-                                    selectedKeys + item.key
-                                }
-                            }
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = item.icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = isChecked,
-                            onCheckedChange = { checked ->
-                                selectedKeys = if (checked) {
-                                    selectedKeys + item.key
-                                } else {
-                                    selectedKeys - item.key
-                                }
-                            }
-                        )
-                    }
+    VittifyDialog(
+        title = "Customize Shortcuts",
+        tone = VittifyDialogTone.Info,
+        icon = Icons.Rounded.Tune,
+        confirmLabel = stringResource(R.string.save),
+        dismissLabel = stringResource(R.string.cancel),
+        onDismiss = onDismiss,
+        onConfirm = { onSave(selectedKeys) }
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = sizes.chartHeight + sizes.topBarExpandedHeight),
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
+        ) {
+            itemsIndexed(allEntries, key = { _, item -> item.key }) { index, item ->
+                val isChecked = selectedKeys.contains(item.key)
+                val position = when {
+                    allEntries.size == 1 -> ListItemPosition.Single
+                    index == 0 -> ListItemPosition.Top
+                    index == allEntries.lastIndex -> ListItemPosition.Bottom
+                    else -> ListItemPosition.Middle
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSave(selectedKeys) }) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                VittifyPreferenceSwitch(
+                    title = item.title,
+                    checked = isChecked,
+                    onCheckedChange = { checked ->
+                        selectedKeys = if (checked) selectedKeys + item.key else selectedKeys - item.key
+                    },
+                    iconSpec = VittifyIconSpec.Vector(item.icon),
+                    badgeTone = VittifyBadgeTone.BLUE,
+                    position = position
+                )
             }
         }
-    )
+    }
 }
-
