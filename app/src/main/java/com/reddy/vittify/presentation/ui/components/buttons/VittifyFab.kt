@@ -1,46 +1,62 @@
 package com.reddy.vittify.presentation.ui.components.buttons
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuList
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import kotlinx.collections.immutable.ImmutableList
+
+@Immutable
+enum class VittifyFabSize {
+    Default,
+    Small
+}
 
 /**
- * Primary expressive squircle FAB with spring press compression, optional extended label,
- * and optional contextual dropdown menu.
+ * Primary expressive squircle FAB with spring press compression, optional Small size,
+ * optional extended label, and optional data-driven [menuActions] or custom [dropdownContent].
  */
 @Composable
 fun VittifyFab(
@@ -50,8 +66,10 @@ fun VittifyFab(
     icon: ImageVector = Icons.Rounded.Add,
     label: String? = null,
     expanded: Boolean = true,
+    size: VittifyFabSize = VittifyFabSize.Default,
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    menuActions: ImmutableList<VittifyMenuAction>? = null,
     dropdownContent: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)? = null
 ) {
     val shapes = VittifyTheme.shapes
@@ -63,17 +81,32 @@ fun VittifyFab(
     val interactionSource = remember { MutableInteractionSource() }
     var menuExpanded by remember { mutableStateOf(false) }
 
+    val fabDimension = when (size) {
+        VittifyFabSize.Default -> sizes.fabSize
+        VittifyFabSize.Small -> sizes.smallFabSize
+    }
+    val iconDimension = when (size) {
+        VittifyFabSize.Default -> sizes.iconLg
+        VittifyFabSize.Small -> sizes.iconMd
+    }
+    val fabShape = when (size) {
+        VittifyFabSize.Default -> shapes.button
+        VittifyFabSize.Small -> shapes.input
+    }
+    val showLabel = size == VittifyFabSize.Default && !label.isNullOrEmpty() && expanded
+    val hasMenu = !menuActions.isNullOrEmpty() || dropdownContent != null
+
     Box(modifier = modifier, contentAlignment = Alignment.BottomEnd) {
         FloatingActionButton(
             onClick = {
                 haptic.click()
-                if (dropdownContent != null) {
+                if (hasMenu) {
                     menuExpanded = !menuExpanded
                 } else {
                     onClick()
                 }
             },
-            shape = shapes.button,
+            shape = fabShape,
             containerColor = containerColor,
             contentColor = contentColor,
             elevation = FloatingActionButtonDefaults.elevation(
@@ -82,7 +115,7 @@ fun VittifyFab(
             ),
             interactionSource = interactionSource,
             modifier = Modifier
-                .defaultMinSize(minWidth = sizes.fabSize, minHeight = sizes.fabSize)
+                .defaultMinSize(minWidth = fabDimension, minHeight = fabDimension)
                 .vittifyPressScale(
                     interactionSource = interactionSource,
                     pressedScale = motion.pressScale,
@@ -91,16 +124,16 @@ fun VittifyFab(
         ) {
             Row(
                 modifier = Modifier.padding(
-                    horizontal = if (!label.isNullOrEmpty() && expanded) spacing.standard else spacing.none
+                    horizontal = if (showLabel) spacing.standard else spacing.none
                 ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = if (label.isNullOrEmpty() || !expanded) contentDescription else null,
-                    modifier = Modifier.size(sizes.iconLg)
+                    contentDescription = if (!showLabel) contentDescription else null,
+                    modifier = Modifier.size(iconDimension)
                 )
-                if (!label.isNullOrEmpty()) {
+                if (size == VittifyFabSize.Default && !label.isNullOrEmpty()) {
                     AnimatedVisibility(
                         visible = expanded,
                         enter = fadeIn() + expandHorizontally(),
@@ -119,19 +152,53 @@ fun VittifyFab(
             }
         }
 
-        if (dropdownContent != null) {
-            val menuBorder = VittifyTheme.platterBorder()
-            DropdownMenu(
+        if (hasMenu) {
+            VittifyDropdownMenu(
                 expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                shape = shapes.platter,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                modifier = Modifier
-                    .clip(shapes.platter)
-                    .then(if (menuBorder != null) Modifier.border(menuBorder, shapes.platter) else Modifier)
+                onDismissRequest = { menuExpanded = false }
             ) {
-                dropdownContent { menuExpanded = false }
+                if (!menuActions.isNullOrEmpty()) {
+                    VittifyDropdownMenuList(
+                        actions = menuActions,
+                        onDismiss = { menuExpanded = false }
+                    )
+                } else {
+                    dropdownContent?.invoke(this) { menuExpanded = false }
+                }
             }
+        }
+    }
+}
+
+/**
+ * Animated bottom-end container for stacked [VittifyFab] actions with tokenized spacing
+ * and navigation-bar inset handling.
+ */
+@Composable
+fun BoxScope.VittifyFabStack(
+    visible: Boolean,
+    bottomPadding: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.(AnimatedVisibilityScope) -> Unit
+) {
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (motion.reducedMotion) fadeIn() else fadeIn() + scaleIn(),
+        exit = if (motion.reducedMotion) fadeOut() else fadeOut() + scaleOut(),
+        modifier = modifier
+            .align(Alignment.BottomEnd)
+            .padding(spacing.standard)
+            .padding(bottom = bottomPadding)
+            .navigationBarsPadding()
+    ) {
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(spacing.tight)
+        ) {
+            content(this@AnimatedVisibility)
         }
     }
 }

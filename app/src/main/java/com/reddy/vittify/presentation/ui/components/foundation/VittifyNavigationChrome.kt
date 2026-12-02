@@ -1,6 +1,7 @@
 package com.reddy.vittify.presentation.ui.components.foundation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -56,6 +57,14 @@ data class VittifyNavItem<T>(
     val selectedIcon: ImageVector = icon
 )
 
+@Immutable
+data class VittifyNavUtilityAction(
+    val label: String,
+    val icon: ImageVector,
+    val contentDescription: String = label,
+    val onClick: () -> Unit
+)
+
 /**
  * Adaptive navigation chrome supporting Compact bottom bars (Normal & Floating Toolbar)
  * and Medium/Expanded NavigationRail per GEMINI.md Rules 34 and 46.
@@ -64,7 +73,7 @@ data class VittifyNavItem<T>(
 @Composable
 fun <T> VittifyBottomBar(
     items: ImmutableList<VittifyNavItem<T>>,
-    selectedRoute: T,
+    selectedRoute: T?,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     style: NavigationBarStyle = NavigationBarStyle.NORMAL,
@@ -73,6 +82,8 @@ fun <T> VittifyBottomBar(
     hidePillIndicator: Boolean = false,
     onQuickAddClick: (() -> Unit)? = null,
     quickAddContentDescription: String = "Add",
+    quickAddModifier: (@Composable AnimatedVisibilityScope.() -> Modifier)? = null,
+    utilityAction: VittifyNavUtilityAction? = null,
     trailingFabContent: (@Composable () -> Unit)? = null
 ) {
     val spacing = VittifyTheme.spacing
@@ -81,11 +92,14 @@ fun <T> VittifyBottomBar(
     val motion = VittifyTheme.motion
     val haptic = rememberAppHapticFeedback()
 
+    val barEnter = if (motion.reducedMotion) fadeIn() else fadeIn() + slideInVertically(initialOffsetY = { it })
+    val barExit = if (motion.reducedMotion) fadeOut() else fadeOut() + slideOutVertically(targetOffsetY = { it })
+
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = visible && style == NavigationBarStyle.NORMAL,
-            enter = if (motion.reducedMotion) fadeIn() else fadeIn() + slideInVertically(initialOffsetY = { it }),
-            exit = if (motion.reducedMotion) fadeOut() else fadeOut() + slideOutVertically(targetOffsetY = { it })
+            enter = barEnter,
+            exit = barExit
         ) {
             Column(
                 modifier = Modifier
@@ -101,8 +115,38 @@ fun <T> VittifyBottomBar(
                     tonalElevation = VittifyTheme.elevation.card,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    items.forEach { item ->
-                        val isSelected = item.route == selectedRoute
+                    items.forEachIndexed { index, item ->
+                        if (utilityAction != null && index == items.lastIndex && items.size > 1) {
+                            val utilityIconSize = if (hidePillIndicator && hideLabels) sizes.iconXl else sizes.iconLg
+                            NavigationBarItem(
+                                selected = false,
+                                onClick = {
+                                    haptic.selection()
+                                    utilityAction.onClick()
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = utilityAction.icon,
+                                        contentDescription = utilityAction.contentDescription,
+                                        tint = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.size(utilityIconSize)
+                                    )
+                                },
+                                label = if (hideLabels) null else {
+                                    {
+                                        NavBarItemLabel(
+                                            text = utilityAction.label,
+                                            color = MaterialTheme.colorScheme.tertiary
+                                        )
+                                    }
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = Color.Transparent
+                                )
+                            )
+                        }
+
+                        val isSelected = selectedRoute != null && item.route == selectedRoute
                         val iconSize = if (hidePillIndicator && hideLabels) sizes.iconXl else sizes.iconLg
                         NavigationBarItem(
                             selected = isSelected,
@@ -125,12 +169,9 @@ fun <T> VittifyBottomBar(
                             },
                             label = if (hideLabels) null else {
                                 {
-                                    Text(
+                                    NavBarItemLabel(
                                         text = item.label,
-                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             },
@@ -145,8 +186,8 @@ fun <T> VittifyBottomBar(
 
         AnimatedVisibility(
             visible = visible && style == NavigationBarStyle.FLOATING,
-            enter = if (motion.reducedMotion) fadeIn() else fadeIn() + slideInVertically(initialOffsetY = { it }),
-            exit = if (motion.reducedMotion) fadeOut() else fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            enter = barEnter,
+            exit = barExit,
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
             Box(
@@ -178,64 +219,52 @@ fun <T> VittifyBottomBar(
                     ) {
                         items.forEachIndexed { index, item ->
                             if (index == 2 && onQuickAddClick != null) {
-                                TonalToggleButton(
+                                FloatingToolbarButton(
                                     checked = false,
                                     onCheckedChange = {
                                         haptic.click()
                                         onQuickAddClick()
                                     },
-                                    shapes = ToggleButtonDefaults.shapes(
-                                        shape = FloatingToolbarDefaults.ContainerShape,
-                                        checkedShape = shapes.pill
-                                    ),
-                                    colors = ToggleButtonDefaults.toggleButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    ),
-                                    modifier = Modifier.padding(horizontal = spacing.micro)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = quickAddContentDescription
-                                    )
-                                }
+                                    icon = Icons.Rounded.Add,
+                                    contentDescription = quickAddContentDescription,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = quickAddModifier?.invoke(this@AnimatedVisibility) ?: Modifier
+                                )
                             }
 
-                            val isSelected = item.route == selectedRoute
-                            TonalToggleButton(
+                            val isSelected = selectedRoute != null && item.route == selectedRoute
+                            FloatingToolbarButton(
                                 checked = isSelected,
                                 onCheckedChange = {
                                     haptic.selection()
                                     onSelect(item.route)
                                 },
-                                shapes = ToggleButtonDefaults.shapes(
-                                    shape = FloatingToolbarDefaults.ContainerShape,
-                                    checkedShape = shapes.pill
-                                ),
-                                colors = ToggleButtonDefaults.toggleButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    contentColor = MaterialTheme.colorScheme.onSurface,
-                                    checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                    checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                                ),
-                                modifier = Modifier.padding(horizontal = spacing.micro)
-                            ) {
-                                Icon(
-                                    imageVector = if (isSelected) item.selectedIcon else item.icon,
-                                    contentDescription = item.label
-                                )
-                                AnimatedVisibility(
-                                    visible = isSelected && !hideLabels,
-                                    enter = fadeIn() + expandHorizontally(),
-                                    exit = fadeOut() + shrinkHorizontally()
-                                ) {
-                                    Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.padding(start = spacing.tight)
-                                    )
-                                }
-                            }
+                                icon = if (isSelected) item.selectedIcon else item.icon,
+                                contentDescription = item.label,
+                                label = item.label,
+                                showLabel = isSelected && !hideLabels,
+                                animateLabel = true,
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        if (utilityAction != null) {
+                            FloatingToolbarButton(
+                                checked = false,
+                                onCheckedChange = {
+                                    haptic.selection()
+                                    utilityAction.onClick()
+                                },
+                                icon = utilityAction.icon,
+                                contentDescription = utilityAction.contentDescription,
+                                label = utilityAction.label,
+                                showLabel = !hideLabels,
+                                animateLabel = false,
+                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
                         }
                     }
 
@@ -249,10 +278,11 @@ fun <T> VittifyBottomBar(
 @Composable
 fun <T> VittifyNavigationRail(
     items: ImmutableList<VittifyNavItem<T>>,
-    selectedRoute: T,
+    selectedRoute: T?,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    headerContent: (@Composable () -> Unit)? = null
+    headerContent: (@Composable () -> Unit)? = null,
+    utilityAction: VittifyNavUtilityAction? = null
 ) {
     val haptic = rememberAppHapticFeedback()
     NavigationRail(
@@ -261,7 +291,7 @@ fun <T> VittifyNavigationRail(
         header = { headerContent?.invoke() }
     ) {
         items.forEach { item ->
-            val isSelected = item.route == selectedRoute
+            val isSelected = selectedRoute != null && item.route == selectedRoute
             NavigationRailItem(
                 selected = isSelected,
                 onClick = {
@@ -275,12 +305,7 @@ fun <T> VittifyNavigationRail(
                     )
                 },
                 label = {
-                    Text(
-                        text = item.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    NavBarItemLabel(text = item.label)
                 },
                 colors = NavigationRailItemDefaults.colors(
                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
@@ -291,7 +316,105 @@ fun <T> VittifyNavigationRail(
                 )
             )
         }
+        if (utilityAction != null) {
+            NavigationRailItem(
+                selected = false,
+                onClick = {
+                    haptic.selection()
+                    utilityAction.onClick()
+                },
+                icon = {
+                    Icon(
+                        imageVector = utilityAction.icon,
+                        contentDescription = utilityAction.contentDescription,
+                        tint = MaterialTheme.colorScheme.tertiary
+                    )
+                },
+                label = {
+                    NavBarItemLabel(
+                        text = utilityAction.label,
+                        color = MaterialTheme.colorScheme.tertiary
+                    )
+                }
+            )
+        }
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun FloatingToolbarButton(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    showLabel: Boolean = false,
+    animateLabel: Boolean = false
+) {
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+
+    TonalToggleButton(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        shapes = ToggleButtonDefaults.shapes(
+            shape = FloatingToolbarDefaults.ContainerShape,
+            checkedShape = shapes.pill
+        ),
+        colors = ToggleButtonDefaults.toggleButtonColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+            checkedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onTertiaryContainer
+        ),
+        modifier = Modifier
+            .padding(horizontal = spacing.micro)
+            .then(modifier)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription
+        )
+        if (!label.isNullOrEmpty()) {
+            if (animateLabel) {
+                AnimatedVisibility(
+                    visible = showLabel,
+                    enter = fadeIn() + expandHorizontally(),
+                    exit = fadeOut() + shrinkHorizontally()
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(start = spacing.tight)
+                    )
+                }
+            } else if (showLabel) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = spacing.tight)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavBarItemLabel(
+    text: String,
+    color: Color = Color.Unspecified
+) {
+    Text(
+        text = text,
+        color = color,
+        style = MaterialTheme.typography.labelMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable

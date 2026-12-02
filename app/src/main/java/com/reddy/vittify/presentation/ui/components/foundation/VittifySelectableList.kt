@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,8 +27,6 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
@@ -55,11 +51,15 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyTransactionPlatterSkeleton
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuList
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 
 @Immutable
@@ -333,49 +333,25 @@ fun <K> VittifyListActionBar(
                                     variant = VittifyIconButtonVariant.Tonal,
                                     onClick = { overflowExpanded = true }
                                 )
-                                val border = VittifyTheme.platterBorder()
-                                DropdownMenu(
+                                VittifyDropdownMenu(
                                     expanded = overflowExpanded,
-                                    onDismissRequest = { overflowExpanded = false },
-                                    shape = shapes.platter,
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                    modifier = Modifier
-                                        .clip(shapes.platter)
-                                        .then(if (border != null) Modifier.border(border, shapes.platter) else Modifier)
+                                    onDismissRequest = { overflowExpanded = false }
                                 ) {
-                                    customActions.forEach { action ->
-                                        val enabled = state.selectedKeys.isNotEmpty() || action.enabledWhenEmptySelection
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = action.label,
-                                                    color = if (action.isDestructive) {
-                                                        MaterialTheme.colorScheme.error
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    }
-                                                )
-                                            },
-                                            leadingIcon = action.icon?.let { icon ->
-                                                {
-                                                    Icon(
-                                                        imageVector = icon,
-                                                        contentDescription = null,
-                                                        tint = if (action.isDestructive) {
-                                                            MaterialTheme.colorScheme.error
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                                        }
-                                                    )
-                                                }
-                                            },
-                                            enabled = enabled,
-                                            onClick = {
-                                                overflowExpanded = false
-                                                onCustomAction(action, state.selectedKeys)
-                                            }
-                                        )
+                                    val menuActions = remember(customActions, state.selectedKeys) {
+                                        customActions.map { action ->
+                                            VittifyMenuAction(
+                                                text = action.label,
+                                                icon = action.icon,
+                                                enabled = state.selectedKeys.isNotEmpty() || action.enabledWhenEmptySelection,
+                                                isDestructive = action.isDestructive,
+                                                onClick = { onCustomAction(action, state.selectedKeys) }
+                                            )
+                                        }.toImmutableList()
                                     }
+                                    VittifyDropdownMenuList(
+                                        actions = menuActions,
+                                        onDismiss = { overflowExpanded = false }
+                                    )
                                 }
                             }
                         }

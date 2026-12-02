@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wallet
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,6 +97,7 @@ import com.reddy.vittify.presentation.ui.components.financial.VittifyBrandAvatar
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBudgetCard
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyHeroBalanceText
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
@@ -674,22 +674,16 @@ private fun ButtonsAndControlsShowcase() {
                     contentDescription = "Quick Add",
                     label = "Add",
                     expanded = fabExpanded,
-                    dropdownContent = { dismiss ->
-                        DropdownMenuItem(
-                            text = { Text("Add Expense") },
-                            onClick = {
-                                dismiss()
-                                ToastManager.show("Expense selected")
-                            }
+                    menuActions = persistentListOf(
+                        VittifyMenuAction(
+                            text = "Add Expense",
+                            onClick = { ToastManager.show("Expense selected") }
+                        ),
+                        VittifyMenuAction(
+                            text = "Toggle Extended",
+                            onClick = { fabExpanded = !fabExpanded }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Toggle Extended") },
-                            onClick = {
-                                dismiss()
-                                fabExpanded = !fabExpanded
-                            }
-                        )
-                    }
+                    )
                 )
             }
 
