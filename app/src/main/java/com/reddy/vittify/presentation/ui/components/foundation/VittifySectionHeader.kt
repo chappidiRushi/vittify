@@ -52,10 +52,18 @@ fun VittifySectionHeader(
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
 
+    val hasInteractiveEnd = (actionLabel != null && onActionClick != null) || trailingContent != null
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = sizes.minTouchTarget),
+            .then(
+                if (hasInteractiveEnd) {
+                    Modifier.defaultMinSize(minHeight = sizes.buttonCompactHeight)
+                } else {
+                    Modifier.padding(vertical = spacing.hairline)
+                }
+            ),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -108,15 +116,14 @@ fun VittifySectionHeader(
 }
 
 @Composable
-fun VittifyFoldableSection(
+fun VittifyFoldableSectionHeader(
     title: String,
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     leadingIcon: ImageVector? = null,
-    trailingContent: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
@@ -130,76 +137,100 @@ fun VittifyFoldableSection(
         label = "foldable_chevron"
     )
 
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = sizes.buttonCompactHeight)
+            .clip(shapes.small)
+            .semantics {
+                role = Role.Button
+                stateDescription = if (expanded) "Expanded" else "Collapsed"
+            }
+            .clickable {
+                haptic.toggle()
+                onToggle()
+            }
+            .padding(horizontal = spacing.micro, vertical = spacing.hairline),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(sizes.iconSm)
+                )
+            }
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+        ) {
+            trailingContent?.invoke()
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(sizes.iconMd)
+                    .rotate(rotation)
+            )
+        }
+    }
+}
+
+@Composable
+fun VittifyFoldableSection(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.tight)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = sizes.minTouchTarget)
-                .clip(shapes.small)
-                .semantics {
-                    role = Role.Button
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
-                }
-                .clickable {
-                    haptic.toggle()
-                    onToggle()
-                }
-                .padding(horizontal = spacing.micro, vertical = spacing.micro),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (leadingIcon != null) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(sizes.iconSm)
-                    )
-                }
-                Column {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
-            ) {
-                trailingContent?.invoke()
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(sizes.iconMd)
-                        .rotate(rotation)
-                )
-            }
-        }
+        VittifyFoldableSectionHeader(
+            title = title,
+            expanded = expanded,
+            onToggle = onToggle,
+            subtitle = subtitle,
+            leadingIcon = leadingIcon,
+            trailingContent = trailingContent
+        )
 
         AnimatedVisibility(
             visible = expanded,

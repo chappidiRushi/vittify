@@ -4,6 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +17,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Checklist
@@ -39,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
@@ -254,14 +259,17 @@ fun <K> VittifyListActionBar(
             color = if (state.isSelectionMode) {
                 MaterialTheme.colorScheme.secondaryContainer
             } else {
-                VittifyTheme.platterColor()
+                Color.Transparent
             },
-            border = VittifyTheme.platterBorder()
+            border = if (state.isSelectionMode) VittifyTheme.platterBorder() else null
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.compact, vertical = spacing.tight),
+                    .padding(
+                        horizontal = if (state.isSelectionMode) spacing.compact else spacing.micro,
+                        vertical = if (state.isSelectionMode) spacing.tight else spacing.hairline
+                    ),
                 verticalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
                 Row(
@@ -437,6 +445,14 @@ fun <G : Any, K : Any, T> VittifySelectableList(
     customActions: ImmutableList<VittifyListAction> = persistentListOf(),
     onCustomAction: (action: VittifyListAction, selectedKeys: ImmutableSet<K>) -> Unit = { _, _ -> },
     contentPadding: PaddingValues = PaddingValues(VittifyTheme.spacing.none),
+    lazyListState: LazyListState = rememberLazyListState(),
+    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
+    itemContentType: (T) -> Any? = { null },
+    headerContent: (@Composable () -> Unit)? = null,
+    footerContent: (@Composable () -> Unit)? = null,
+    loadingContent: @Composable () -> Unit = {
+        VittifyTransactionPlatterSkeleton(count = 4)
+    },
     emptyContent: @Composable () -> Unit = {
         VittifyStateView(
             title = "Nothing here yet",
@@ -464,9 +480,9 @@ fun <G : Any, K : Any, T> VittifySelectableList(
             modifier = modifier
                 .fillMaxWidth()
                 .padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(spacing.standard)
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            VittifyTransactionPlatterSkeleton(count = 4)
+            loadingContent()
         }
         return
     }
@@ -483,93 +499,43 @@ fun <G : Any, K : Any, T> VittifySelectableList(
         return
     }
 
-    val renderGroupBlock: @Composable (VittifyListGroup<G, K, T>) -> Unit = { group ->
-        val isExpanded = !collapsibleGroups || group.id !in state.collapsedGroupIds
-        val groupKeys = group.items.map(group.keyOf)
-        val allGroupSelected = groupKeys.isNotEmpty() && groupKeys.all { it in state.selectedKeys }
-
-        val groupPlatterContent: @Composable () -> Unit = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
-            ) {
-                group.items.forEachIndexed { index, item ->
-                    val key = group.keyOf(item)
-                    val position = ListItemPosition.from(index, group.items.size)
-                    val isSelected = key in state.selectedKeys
-                    itemContent(
-                        item,
-                        key,
-                        position,
-                        state.isSelectionMode,
-                        isSelected,
-                        { onStateChange(state.toggleItem(key)) },
-                        { onStateChange(state.selectRangeTo(orderedKeys, targetKey = key)) }
-                    )
-                }
-            }
-        }
-
-        if (showGroupHeaders && collapsibleGroups) {
-            VittifyFoldableSection(
-                title = group.title,
-                subtitle = group.subtitle,
-                expanded = isExpanded,
-                onToggle = { onStateChange(state.toggleGroupCollapsed(group.id)) },
-                trailingContent = {
-                    if (state.isSelectionMode) {
-                        VittifyChip(
-                            label = if (allGroupSelected) "Clear group" else "Select group",
-                            variant = VittifyChipVariant.Action,
-                            selected = allGroupSelected,
-                            onClick = { onStateChange(state.toggleGroupSelection(groupKeys)) }
-                        )
-                    } else if (!group.badgeText.isNullOrBlank()) {
-                        VittifyChip(
-                            label = group.badgeText,
-                            variant = VittifyChipVariant.StatusTag
-                        )
-                    }
-                }
-            ) {
-                groupPlatterContent()
-            }
-        } else if (showGroupHeaders) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                VittifySectionHeader(
-                    title = group.title,
-                    subtitle = group.subtitle,
-                    trailingContent = if (state.isSelectionMode) {
-                        {
-                            VittifyChip(
-                                label = if (allGroupSelected) "Clear group" else "Select group",
-                                variant = VittifyChipVariant.Action,
-                                selected = allGroupSelected,
-                                onClick = { onStateChange(state.toggleGroupSelection(groupKeys)) }
-                            )
-                        }
-                    } else if (!group.badgeText.isNullOrBlank()) {
-                        {
-                            VittifyChip(
-                                label = group.badgeText,
-                                variant = VittifyChipVariant.StatusTag
-                            )
-                        }
-                    } else null
-                )
-                groupPlatterContent()
-            }
-        } else {
-            groupPlatterContent()
+    @Composable
+    fun GroupTrailingContent(
+        groupKeys: List<K>,
+        allGroupSelected: Boolean,
+        badgeText: String?
+    ) {
+        if (state.isSelectionMode) {
+            VittifyChip(
+                label = if (allGroupSelected) "Clear group" else "Select group",
+                variant = VittifyChipVariant.Action,
+                selected = allGroupSelected,
+                onClick = { onStateChange(state.toggleGroupSelection(groupKeys)) }
+            )
+        } else if (!badgeText.isNullOrBlank()) {
+            VittifyChip(
+                label = badgeText,
+                variant = VittifyChipVariant.StatusTag
+            )
         }
     }
 
     if (isScrollable) {
         LazyColumn(
+            state = lazyListState,
+            flingBehavior = flingBehavior,
             modifier = modifier.fillMaxWidth(),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(spacing.standard)
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
         ) {
+            if (headerContent != null) {
+                item(key = "__list_header_content__") {
+                    Box(modifier = Modifier.padding(bottom = spacing.micro)) {
+                        headerContent()
+                    }
+                }
+            }
+
             item(key = "__list_action_bar__") {
                 VittifyListActionBar(
                     state = state,
@@ -582,11 +548,78 @@ fun <G : Any, K : Any, T> VittifySelectableList(
                     onCustomAction = onCustomAction
                 )
             }
-            itemsIndexed(
-                items = groups,
-                key = { _, group -> group.id }
-            ) { _, group ->
-                renderGroupBlock(group)
+
+            groups.forEach { group ->
+                val isExpanded = !collapsibleGroups || group.id !in state.collapsedGroupIds
+
+                if (showGroupHeaders) {
+                    item(key = "__group_header_${group.id}__") {
+                        val groupKeys = remember(state.isSelectionMode, group) {
+                            if (state.isSelectionMode) group.items.map(group.keyOf) else emptyList()
+                        }
+                        val allGroupSelected = remember(state.isSelectionMode, state.selectedKeys, groupKeys) {
+                            state.isSelectionMode &&
+                                groupKeys.isNotEmpty() &&
+                                groupKeys.all { it in state.selectedKeys }
+                        }
+                        if (collapsibleGroups) {
+                            VittifyFoldableSectionHeader(
+                                title = group.title,
+                                subtitle = group.subtitle,
+                                expanded = isExpanded,
+                                onToggle = { onStateChange(state.toggleGroupCollapsed(group.id)) },
+                                trailingContent = {
+                                    GroupTrailingContent(
+                                        groupKeys = groupKeys,
+                                        allGroupSelected = allGroupSelected,
+                                        badgeText = group.badgeText
+                                    )
+                                },
+                                modifier = Modifier.padding(top = spacing.micro)
+                            )
+                        } else {
+                            VittifySectionHeader(
+                                title = group.title,
+                                subtitle = group.subtitle,
+                                trailingContent = {
+                                    GroupTrailingContent(
+                                        groupKeys = groupKeys,
+                                        allGroupSelected = allGroupSelected,
+                                        badgeText = group.badgeText
+                                    )
+                                },
+                                modifier = Modifier.padding(top = spacing.micro)
+                            )
+                        }
+                    }
+                }
+
+                if (isExpanded) {
+                    itemsIndexed(
+                        items = group.items,
+                        key = { _, item -> group.keyOf(item) },
+                        contentType = { _, item -> itemContentType(item) }
+                    ) { index, item ->
+                        val key = group.keyOf(item)
+                        val position = ListItemPosition.from(index, group.items.size)
+                        val isSelected = key in state.selectedKeys
+                        itemContent(
+                            item,
+                            key,
+                            position,
+                            state.isSelectionMode,
+                            isSelected,
+                            { onStateChange(state.toggleItem(key)) },
+                            { onStateChange(state.selectRangeTo(orderedKeys, targetKey = key)) }
+                        )
+                    }
+                }
+            }
+
+            if (footerContent != null) {
+                item(key = "__list_footer_content__") {
+                    footerContent()
+                }
             }
         }
     } else {
@@ -596,6 +629,8 @@ fun <G : Any, K : Any, T> VittifySelectableList(
                 .padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
+            headerContent?.invoke()
+
             VittifyListActionBar(
                 state = state,
                 orderedKeys = orderedKeys,
@@ -606,9 +641,71 @@ fun <G : Any, K : Any, T> VittifySelectableList(
                 customActions = customActions,
                 onCustomAction = onCustomAction
             )
+
             groups.forEach { group ->
-                renderGroupBlock(group)
+                val isExpanded = !collapsibleGroups || group.id !in state.collapsedGroupIds
+                val groupKeys = group.items.map(group.keyOf)
+                val allGroupSelected = groupKeys.isNotEmpty() && groupKeys.all { it in state.selectedKeys }
+
+                val groupPlatterContent: @Composable () -> Unit = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
+                    ) {
+                        group.items.forEachIndexed { index, item ->
+                            val key = group.keyOf(item)
+                            val position = ListItemPosition.from(index, group.items.size)
+                            val isSelected = key in state.selectedKeys
+                            itemContent(
+                                item,
+                                key,
+                                position,
+                                state.isSelectionMode,
+                                isSelected,
+                                { onStateChange(state.toggleItem(key)) },
+                                { onStateChange(state.selectRangeTo(orderedKeys, targetKey = key)) }
+                            )
+                        }
+                    }
+                }
+
+                if (showGroupHeaders && collapsibleGroups) {
+                    VittifyFoldableSection(
+                        title = group.title,
+                        subtitle = group.subtitle,
+                        expanded = isExpanded,
+                        onToggle = { onStateChange(state.toggleGroupCollapsed(group.id)) },
+                        trailingContent = {
+                            GroupTrailingContent(
+                                groupKeys = groupKeys,
+                                allGroupSelected = allGroupSelected,
+                                badgeText = group.badgeText
+                            )
+                        }
+                    ) {
+                        groupPlatterContent()
+                    }
+                } else if (showGroupHeaders) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                        VittifySectionHeader(
+                            title = group.title,
+                            subtitle = group.subtitle,
+                            trailingContent = {
+                                GroupTrailingContent(
+                                    groupKeys = groupKeys,
+                                    allGroupSelected = allGroupSelected,
+                                    badgeText = group.badgeText
+                                )
+                            }
+                        )
+                        groupPlatterContent()
+                    }
+                } else {
+                    groupPlatterContent()
+                }
             }
+
+            footerContent?.invoke()
             Spacer(modifier = Modifier.height(spacing.micro))
         }
     }

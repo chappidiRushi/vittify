@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
@@ -50,7 +51,9 @@ fun VittifyIconButton(
     enabled: Boolean = true,
     tintOverride: Color? = null,
     containerColorOverride: Color? = null,
-    shapeOverride: Shape? = null
+    shapeOverride: Shape? = null,
+    compactWidth: Boolean = false,
+    iconSizeOverride: Dp? = null
 ) {
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
@@ -59,11 +62,12 @@ fun VittifyIconButton(
     val haptic = rememberAppHapticFeedback()
     val interactionSource = remember { MutableInteractionSource() }
 
-    val visualSize = when (variant) {
-        VittifyIconButtonVariant.ClosePill -> sizes.buttonCompactHeight
+    val visualSize = when {
+        compactWidth -> sizes.iconXl
+        variant == VittifyIconButtonVariant.ClosePill -> sizes.buttonCompactHeight
         else -> sizes.avatarSm
     }
-    val iconSize = when (variant) {
+    val iconSize = iconSizeOverride ?: when (variant) {
         VittifyIconButtonVariant.ClosePill -> sizes.iconMd
         else -> sizes.iconLg
     }
@@ -90,7 +94,10 @@ fun VittifyIconButton(
 
     Box(
         modifier = modifier
-            .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.minTouchTarget)
+            .defaultMinSize(
+                minWidth = if (compactWidth) sizes.iconXl else sizes.minTouchTarget,
+                minHeight = sizes.minTouchTarget
+            )
             .vittifyPressScale(
                 interactionSource = interactionSource,
                 pressedScale = if (enabled) motion.iconPressScale else 1f,

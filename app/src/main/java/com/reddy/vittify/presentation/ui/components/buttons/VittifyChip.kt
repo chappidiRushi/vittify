@@ -70,6 +70,7 @@ fun VittifyChip(
     leadingIcon: ImageVector? = null,
     trailingIcon: ImageVector? = null,
     accentColor: Color? = null,
+    compact: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val sizes = VittifyTheme.sizes
@@ -160,9 +161,10 @@ fun VittifyChip(
     }
 
     if (onClick != null && variant != VittifyChipVariant.StatusTag) {
+        val minHeight = if (compact) sizes.chipHeight else sizes.buttonCompactHeight
         Box(
             modifier = modifier
-                .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.minTouchTarget)
+                .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = minHeight)
                 .vittifyPressScale(
                     interactionSource = interactionSource,
                     pressedScale = motion.pressScale,

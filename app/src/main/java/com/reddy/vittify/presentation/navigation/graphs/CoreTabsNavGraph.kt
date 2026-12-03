@@ -20,7 +20,6 @@ import com.reddy.vittify.presentation.navigation.Subscriptions
 import com.reddy.vittify.presentation.navigation.TransactionDetail
 import com.reddy.vittify.presentation.navigation.Transactions
 import com.reddy.vittify.presentation.navigation.safeNavigate
-import com.reddy.vittify.presentation.navigation.safePopBackStack
 import com.reddy.vittify.presentation.ui.features.analytics.AnalyticsScreen
 import com.reddy.vittify.presentation.ui.features.home.HomeScreen
 import com.reddy.vittify.presentation.ui.features.home.HomeViewModel
@@ -81,29 +80,21 @@ fun NavGraphBuilder.coreTabsNavGraph(
 
     bottomTabComposable<Transactions> { backStackEntry ->
         val transactions = backStackEntry.toRoute<Transactions>()
-        with(sharedTransitionScope) {
-            TransactionsScreen(
-                transactionsViewModel = transactionsViewModel,
-                initialCategory = transactions.category,
-                initialMerchant = transactions.merchant,
-                initialPeriod = transactions.period,
-                initialCurrency = transactions.currency,
-                initialType = transactions.type,
-                focusSearch = transactions.focusSearch,
-                onNavigateBack = { navController.safePopBackStack() },
-                onTransactionClick = { transactionId, key ->
-                    navController.safeNavigate(TransactionDetail(transactionId, key))
-                },
-                onNavigateToSettings = {
-                    navController.safeNavigate(Settings())
-                },
-                onNavigateToArchivedTransactions = {
-                    navController.safeNavigate(DataSanitization(initialTab = "archived"))
-                },
-                animatedContentScope = this@bottomTabComposable,
-                blurEffects = themeUiState.blurEffects
-            )
-        }
+        TransactionsScreen(
+            transactionsViewModel = transactionsViewModel,
+            initialCategory = transactions.category,
+            initialMerchant = transactions.merchant,
+            initialPeriod = transactions.period,
+            initialCurrency = transactions.currency,
+            initialType = transactions.type,
+            focusSearch = transactions.focusSearch,
+            onTransactionClick = { transactionId, key ->
+                navController.safeNavigate(TransactionDetail(transactionId, key))
+            },
+            onNavigateToArchivedTransactions = {
+                navController.safeNavigate(DataSanitization(initialTab = "archived"))
+            }
+        )
     }
 
     // Destination placeholder: AddScreen renders inside the app shell overlay for FAB shared-bounds transitions.

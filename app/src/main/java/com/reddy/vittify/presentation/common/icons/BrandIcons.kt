@@ -2,6 +2,7 @@
 package com.reddy.vittify.presentation.common.icons
 
 import com.reddy.vittify.R
+import java.util.concurrent.ConcurrentHashMap
 
 object BrandIcons {
     val brandMappings = mapOf(
@@ -347,19 +348,34 @@ object BrandIcons {
         "x" to R.drawable.ic_brand_x,
     )
     
+    private val sortedBrandEntries: List<Pair<String, Int>> by lazy {
+        brandMappings.entries
+            .asSequence()
+            .filter { it.key != "cred" }
+            .sortedByDescending { it.key.length }
+            .map { it.key to it.value }
+            .toList()
+    }
+
+    private const val ICON_MISS = -1
+    private val iconLookupCache = ConcurrentHashMap<String, Int>()
+
     fun getIconResource(merchantName: String): Int? {
         val normalized = merchantName.lowercase()
-
-        if (normalized.contains("cred") && !normalized.contains("credit")) {
-            brandMappings["cred"]?.let { return it }
+        iconLookupCache[normalized]?.let { cached ->
+            return if (cached == ICON_MISS) null else cached
         }
 
-        return brandMappings.entries
-            .sortedByDescending { it.key.length }
-            .firstOrNull { (key, _) ->
-                key != "cred" && normalized.contains(key)
-            }
-            ?.value
+        val resolved = if (normalized.contains("cred") && !normalized.contains("credit")) {
+            brandMappings["cred"]
+        } else {
+            sortedBrandEntries.firstOrNull { (key, _) -> normalized.contains(key) }?.second
+        }
+
+        if (iconLookupCache.size < 2000) {
+            iconLookupCache.putIfAbsent(normalized, resolved ?: ICON_MISS)
+        }
+        return resolved
     }
     
     fun getBrandColor(merchantName: String): String? = when {

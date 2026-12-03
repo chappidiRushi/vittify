@@ -177,7 +177,8 @@ fun VittifyStatStrip(
     VittifyPlatter(
         modifier = modifier,
         shape = shapes.hero,
-        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow)
+        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(spacing.compact)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -196,9 +197,9 @@ fun VittifyStatStrip(
                     color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = spacing.tight, vertical = spacing.compact),
+                        modifier = Modifier.padding(horizontal = spacing.tight, vertical = spacing.tight),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                        verticalArrangement = Arrangement.spacedBy(spacing.hairline)
                     ) {
                         Text(
                             text = stat.label,

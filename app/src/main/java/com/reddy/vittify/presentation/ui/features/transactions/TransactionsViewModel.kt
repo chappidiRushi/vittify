@@ -5,69 +5,127 @@ import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.R
+import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
+import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CategoryRepository
+import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.data.sync.model.CoupleViewState
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
 import com.reddy.vittify.presentation.common.TimePeriod
 import com.reddy.vittify.presentation.common.TransactionTypeFilter
 import com.reddy.vittify.presentation.common.getDateRangeForPeriod
-import com.reddy.vittify.presentation.common.CurrencyGroupedTotals
-import com.reddy.vittify.presentation.common.CurrencyTotals
-import com.reddy.vittify.core.Constants
-import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.data.preferences.UserPreferencesRepository
-import com.reddy.vittify.data.repository.AccountBalanceRepository
-import com.reddy.vittify.data.repository.CurrencyRepository
-import com.reddy.vittify.data.repository.SubcategoryRepository
-import com.reddy.vittify.data.currency.CurrencyConversionService
-import com.reddy.vittify.utils.CurrencyUtils
-import com.reddy.vittify.utils.DeviceEncryption
+import com.reddy.vittify.presentation.common.mappers.mapTransactionToRowModel
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyListGroup
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyListState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
-import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
-import com.reddy.vittify.data.sync.ViewMode
-import com.reddy.vittify.data.sync.model.coupleViewState
-import com.reddy.vittify.data.sync.model.filterByViewMode
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
-    private val categoryRepository: CategoryRepository,
-    private val subcategoryRepository: SubcategoryRepository,
+    categoryRepository: CategoryRepository,
+    subcategoryRepository: SubcategoryRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val userPreferencesRepository: UserPreferencesRepository,
-    private val currencyRepository: CurrencyRepository,
+    currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
     private val p2pPreferences: P2pSyncPreferencesRepository,
     private val savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
-    
+
+    private data class AttributeFilters(
+        val category: Set<String>,
+        val subcategory: Set<String>,
+        val amountRange: Pair<BigDecimal, BigDecimal>?,
+        val accounts: Set<String>,
+        val currencies: Set<String>
+    )
+
+    private data class FilterCriteria(
+        val query: String,
+        val period: TimePeriod,
+        val customRange: Pair<LocalDate, LocalDate>?,
+        val category: Set<String>,
+        val subcategory: Set<String>,
+        val amountRange: Pair<BigDecimal, BigDecimal>?,
+        val accounts: Set<String>,
+        val currencies: Set<String>,
+        val typeFilter: Set<TransactionTypeFilter>,
+        val sortOption: SortOption
+    )
+
+    private data class ComputedTransactionsSnapshot(
+        val transactions: List<TransactionEntity>,
+        val listGroups: ImmutableList<VittifyListGroup<DateGroup, Long, TransactionListRow>>,
+        val totals: FilteredTotals,
+        val totalsStats: ImmutableList<VittifyStatItem>,
+        val convertedAmounts: Map<Long, BigDecimal>,
+        val splitTransactionIds: Set<Long>
+    )
+
+    private val incomeLabel by lazy { context.getString(R.string.income) }
+    private val expensesLabel by lazy { context.getString(R.string.expense) }
+    private val netLabel by lazy { context.getString(R.string.net_worth) }
+    private val todayLabel by lazy { context.getString(DateGroup.TODAY.labelRes) }
+    private val yesterdayLabel by lazy { context.getString(DateGroup.YESTERDAY.labelRes) }
+    private val thisWeekLabel by lazy { context.getString(DateGroup.THIS_WEEK.labelRes) }
+    private val earlierLabel by lazy { context.getString(DateGroup.EARLIER.labelRes) }
+
     companion object {
         const val NO_ACCOUNT_FILTER = "NO_ACCOUNT"
     }
-    
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-    
+
     private val _selectedPeriod = MutableStateFlow(TimePeriod.THIS_MONTH)
     val selectedPeriod: StateFlow<TimePeriod> = _selectedPeriod.asStateFlow()
-    
+
     private val _categoryFilter = MutableStateFlow<Set<String>>(emptySet())
     val categoryFilter: StateFlow<Set<String>> = _categoryFilter.asStateFlow()
 
@@ -82,15 +140,12 @@ class TransactionsViewModel @Inject constructor(
 
     private val _currenciesFilter = MutableStateFlow<Set<String>>(emptySet())
     val currenciesFilter: StateFlow<Set<String>> = _currenciesFilter.asStateFlow()
-    
+
     private val _transactionTypeFilter = MutableStateFlow<Set<TransactionTypeFilter>>(emptySet())
     val transactionTypeFilter: StateFlow<Set<TransactionTypeFilter>> = _transactionTypeFilter.asStateFlow()
-    
+
     private val _sortOption = MutableStateFlow(SortOption.DATE_NEWEST)
     val sortOption: StateFlow<SortOption> = _sortOption.asStateFlow()
-
-    private val _selectedCurrency = MutableStateFlow("INR") // Default to INR
-    val selectedCurrency: StateFlow<String> = _selectedCurrency.asStateFlow()
 
     val baseCurrency: StateFlow<String> = currencyRepository.effectiveBaseCurrencyCode
         .stateIn(
@@ -99,11 +154,9 @@ class TransactionsViewModel @Inject constructor(
             initialValue = "INR"
         )
 
-    // Store custom date range as epoch days to survive process death
-    // Stored as Pair<Long, Long> (startEpochDay, endEpochDay) in SavedStateHandle
-    private val _customDateRangeEpochDays = savedStateHandle.getStateFlow<Pair<Long, Long>?>("customDateRange", null)
+    private val _customDateRangeEpochDays =
+        savedStateHandle.getStateFlow<Pair<Long, Long>?>("customDateRange", null)
 
-    // Expose as LocalDate pair for convenience
     val customDateRange: StateFlow<Pair<LocalDate, LocalDate>?> = _customDateRangeEpochDays
         .map { epochDays ->
             epochDays?.let { (startEpochDay, endEpochDay) ->
@@ -127,11 +180,35 @@ class TransactionsViewModel @Inject constructor(
     val uiState: StateFlow<TransactionsUiState> = _uiState.asStateFlow()
 
     private val _canLoadData = MutableStateFlow(false)
-    
-    private val _currencyGroupedTotals = MutableStateFlow(CurrencyGroupedTotals())
-    val currencyGroupedTotals: StateFlow<CurrencyGroupedTotals> = _currencyGroupedTotals.asStateFlow()
 
-    // Available currencies for the selected time period and all accounts
+    val activeFilterCount: StateFlow<Int> = combine(
+        listOf(
+            _transactionTypeFilter,
+            _categoryFilter,
+            _subcategoryFilter,
+            _amountRangeFilter,
+            _accountsFilter,
+            _currenciesFilter
+        )
+    ) { filters ->
+        @Suppress("UNCHECKED_CAST")
+        val typeEmpty = (filters[0] as Set<*>).isEmpty()
+        @Suppress("UNCHECKED_CAST")
+        val catEmpty = (filters[1] as Set<*>).isEmpty()
+        @Suppress("UNCHECKED_CAST")
+        val subEmpty = (filters[2] as Set<*>).isEmpty()
+        val amountNull = filters[3] == null
+        @Suppress("UNCHECKED_CAST")
+        val accEmpty = (filters[4] as Set<*>).isEmpty()
+        @Suppress("UNCHECKED_CAST")
+        val curEmpty = (filters[5] as Set<*>).isEmpty()
+        listOf(!typeEmpty, !catEmpty, !subEmpty, !amountNull, !accEmpty, !curEmpty).count { it }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0
+    )
+
     val availableCurrencies: StateFlow<List<String>> = combine(
         selectedPeriod,
         customDateRange,
@@ -144,16 +221,18 @@ class TransactionsViewModel @Inject constructor(
             transactionRepository.getAllCurrencies()
         } else if (period == TimePeriod.CUSTOM && customRange != null) {
             val (startDate, endDate) = customRange
-            val startDateTime = startDate.atStartOfDay()
-            val endDateTime = endDate.atTime(23, 59, 59)
-            transactionRepository.getCurrenciesForPeriod(startDateTime, endDateTime)
+            transactionRepository.getCurrenciesForPeriod(
+                startDate.atStartOfDay(),
+                endDate.atTime(23, 59, 59)
+            )
         } else {
             val dateRange = getDateRangeForPeriod(period)
             if (dateRange != null) {
                 val (startDate, endDate) = dateRange
-                val startDateTime = startDate.atStartOfDay()
-                val endDateTime = endDate.atTime(23, 59, 59)
-                transactionRepository.getCurrenciesForPeriod(startDateTime, endDateTime)
+                transactionRepository.getCurrenciesForPeriod(
+                    startDate.atStartOfDay(),
+                    endDate.atTime(23, 59, 59)
+                )
             } else {
                 transactionRepository.getAllCurrencies()
             }
@@ -161,175 +240,107 @@ class TransactionsViewModel @Inject constructor(
         transactionCurrenciesFlow.map { txCurrencies ->
             (txCurrencies + accountCurrencies).distinct().sortedWith { a, b ->
                 when {
-                    a == "INR" -> -1 // INR first
+                    a == "INR" -> -1
                     b == "INR" -> 1
-                    else -> a.compareTo(b) // Alphabetical for others
+                    else -> a.compareTo(b)
                 }
             }
         }
     }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
 
-    // Computed property for current selected currency totals
-    val filteredTotals: StateFlow<FilteredTotals> = _uiState.map { state ->
-        var income = BigDecimal.ZERO
-        var expenses = BigDecimal.ZERO
-        var credit = BigDecimal.ZERO
-        var transfer = BigDecimal.ZERO
-        var investment = BigDecimal.ZERO
-
-        state.transactions.forEach { tx ->
-            val valAmount = state.convertedAmounts[tx.id] ?: tx.amount
-            when (tx.transactionType) {
-                TransactionType.INCOME -> income += valAmount
-                TransactionType.EXPENSE -> expenses += valAmount
-                TransactionType.CREDIT -> credit += valAmount
-                TransactionType.TRANSFER -> transfer += valAmount
-                TransactionType.INVESTMENT -> investment += valAmount
-                else -> {}
-            }
-        }
-        val netBalance = income - expenses
-        FilteredTotals(
-            income = income,
-            expenses = expenses,
-            credit = credit,
-            transfer = transfer,
-            investment = investment,
-            netBalance = netBalance,
-            transactionCount = state.transactions.size
+    val filteredTotals: StateFlow<FilteredTotals> = _uiState.map { it.totals }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = FilteredTotals()
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = FilteredTotals()
-    )
-    
+
     private val _deletedTransaction = MutableStateFlow<TransactionEntity?>(null)
     val deletedTransaction: StateFlow<TransactionEntity?> = _deletedTransaction.asStateFlow()
-    
-    // Selection mode state for bulk deletion
-    private val _selectionMode = MutableStateFlow(false)
-    val selectionMode: StateFlow<Boolean> = _selectionMode.asStateFlow()
-    
-    private val _selectedTransactionIds = MutableStateFlow<Set<Long>>(emptySet())
-    val selectedTransactionIds: StateFlow<Set<Long>> = _selectedTransactionIds.asStateFlow()
-    
+
+    private val _listState = MutableStateFlow(VittifyListState<Long>())
+    val listState: StateFlow<VittifyListState<Long>> = _listState.asStateFlow()
+
     private val _deletedTransactions = MutableStateFlow<List<TransactionEntity>?>(null)
     val deletedTransactions: StateFlow<List<TransactionEntity>?> = _deletedTransactions.asStateFlow()
-    
-    // Track if initial filters have been applied to prevent resetting on back navigation
+
     private var hasAppliedInitialFilters = false
-    
-    // Categories flow - will be used to map category names to colors
+
     val categories: StateFlow<Map<String, CategoryEntity>> = categoryRepository.getAllCategories()
         .distinctUntilChanged()
-        .map { categoryList ->
-            categoryList.associateBy { it.name }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyMap()
-        )
-    
-    // Subcategories flow - will be used to map subcategory names to entities
+        .map { list -> list.associateBy { it.name } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val subcategories: StateFlow<Map<String, SubcategoryEntity>> = subcategoryRepository.getAllSubcategories()
         .distinctUntilChanged()
-        .map { subcategoryList ->
-            subcategoryList.associateBy { it.name }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyMap()
-        )
+        .map { list -> list.associateBy { it.name } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val accountsMap: StateFlow<Map<String, AccountBalanceEntity>> = accountBalanceRepository.getAllLatestBalances()
         .distinctUntilChanged()
-        .map { accountList ->
-            accountList.associateBy { it.id }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyMap()
-        )
-        
-    // Calculate the absolute maximum transaction amount across all transactions
+        .map { list -> list.associateBy { it.id } }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     val maxTransactionAmount: StateFlow<Float> = transactionRepository.getAllTransactions()
         .distinctUntilChanged()
         .map { transactions ->
-            transactions.maxOfOrNull<com.reddy.vittify.data.database.entity.TransactionEntity, java.math.BigDecimal> { tx -> tx.amount }?.toFloat() ?: 0f
+            transactions.maxOfOrNull { tx -> tx.amount }?.toFloat() ?: 0f
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = 0f
-        )
-    
-    // SMS scan period for info banner
-    val smsScanMonths: StateFlow<Int> = userPreferencesRepository.smsScanMonths
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = 3
-        )
-    
-    fun isShowingLimitedData(): Boolean {
-        val currentPeriod = _selectedPeriod.value
-        val scanMonthsValue = smsScanMonths.value
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0f)
 
-        return when (currentPeriod) {
-            TimePeriod.ALL -> true  // Always show for "All Time"
-            TimePeriod.CURRENT_FY -> {
-                // Check if FY start is before scan period
-                val dateRange = getDateRangeForPeriod(TimePeriod.CURRENT_FY)
-                if (dateRange != null) {
-                    val (fyStart, _) = dateRange
-                    val scanStart = LocalDate.now().minusMonths(scanMonthsValue.toLong())
-                    fyStart.isBefore(scanStart)
-                } else {
-                    false
-                }
-            }
-            TimePeriod.CUSTOM -> {
-                // Check if custom range start is before scan period
-                val customRange = customDateRange.value
-                if (customRange != null) {
-                    val (startDate, _) = customRange
-                    val scanStart = LocalDate.now().minusMonths(scanMonthsValue.toLong())
-                    startDate.isBefore(scanStart)
-                } else {
-                    false
-                }
-            }
-            else -> false
-        }
+    private val filterCriteriaFlow: Flow<FilterCriteria> = combine(
+        searchQuery
+            .debounce { query -> if (query.isBlank()) 0L else 250L }
+            .distinctUntilChanged(),
+        combine(selectedPeriod, customDateRange) { period, customRange -> period to customRange },
+        combine(
+            categoryFilter,
+            subcategoryFilter,
+            amountRangeFilter,
+            accountsFilter,
+            currenciesFilter
+        ) { category, subcategory, amountRange, accounts, currencies ->
+            AttributeFilters(category, subcategory, amountRange, accounts, currencies)
+        },
+        transactionTypeFilter,
+        sortOption
+    ) { query, (period, customRange), attr, typeFilter, sort ->
+        FilterCriteria(
+            query = query,
+            period = period,
+            customRange = customRange,
+            category = attr.category,
+            subcategory = attr.subcategory,
+            amountRange = attr.amountRange,
+            accounts = attr.accounts,
+            currencies = attr.currencies,
+            typeFilter = typeFilter,
+            sortOption = sort
+        )
     }
-    
-    init {
-        // Observe the effective base currency dynamically
-        viewModelScope.launch {
-            var lastBaseCurrency: String? = null
-            baseCurrency.collectLatest { effectiveCurrency ->
-                if (lastBaseCurrency == null || effectiveCurrency != lastBaseCurrency) {
-                    _selectedCurrency.value = effectiveCurrency
-                    lastBaseCurrency = effectiveCurrency
-                }
-            }
-        }
+        .debounce(16)
+        .distinctUntilChanged()
 
-        viewModelScope.launch {
-            combine(
-                p2pPreferences.coupleTrackingEnabledFlow,
-                p2pPreferences.activeViewModeFlow,
-                p2pPreferences.partnerNameFlow
-            ) { enabled, viewMode, partnerName ->
+    init {
+        combine(
+            p2pPreferences.coupleTrackingEnabledFlow,
+            p2pPreferences.activeViewModeFlow,
+            p2pPreferences.partnerNameFlow
+        ) { enabled, viewMode, partnerName ->
+            Triple(enabled, viewMode, partnerName)
+        }
+            .onEach { (enabled, viewMode, partnerName) ->
                 _uiState.update {
                     it.copy(
                         isCoupleTrackingEnabled = enabled,
@@ -338,117 +349,85 @@ class TransactionsViewModel @Inject constructor(
                         myDeviceId = p2pPreferences.getDeviceId()
                     )
                 }
-            }.collectLatest { }
-        }
-
-        viewModelScope.launch {
-            userPreferencesRepository.userPreferences.collect { prefs ->
-                _uiState.update { it.copy(userName = prefs.userName) }
             }
-        }
+            .launchIn(viewModelScope)
 
         _canLoadData
             .filter { it }
-            .flatMapLatest {
-                merge(
-                    searchQuery.debounce(300).map { "search" },
-                    selectedPeriod.map { "period" },
-                    categoryFilter.map { "category" },
-                    subcategoryFilter.map { "subcategory" },
-                    amountRangeFilter.map { "amount" },
-                    accountsFilter.map { "accounts" },
-                    currenciesFilter.map { "currencies" },
-                    transactionTypeFilter.map { "typeFilter" },
-                    selectedCurrency.map { "currency" },
-                    sortOption.map { "sort" },
-                    customDateRange.map { "customDate" },
-                    baseCurrency.map { "baseCurrency" },
-                    currencyConversionService.rateChangeTrigger.map { "rates" },
-                    p2pPreferences.activeViewModeFlow.map { "viewMode" },
-                    p2pPreferences.coupleTrackingEnabledFlow.map { "coupleTracking" }
-                ).debounce(50)
-            }
-            .transformLatest { trigger ->
-                // Get current values from all StateFlows
-                val query = searchQuery.value
-                val period = selectedPeriod.value
-                val category = categoryFilter.value
-                val subcategory = subcategoryFilter.value
-                val amountRange = amountRangeFilter.value
-                val accounts = accountsFilter.value
-                val filterCurrencies = currenciesFilter.value
-                val typeFilter = transactionTypeFilter.value
-                val currency = selectedCurrency.value
-                val baseCurrencyCode = baseCurrency.value
-                val sort = sortOption.value
- 
-                 // Get filtered transactions
-                 getFilteredTransactions(query, period, category, subcategory, amountRange, accounts, filterCurrencies, typeFilter)
-                     .distinctUntilChanged()
-                     .conflate()
-                     .collect { transactions ->
-                         // No longer filtering by selectedCurrency. Show all unless explicitly filtered via filter sheet
-                         val currencyFilteredTransactions = transactions
-                         
-                         // Calculate converted amounts for shown transactions if transaction currency differs from base (main) currency
-                         val converted = currencyFilteredTransactions.filter { !it.currency.equals(baseCurrencyCode, ignoreCase = true) }
-                             .associate { tx ->
-                                 tx.id to currencyConversionService.convertAmount(tx.amount, tx.currency, baseCurrencyCode)
-                             }
-                         
-                         emit(Pair(sortTransactions(currencyFilteredTransactions, sort), converted))
-                     }
-            }
-            .conflate()
-            .onEach { (transactions, converted) ->
-                val splitIds = transactionRepository.getSplitTransactionIds(transactions.map { it.id }).toSet()
-                _uiState.value = _uiState.value.copy(
-                    transactions = transactions,
-                    groupedTransactions = groupTransactionsByDate(transactions),
-                    convertedAmounts = converted,
-                    splitTransactionIds = splitIds,
-                    isLoading = false
-                )
-                // Calculate totals for filtered transactions
-                _currencyGroupedTotals.value = calculateCurrencyGroupedTotals(transactions)
+            .flatMapLatest { filterCriteriaFlow }
+            .flatMapLatest { criteria ->
+                val sourceTransactionsFlow = getPeriodTransactionsFlow(criteria.period, criteria.customRange)
+                val prefsFlow = combine(
+                    baseCurrency,
+                    currencyConversionService.rateChangeTrigger,
+                    p2pPreferences.coupleViewState
+                ) { base, _, coupleState -> base to coupleState }
 
-                // Auto-select primary currency if not already selected or if current currency no longer exists
-                val currentCurrency = selectedCurrency.value
-                if (!_currencyGroupedTotals.value.availableCurrencies.contains(currentCurrency) && _currencyGroupedTotals.value.hasAnyCurrency()) {
-                    _selectedCurrency.value = _currencyGroupedTotals.value.getPrimaryCurrency(currentCurrency)
+                combine(
+                    sourceTransactionsFlow,
+                    categories,
+                    subcategories,
+                    accountsMap,
+                    prefsFlow
+                ) { sourceTransactions, categoriesMap, subcategoriesMap, accMap, (baseCurrencyCode, coupleState) ->
+                    Triple(
+                        sourceTransactions,
+                        Triple(categoriesMap, subcategoriesMap, accMap),
+                        baseCurrencyCode to coupleState
+                    )
+                }.mapLatest { (sourceTransactions, maps, config) ->
+                    val (categoriesMap, subcategoriesMap, accMap) = maps
+                    val (baseCurrencyCode, coupleState) = config
+                    computeTransactionsSnapshot(
+                        sourceTransactions = sourceTransactions,
+                        criteria = criteria,
+                        categoriesMap = categoriesMap,
+                        subcategoriesMap = subcategoriesMap,
+                        accountsMap = accMap,
+                        baseCurrencyCode = baseCurrencyCode,
+                        coupleState = coupleState
+                    )
+                }
+            }
+            .flowOn(Dispatchers.Default)
+            .conflate()
+            .onEach { snapshot ->
+                _uiState.update {
+                    it.copy(
+                        transactions = snapshot.transactions,
+                        listGroups = snapshot.listGroups,
+                        totals = snapshot.totals,
+                        totalsStats = snapshot.totalsStats,
+                        convertedAmounts = snapshot.convertedAmounts,
+                        splitTransactionIds = snapshot.splitTransactionIds,
+                        isLoading = false
+                    )
                 }
             }
             .launchIn(viewModelScope)
     }
 
-    /**
-     * Call this when the transition is finished to start loading heavy data.
-     */
     fun startLoading() {
-        _canLoadData.value = true
+        if (!_canLoadData.value) {
+            _canLoadData.value = true
+        }
     }
 
-    fun setViewMode(mode: ViewMode) {
-        p2pPreferences.setActiveViewMode(mode)
-    }
-    
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
     }
-    
+
     fun selectPeriod(period: TimePeriod) {
+        if (_selectedPeriod.value == period) return
+        _uiState.update { it.copy(isLoading = true) }
         _selectedPeriod.value = period
     }
-    
+
     fun setCategoryFilter(category: String) {
         val current = _categoryFilter.value
-        _categoryFilter.value = if (current.contains(category)) {
-            current - category
-        } else {
-            current + category
-        }
+        _categoryFilter.value = if (current.contains(category)) current - category else current + category
     }
-    
+
     fun clearCategoryFilter() {
         _categoryFilter.value = emptySet()
     }
@@ -459,20 +438,12 @@ class TransactionsViewModel @Inject constructor(
             return
         }
         val current = _subcategoryFilter.value
-        _subcategoryFilter.value = if (current.contains(subcategory)) {
-            current - subcategory
-        } else {
-            current + subcategory
-        }
+        _subcategoryFilter.value = if (current.contains(subcategory)) current - subcategory else current + subcategory
     }
 
     fun toggleAccountFilter(accountKey: String) {
         val current = _accountsFilter.value
-        _accountsFilter.value = if (current.contains(accountKey)) {
-            current - accountKey
-        } else {
-            current + accountKey
-        }
+        _accountsFilter.value = if (current.contains(accountKey)) current - accountKey else current + accountKey
     }
 
     fun clearAccountFilter() {
@@ -481,15 +452,19 @@ class TransactionsViewModel @Inject constructor(
 
     fun toggleCurrencyFilter(currencyCode: String) {
         val current = _currenciesFilter.value
-        _currenciesFilter.value = if (current.contains(currencyCode)) {
-            current - currencyCode
-        } else {
-            current + currencyCode
-        }
+        _currenciesFilter.value = if (current.contains(currencyCode)) current - currencyCode else current + currencyCode
+    }
+
+    fun clearCurrencyFilter() {
+        _currenciesFilter.value = emptySet()
     }
 
     fun setAmountRangeFilter(min: BigDecimal, max: BigDecimal) {
         _amountRangeFilter.value = Pair(min, max)
+    }
+
+    fun clearAmountRangeFilter() {
+        _amountRangeFilter.value = null
     }
 
     fun clearExtendedFilters() {
@@ -498,52 +473,36 @@ class TransactionsViewModel @Inject constructor(
         _accountsFilter.value = emptySet()
         _currenciesFilter.value = emptySet()
     }
-    
+
     fun setTransactionTypeFilter(filter: TransactionTypeFilter) {
         if (filter == TransactionTypeFilter.ALL) {
             _transactionTypeFilter.value = emptySet()
             return
         }
         val current = _transactionTypeFilter.value
-        _transactionTypeFilter.value = if (current.contains(filter)) {
-            current - filter
-        } else {
-            current + filter
-        }
+        _transactionTypeFilter.value = if (current.contains(filter)) current - filter else current + filter
     }
-    
+
     fun setSortOption(option: SortOption) {
         _sortOption.value = option
     }
 
-    fun selectCurrency(currency: String) {
-        _selectedCurrency.value = currency
-    }
-
-    /**
-     * Sets a custom date range filter and switches the period to CUSTOM.
-     * Date range is persisted in SavedStateHandle to survive process death.
-     *
-     * @param startDate The start date (inclusive)
-     * @param endDate The end date (inclusive)
-     * @throws IllegalArgumentException if startDate > endDate
-     */
     fun setCustomDateRange(startDate: LocalDate, endDate: LocalDate) {
         require(startDate <= endDate) {
             "Start date ($startDate) must be before or equal to end date ($endDate)"
         }
-        // Store as epoch days for process death survival
-        savedStateHandle["customDateRange"] = startDate.toEpochDay() to endDate.toEpochDay()
+        val newRange = startDate.toEpochDay() to endDate.toEpochDay()
+        val prevRange = _customDateRangeEpochDays.value
+        val prevPeriod = _selectedPeriod.value
+        if (prevPeriod != TimePeriod.CUSTOM || prevRange != newRange) {
+            _uiState.update { it.copy(isLoading = true) }
+        }
+        savedStateHandle["customDateRange"] = newRange
         _selectedPeriod.value = TimePeriod.CUSTOM
     }
 
-    /**
-     * Clears the custom date range and resets to THIS_MONTH period.
-     * Always safe to call - ensures we never have CUSTOM period with null dates.
-     */
     fun clearCustomDateRange() {
         savedStateHandle["customDateRange"] = null
-        // Always reset to a valid period to prevent CUSTOM with null dates
         if (_selectedPeriod.value == TimePeriod.CUSTOM) {
             _selectedPeriod.value = TimePeriod.THIS_MONTH
         }
@@ -571,89 +530,78 @@ class TransactionsViewModel @Inject constructor(
             }
         }
     }
-    
-    fun undoDelete() {
-        _deletedTransaction.value?.let { transaction ->
-            viewModelScope.launch {
-                transactionRepository.undoDeleteTransaction(transaction)
-                _deletedTransaction.value = null
-            }
-        }
-    }
-    
+
     fun undoDeleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
             transactionRepository.undoDeleteTransaction(transaction)
         }
     }
-    
+
     fun clearDeletedTransaction() {
         _deletedTransaction.value = null
     }
-    
-    // Selection mode methods for bulk deletion
-    fun toggleSelectionMode() {
-        _selectionMode.value = !_selectionMode.value
-        if (!_selectionMode.value) {
-            // Clear selections when exiting selection mode
-            _selectedTransactionIds.value = emptySet()
-        }
+
+    fun updateListState(next: VittifyListState<Long>) {
+        _listState.value = next
     }
-    
-    fun toggleTransactionSelection(transactionId: Long) {
-        _selectedTransactionIds.value = if (_selectedTransactionIds.value.contains(transactionId)) {
-            _selectedTransactionIds.value - transactionId
-        } else {
-            _selectedTransactionIds.value + transactionId
-        }
-    }
-    
-    fun selectAllTransactions() {
-        val allTransactionIds = _uiState.value.transactions.map { it.id }.toSet()
-        _selectedTransactionIds.value = allTransactionIds
-    }
-    
-    fun clearSelection() {
-        _selectedTransactionIds.value = emptySet()
-    }
-    
+
     fun deleteSelectedTransactions() {
         viewModelScope.launch {
-            val selectedIds = _selectedTransactionIds.value
+            val selectedIds = _listState.value.selectedKeys
             if (selectedIds.isEmpty()) return@launch
-            
+
             val transactionsToDelete = _uiState.value.transactions.filter { it.id in selectedIds }
             _deletedTransactions.value = transactionsToDelete
             transactionRepository.deleteTransactions(transactionsToDelete)
-            
-            // Clear selection and exit selection mode
-            _selectedTransactionIds.value = emptySet()
-            _selectionMode.value = false
+
+            _listState.update { it.exitSelection() }
         }
     }
-    
+
     fun undoDeleteTransactions(transactions: List<TransactionEntity>) {
         viewModelScope.launch {
             transactionRepository.undoDeleteTransactions(transactions)
         }
     }
-    
+
     fun clearDeletedTransactions() {
         _deletedTransactions.value = null
     }
 
+    private fun filterStateSignature(): List<Any?> = listOf(
+        _searchQuery.value,
+        _selectedPeriod.value,
+        _customDateRangeEpochDays.value,
+        _categoryFilter.value,
+        _subcategoryFilter.value,
+        _amountRangeFilter.value,
+        _accountsFilter.value,
+        _currenciesFilter.value,
+        _transactionTypeFilter.value,
+        _sortOption.value
+    )
+
+    private inline fun runWithFilterChangeLoading(block: () -> Unit) {
+        val before = filterStateSignature()
+        block()
+        if (filterStateSignature() != before) {
+            _uiState.update { it.copy(isLoading = true) }
+        }
+    }
+
     fun resetFilters() {
         hasAppliedInitialFilters = false
-        clearCategoryFilter()
-        clearExtendedFilters()
-        updateSearchQuery("")
-        clearCustomDateRange()
-        selectPeriod(TimePeriod.THIS_MONTH)
-        setTransactionTypeFilter(TransactionTypeFilter.ALL)
-        setSortOption(SortOption.DATE_NEWEST)
-        // Don't reset currency as it might be user preference
+        runWithFilterChangeLoading {
+            clearCategoryFilter()
+            clearExtendedFilters()
+            updateSearchQuery("")
+            clearCustomDateRange()
+            _selectedPeriod.value = TimePeriod.THIS_MONTH
+            setTransactionTypeFilter(TransactionTypeFilter.ALL)
+            setSortOption(SortOption.DATE_NEWEST)
+        }
     }
-    
+
     fun applyInitialFilters(
         category: String?,
         merchant: String?,
@@ -662,53 +610,7 @@ class TransactionsViewModel @Inject constructor(
         type: String?
     ) {
         if (!hasAppliedInitialFilters) {
-            // Only apply filters once, when first navigating to the screen
-            clearCategoryFilter()
-            updateSearchQuery("")
-            selectPeriod(TimePeriod.THIS_MONTH)
-            setTransactionTypeFilter(TransactionTypeFilter.ALL)
-            setSortOption(SortOption.DATE_NEWEST)
-
-            category?.let {
-                val decoded = if (it.contains("+") || it.contains("%")) {
-                    URLDecoder.decode(it, "UTF-8")
-                } else it
-                _categoryFilter.value = setOf(decoded)
-            }
-
-            merchant?.let {
-                val decoded = if (it.contains("+") || it.contains("%")) {
-                    URLDecoder.decode(it, "UTF-8")
-                } else it
-                updateSearchQuery(decoded)
-            }
-
-            period?.let { periodName ->
-                val timePeriod = when (periodName) {
-                    "THIS_MONTH" -> TimePeriod.THIS_MONTH
-                    "LAST_MONTH" -> TimePeriod.LAST_MONTH
-                    "CURRENT_FY" -> TimePeriod.CURRENT_FY
-                    "ALL" -> TimePeriod.ALL
-                    else -> null
-                }
-                timePeriod?.let { selectPeriod(it) }
-            }
-
-            type?.let { typeName ->
-                val typeFilter = when (typeName) {
-                    "INCOME" -> TransactionTypeFilter.INCOME
-                    "EXPENSE" -> TransactionTypeFilter.EXPENSE
-                    "CREDIT" -> TransactionTypeFilter.CREDIT
-                    "TRANSFER" -> TransactionTypeFilter.TRANSFER
-                    "INVESTMENT" -> TransactionTypeFilter.INVESTMENT
-                    else -> TransactionTypeFilter.ALL
-                }
-                _transactionTypeFilter.value = if (typeFilter == TransactionTypeFilter.ALL) emptySet() else setOf(typeFilter)
-            }
-
-            // Only set currency if it's provided (from navigation)
-            currency?.let { selectCurrency(it) }
-
+            applyRouteFilters(category, merchant, period, currency, type)
             hasAppliedInitialFilters = true
         }
     }
@@ -720,40 +622,46 @@ class TransactionsViewModel @Inject constructor(
         currency: String?,
         type: String?
     ) {
-        // This function can be called multiple times for navigation updates
+        runWithFilterChangeLoading {
+            applyRouteFilters(category, merchant, period, currency, type)
+        }
+    }
+
+    private fun applyRouteFilters(
+        category: String?,
+        merchant: String?,
+        period: String?,
+        currency: String?,
+        type: String?
+    ) {
         clearCategoryFilter()
+        clearExtendedFilters()
         updateSearchQuery("")
         selectPeriod(TimePeriod.THIS_MONTH)
         setTransactionTypeFilter(TransactionTypeFilter.ALL)
         setSortOption(SortOption.DATE_NEWEST)
 
         category?.let {
-            val decoded = if (it.contains("+") || it.contains("%")) {
-                URLDecoder.decode(it, "UTF-8")
-            } else it
+            val decoded = decodeUrlParam(it)
             _categoryFilter.value = setOf(decoded)
         }
 
         merchant?.let {
-            val decoded = if (it.contains("+") || it.contains("%")) {
-                URLDecoder.decode(it, "UTF-8")
-            } else it
-            updateSearchQuery(decoded)
+            updateSearchQuery(decodeUrlParam(it))
         }
 
         period?.let { periodName ->
-            val timePeriod = when (periodName) {
+            when (periodName) {
                 "THIS_MONTH" -> TimePeriod.THIS_MONTH
                 "LAST_MONTH" -> TimePeriod.LAST_MONTH
                 "CURRENT_FY" -> TimePeriod.CURRENT_FY
                 "ALL" -> TimePeriod.ALL
                 else -> null
-            }
-            timePeriod?.let { selectPeriod(it) }
+            }?.let(::selectPeriod)
         }
 
         type?.let { typeName ->
-            val typeFilter = when (typeName) {
+            val mappedType = when (typeName) {
                 "INCOME" -> TransactionTypeFilter.INCOME
                 "EXPENSE" -> TransactionTypeFilter.EXPENSE
                 "CREDIT" -> TransactionTypeFilter.CREDIT
@@ -761,183 +669,280 @@ class TransactionsViewModel @Inject constructor(
                 "INVESTMENT" -> TransactionTypeFilter.INVESTMENT
                 else -> TransactionTypeFilter.ALL
             }
-            _transactionTypeFilter.value = if (typeFilter == TransactionTypeFilter.ALL) emptySet() else setOf(typeFilter)
-        }
-
-        // Only set currency if it's provided (from navigation)
-        currency?.let { selectCurrency(it) }
-    }
-    
-    private fun getFilteredTransactions(
-        searchQuery: String,
-        period: TimePeriod,
-        category: Set<String>,
-        subcategory: Set<String>,
-        amountRange: Pair<BigDecimal, BigDecimal>?,
-        accounts: Set<String>,
-        filterCurrencies: Set<String>,
-        typeFilter: Set<TransactionTypeFilter>
-    ): Flow<List<TransactionEntity>> {
-        // Start with the base flow filtered by couple view mode
-        val baseFlow = combine(
-            transactionRepository.getAllTransactions().distinctUntilChanged(),
-            p2pPreferences.coupleViewState,
-            accountBalanceRepository.getAllLatestBalances().distinctUntilChanged()
-        ) { transactions, coupleState, accountsList ->
-            val accountOwnerMap = accountsList.associate { it.id to it.ownerId }
-            val accountLast4OwnerMap = accountsList.filter { it.ownerId.isNotBlank() }.associate { it.accountLast4 to it.ownerId }
-            transactions.filterByViewMode(
-                coupleState.viewMode,
-                coupleState.coupleEnabled,
-                p2pPreferences.getDeviceId(),
-                coupleState.partnerDeviceId
-            ) { tx ->
-                tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
-                    ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
-                    ?: tx.ownerId
-            }
-        }.distinctUntilChanged()
-        
-        // Apply period filter
-        val periodFilteredFlow = when (period) {
-            TimePeriod.ALL -> baseFlow
-            TimePeriod.CUSTOM -> {
-                val customRange = customDateRange.value
-                // Guard against invalid state: CUSTOM period must have a date range
-                // This should never happen due to clearCustomDateRange() logic, but be defensive
-                if (customRange == null) {
-                    Log.e("TransactionsViewModel",
-                        "CUSTOM period selected but no date range set - falling back to THIS_MONTH")
-                    // Auto-correct the invalid state
-                    _selectedPeriod.value = TimePeriod.THIS_MONTH
-                    val (startDate, endDate) = getDateRangeForPeriod(TimePeriod.THIS_MONTH)!!
-                    val startDateTime = startDate.atStartOfDay()
-                    val endDateTime = endDate.atTime(23, 59, 59)
-                    baseFlow.map { transactions ->
-                        transactions.filter { it.dateTime in startDateTime..endDateTime }
-                    }
-                } else {
-                    val (startDate, endDate) = customRange
-                    val startDateTime = startDate.atStartOfDay()
-                    val endDateTime = endDate.atTime(23, 59, 59)
-
-                    baseFlow.map { transactions ->
-                        transactions.filter { it.dateTime in startDateTime..endDateTime }
-                    }
-                }
-            }
-            else -> {
-                val dateRange = getDateRangeForPeriod(period)
-                if (dateRange != null) {
-                    val (startDate, endDate) = dateRange
-                    val startDateTime = startDate.atStartOfDay()
-                    val endDateTime = endDate.atTime(23, 59, 59)
-
-                    baseFlow.map { transactions ->
-                        transactions.filter { it.dateTime in startDateTime..endDateTime }
-                    }
-                } else {
-                    baseFlow
-                }
-            }
-        }
-        
-        // Apply transaction type filter
-        val typeFilteredFlow = periodFilteredFlow.map { transactions ->
-            if (typeFilter.isEmpty()) {
-                transactions
+            _transactionTypeFilter.value = if (mappedType == TransactionTypeFilter.ALL) {
+                emptySet()
             } else {
-                transactions.filter { tx ->
-                    typeFilter.any { filter ->
-                        when (filter) {
-                            TransactionTypeFilter.ALL -> true
-                            TransactionTypeFilter.INCOME -> tx.transactionType == TransactionType.INCOME
-                            TransactionTypeFilter.EXPENSE -> tx.transactionType == TransactionType.EXPENSE
-                            TransactionTypeFilter.CREDIT -> tx.transactionType == TransactionType.CREDIT
-                            TransactionTypeFilter.TRANSFER -> tx.transactionType == TransactionType.TRANSFER
-                            TransactionTypeFilter.INVESTMENT -> tx.transactionType == TransactionType.INVESTMENT
+                setOf(mappedType)
+            }
+        }
+
+        currency?.takeIf { it.isNotBlank() }?.let {
+            _currenciesFilter.value = setOf(it)
+        }
+    }
+
+    private fun decodeUrlParam(value: String): String {
+        return if (value.contains("+") || value.contains("%")) {
+            URLDecoder.decode(value, "UTF-8")
+        } else {
+            value
+        }
+    }
+
+    private fun getPeriodTransactionsFlow(
+        period: TimePeriod,
+        customRange: Pair<LocalDate, LocalDate>?
+    ): Flow<List<TransactionEntity>> {
+        val dateRange = when (period) {
+            TimePeriod.ALL -> null
+            TimePeriod.CUSTOM -> customRange ?: run {
+                Log.e(
+                    "TransactionsViewModel",
+                    "CUSTOM period selected but no date range set - falling back to THIS_MONTH"
+                )
+                _selectedPeriod.value = TimePeriod.THIS_MONTH
+                getDateRangeForPeriod(TimePeriod.THIS_MONTH)
+            }
+            else -> getDateRangeForPeriod(period)
+        }
+        return if (dateRange != null) {
+            transactionRepository.getTransactionsBetweenDates(dateRange.first, dateRange.second)
+                .map { list -> list.filter { it.transactionType != TransactionType.BALANCE_UPDATE } }
+                .distinctUntilChanged()
+        } else {
+            transactionRepository.getAllTransactions().distinctUntilChanged()
+        }
+    }
+
+    private suspend fun computeTransactionsSnapshot(
+        sourceTransactions: List<TransactionEntity>,
+        criteria: FilterCriteria,
+        categoriesMap: Map<String, CategoryEntity>,
+        subcategoriesMap: Map<String, SubcategoryEntity>,
+        accountsMap: Map<String, AccountBalanceEntity>,
+        baseCurrencyCode: String,
+        coupleState: CoupleViewState
+    ): ComputedTransactionsSnapshot {
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val accountOwnerMap = accountsMap.values.associate { it.id to it.ownerId }
+        val accountLast4OwnerMap = accountsMap.values
+            .filter { it.ownerId.isNotBlank() }
+            .associate { it.accountLast4 to it.ownerId }
+
+        val viewModeFiltered = sourceTransactions.filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            coupleState.partnerDeviceId
+        ) { tx ->
+            tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
+                ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
+                ?: tx.ownerId
+        }
+
+        val query = criteria.query
+        val hasQuery = query.isNotBlank()
+        val cleanedNumericQuery = if (hasQuery) query.replace(",", "").replace(" ", "").trim() else ""
+        val isNumericQuery = cleanedNumericQuery.isNotEmpty() && cleanedNumericQuery.all { it.isDigit() || it == '.' }
+
+        val filtered = viewModeFiltered.filter { tx ->
+            val matchesType = criteria.typeFilter.isEmpty() || criteria.typeFilter.any { filter ->
+                when (filter) {
+                    TransactionTypeFilter.ALL -> true
+                    TransactionTypeFilter.INCOME -> tx.transactionType == TransactionType.INCOME
+                    TransactionTypeFilter.EXPENSE -> tx.transactionType == TransactionType.EXPENSE
+                    TransactionTypeFilter.CREDIT -> tx.transactionType == TransactionType.CREDIT
+                    TransactionTypeFilter.TRANSFER -> tx.transactionType == TransactionType.TRANSFER
+                    TransactionTypeFilter.INVESTMENT -> tx.transactionType == TransactionType.INVESTMENT
+                }
+            }
+            if (!matchesType) return@filter false
+
+            val matchesCategory = criteria.category.isEmpty() || criteria.category.contains(tx.category)
+            if (!matchesCategory) return@filter false
+
+            val matchesSubcat = criteria.subcategory.isEmpty() ||
+                (tx.subcategory != null && criteria.subcategory.contains(tx.subcategory))
+            if (!matchesSubcat) return@filter false
+
+            val amountRange = criteria.amountRange
+            val matchesAmount = amountRange == null || (tx.amount >= amountRange.first && tx.amount <= amountRange.second)
+            if (!matchesAmount) return@filter false
+
+            val matchesAccount = if (criteria.accounts.isEmpty()) {
+                true
+            } else {
+                val isNoAccount =
+                    (tx.accountId.isNullOrBlank() || (accountsMap.isNotEmpty() && !accountsMap.containsKey(tx.accountId))) &&
+                        (tx.fromAccountId.isNullOrBlank() || (accountsMap.isNotEmpty() && !accountsMap.containsKey(tx.fromAccountId))) &&
+                        (tx.toAccountId.isNullOrBlank() || (accountsMap.isNotEmpty() && !accountsMap.containsKey(tx.toAccountId)))
+                val matchesNoAccount = criteria.accounts.contains(NO_ACCOUNT_FILTER) && isNoAccount
+                val matchesSpecific = (tx.accountId != null && criteria.accounts.contains(tx.accountId)) ||
+                    (tx.fromAccountId != null && criteria.accounts.contains(tx.fromAccountId)) ||
+                    (tx.toAccountId != null && criteria.accounts.contains(tx.toAccountId))
+                matchesNoAccount || matchesSpecific
+            }
+            if (!matchesAccount) return@filter false
+
+            val matchesCurrency = criteria.currencies.isEmpty() || criteria.currencies.contains(tx.currency)
+            if (!matchesCurrency) return@filter false
+
+            if (!hasQuery) return@filter true
+
+            val matchesMerchant = tx.merchantName.contains(query, ignoreCase = true)
+            val matchesDescription = tx.description?.contains(query, ignoreCase = true) == true
+            val matchesSmsBody = tx.smsBody?.contains(query, ignoreCase = true) == true
+            val matchesNumericAmount = isNumericQuery && try {
+                tx.amount.toPlainString().replace(",", "").contains(cleanedNumericQuery)
+            } catch (_: Exception) {
+                false
+            }
+            matchesMerchant || matchesDescription || matchesSmsBody || matchesNumericAmount
+        }
+
+        val sorted = sortTransactions(filtered, criteria.sortOption)
+
+        // Resolve exchange rates once per distinct foreign currency instead of once per transaction.
+        val foreignCurrencies = sorted
+            .asSequence()
+            .map { it.currency }
+            .distinct()
+            .filter { !it.equals(baseCurrencyCode, ignoreCase = true) }
+            .toList()
+        val ratesByCurrency = foreignCurrencies.associateWith { currency ->
+            currencyConversionService.getExchangeRate(currency, baseCurrencyCode)
+        }
+        val convertedAmounts = if (ratesByCurrency.isEmpty()) {
+            emptyMap()
+        } else {
+            buildMap(sorted.size) {
+                for (tx in sorted) {
+                    if (!tx.currency.equals(baseCurrencyCode, ignoreCase = true)) {
+                        val rate = ratesByCurrency[tx.currency]
+                        val converted = if (rate != null) {
+                            tx.amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
+                        } else {
+                            tx.amount
                         }
+                        put(tx.id, converted)
                     }
                 }
             }
         }
 
-        // Apply new extended filters (Category, Subcategory, Amount Range, Accounts, Currencies)
-        val extendedFilteredFlow = typeFilteredFlow.map { transactions ->
-            transactions.filter { tx ->
-                val matchesCategory = category.isEmpty() || (tx.category != null && category.contains(tx.category))
-                val matchesSubcat = subcategory.isEmpty() || (tx.subcategory != null && subcategory.contains(tx.subcategory))
-                val matchesAmount = amountRange == null || (tx.amount >= amountRange.first && tx.amount <= amountRange.second)
-                val isNoAccount = (tx.accountId.isNullOrBlank() || (accountsMap.value.isNotEmpty() && !accountsMap.value.containsKey(tx.accountId))) &&
-                    (tx.fromAccountId.isNullOrBlank() || (accountsMap.value.isNotEmpty() && !accountsMap.value.containsKey(tx.fromAccountId))) &&
-                    (tx.toAccountId.isNullOrBlank() || (accountsMap.value.isNotEmpty() && !accountsMap.value.containsKey(tx.toAccountId)))
-                val matchesNoAccount = accounts.contains(NO_ACCOUNT_FILTER) && isNoAccount
-                val matchesSpecificAccount = (tx.accountId != null && accounts.contains(tx.accountId)) ||
-                    (tx.fromAccountId != null && accounts.contains(tx.fromAccountId)) ||
-                    (tx.toAccountId != null && accounts.contains(tx.toAccountId))
-                val matchesAccount = accounts.isEmpty() || matchesNoAccount || matchesSpecificAccount
-                val matchesCurrencyOpts = filterCurrencies.isEmpty() || filterCurrencies.contains(tx.currency)
-                
-                matchesCategory && matchesSubcat && matchesAmount && matchesAccount && matchesCurrencyOpts
+        val splitIds = transactionRepository.getSplitTransactionIds(sorted.map { it.id }).toSet()
+
+        var income = BigDecimal.ZERO
+        var expenses = BigDecimal.ZERO
+        var credit = BigDecimal.ZERO
+        var transfer = BigDecimal.ZERO
+        var investment = BigDecimal.ZERO
+        for (tx in sorted) {
+            val valAmount = convertedAmounts[tx.id] ?: tx.amount
+            when (tx.transactionType) {
+                TransactionType.INCOME -> income += valAmount
+                TransactionType.EXPENSE -> expenses += valAmount
+                TransactionType.CREDIT -> credit += valAmount
+                TransactionType.TRANSFER -> transfer += valAmount
+                TransactionType.INVESTMENT -> investment += valAmount
+                else -> Unit
             }
         }
-        
-        // Apply search filter
-        return if (searchQuery.isBlank()) {
-            extendedFilteredFlow
-        } else {
-            extendedFilteredFlow.map { transactions ->
-                transactions.filter { transaction ->
-                    // Check merchant name and description
-                    val matchesMerchant = transaction.merchantName.contains(searchQuery, ignoreCase = true)
-                    val matchesDescription = transaction.description?.contains(searchQuery, ignoreCase = true) == true
-                    
-                    // Check SMS body (full text search)
-                    val matchesSmsBody = transaction.smsBody?.contains(searchQuery, ignoreCase = true) == true
-                    
-                    // Check if search query matches amount
-                    val matchesAmount = try {
-                        // Remove commas and spaces from search query for number parsing
-                        val cleanedQuery = searchQuery.replace(",", "").replace(" ", "").trim()
-                        
-                        // Check if it's a valid number and matches the amount
-                        if (cleanedQuery.isNotEmpty() && cleanedQuery.all { it.isDigit() || it == '.' }) {
-                            val amountString = transaction.amount.toPlainString()
-                            // Support both exact and partial matches
-                            amountString.contains(cleanedQuery) || 
-                            // Also match formatted amount (e.g., "1,000" matches "1000")
-                            amountString.replace(",", "").contains(cleanedQuery)
-                        } else {
-                            false
-                        }
-                    } catch (e: Exception) {
-                        false
-                    }
-                    
-                    matchesMerchant || matchesDescription || matchesSmsBody || matchesAmount
+        val totals = FilteredTotals(
+            income = income,
+            expenses = expenses,
+            credit = credit,
+            transfer = transfer,
+            investment = investment,
+            netBalance = income - expenses,
+            transactionCount = sorted.size
+        )
+        val totalsStats = buildTransactionTotalsStats(
+            totals = totals,
+            baseCurrency = baseCurrencyCode,
+            incomeLabel = incomeLabel,
+            expensesLabel = expensesLabel,
+            netLabel = netLabel
+        )
+
+        val partnerName = p2pPreferences.getPartnerName()
+        val grouped = groupTransactionsByDate(sorted)
+        val groupOrder = listOf(
+            DateGroup.TODAY,
+            DateGroup.YESTERDAY,
+            DateGroup.THIS_WEEK,
+            DateGroup.EARLIER
+        )
+        val listGroups = groupOrder.mapNotNull { group ->
+            val groupTransactions = grouped[group]
+            if (groupTransactions.isNullOrEmpty()) {
+                null
+            } else {
+                val title = when (group) {
+                    DateGroup.TODAY -> todayLabel
+                    DateGroup.YESTERDAY -> yesterdayLabel
+                    DateGroup.THIS_WEEK -> thisWeekLabel
+                    DateGroup.EARLIER -> earlierLabel
                 }
+                val rows = groupTransactions.map { tx ->
+                    TransactionListRow(
+                        transaction = tx,
+                        model = mapTransactionToRowModel(
+                            context = context,
+                            transaction = tx,
+                            categoriesMap = categoriesMap,
+                            subcategoriesMap = subcategoriesMap,
+                            accountsMap = accountsMap,
+                            convertedAmounts = convertedAmounts,
+                            splitTransactionIds = splitIds,
+                            baseCurrency = baseCurrencyCode,
+                            isCoupleTrackingEnabled = coupleState.coupleEnabled,
+                            activeViewMode = coupleState.viewMode,
+                            myUserId = myDeviceId,
+                            partnerName = partnerName,
+                            showDate = group == DateGroup.EARLIER
+                        )
+                    )
+                }.toImmutableList()
+                VittifyListGroup(
+                    id = group,
+                    title = title,
+                    items = rows,
+                    keyOf = { entry -> entry.transaction.id },
+                    badgeText = rows.size.toString()
+                )
             }
-        }
+        }.toImmutableList()
+
+        return ComputedTransactionsSnapshot(
+            transactions = sorted,
+            listGroups = listGroups,
+            totals = totals,
+            totalsStats = totalsStats,
+            convertedAmounts = convertedAmounts,
+            splitTransactionIds = splitIds
+        )
     }
-    
-    private fun sortTransactions(transactions: List<TransactionEntity>, sortOption: SortOption): List<TransactionEntity> {
-        return when (sortOption) {
-            SortOption.DATE_NEWEST -> transactions.sortedByDescending { it.dateTime }
-            SortOption.DATE_OLDEST -> transactions.sortedBy { it.dateTime }
-            SortOption.AMOUNT_HIGHEST -> transactions.sortedByDescending { it.amount }
-            SortOption.AMOUNT_LOWEST -> transactions.sortedBy { it.amount }
-            SortOption.MERCHANT_AZ -> transactions.sortedBy { it.merchantName.lowercase() }
-            SortOption.MERCHANT_ZA -> transactions.sortedByDescending { it.merchantName.lowercase() }
-        }
+
+    private fun sortTransactions(
+        transactions: List<TransactionEntity>,
+        sortOption: SortOption
+    ): List<TransactionEntity> = when (sortOption) {
+        SortOption.DATE_NEWEST -> transactions.sortedByDescending { it.dateTime }
+        SortOption.DATE_OLDEST -> transactions.sortedBy { it.dateTime }
+        SortOption.AMOUNT_HIGHEST -> transactions.sortedByDescending { it.amount }
+        SortOption.AMOUNT_LOWEST -> transactions.sortedBy { it.amount }
+        SortOption.MERCHANT_AZ -> transactions.sortedBy { it.merchantName.lowercase() }
+        SortOption.MERCHANT_ZA -> transactions.sortedByDescending { it.merchantName.lowercase() }
     }
-    
+
     private fun groupTransactionsByDate(
         transactions: List<TransactionEntity>
     ): Map<DateGroup, List<TransactionEntity>> {
         val today = LocalDate.now()
         val yesterday = today.minusDays(1)
         val weekStart = today.minusWeeks(1)
-        
+
         return transactions.groupBy { transaction ->
             val transactionDate = transaction.dateTime.toLocalDate()
             when {
@@ -948,54 +953,7 @@ class TransactionsViewModel @Inject constructor(
             }
         }
     }
-    
-    private fun calculateCurrencyGroupedTotals(transactions: List<TransactionEntity>): CurrencyGroupedTotals {
-        // Group transactions by currency
-        val transactionsByCurrency = transactions.groupBy { it.currency }
 
-        val totalsByCurrency = transactionsByCurrency.mapValues { (currency, currencyTransactions) ->
-            val income = currencyTransactions
-                .filter { it.transactionType == TransactionType.INCOME }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-
-            val expenses = currencyTransactions
-                .filter { it.transactionType == TransactionType.EXPENSE }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-
-            val credit = currencyTransactions
-                .filter { it.transactionType == TransactionType.CREDIT }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-
-            val transfer = currencyTransactions
-                .filter { it.transactionType == TransactionType.TRANSFER }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-
-            val investment = currencyTransactions
-                .filter { it.transactionType == TransactionType.INVESTMENT }
-                .fold(BigDecimal.ZERO) { acc, tx -> acc + tx.amount }
-
-            CurrencyTotals(
-                currency = currency,
-                income = income,
-                expenses = expenses,
-                credit = credit,
-                transfer = transfer,
-                investment = investment,
-                transactionCount = currencyTransactions.size
-            )
-        }
-
-        val filteredAvailableCurrencies = CurrencyUtils.sortCurrencies(
-            totalsByCurrency.keys.toList()
-        )
-
-        return CurrencyGroupedTotals(
-            totalsByCurrency = totalsByCurrency,
-            availableCurrencies = filteredAvailableCurrencies,
-            transactionCount = transactions.size
-        )
-    }
-    
     fun getReportUrl(transaction: TransactionEntity): String {
         val smsBody = transaction.smsBody ?: "Transaction: ${transaction.merchantName} - ${transaction.amount}"
         val sender = transaction.smsSender ?: "Unknown Sender"
@@ -1009,12 +967,12 @@ class TransactionsViewModel @Inject constructor(
             - **Type:** ${transaction.transactionType}
             - **Bank:** $bank
             - **Sender:** $sender
-            
+
             ### Original SMS
             ```
             $smsBody
             ```
-            
+
             ### Expected Behavior
             _Describe what was wrong (e.g., wrong category, wrong date, etc.)_
         """.trimIndent()
@@ -1024,5 +982,4 @@ class TransactionsViewModel @Inject constructor(
 
         return "https://github.com/chappidiRushi/Vittify/issues/new?title=$encodedTitle&body=$encodedBody"
     }
-    
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
@@ -107,6 +108,16 @@ fun VittifyTransactionRow(
         VittifyListItem(
             position = position,
             selected = isSelected,
+            contentPadding = if (hasOverflowActions) {
+                PaddingValues(
+                    start = spacing.scaledStandard,
+                    end = spacing.micro,
+                    top = spacing.scaledCompact,
+                    bottom = spacing.scaledCompact
+                )
+            } else {
+                null
+            },
             onClick = {
                 if (isSelectionMode && onSelectionToggle != null) {
                     onSelectionToggle()
@@ -218,6 +229,8 @@ fun VittifyTransactionRow(
                                 icon = Icons.Rounded.MoreVert,
                                 contentDescription = "More actions for ${model.merchantName}",
                                 variant = VittifyIconButtonVariant.Standard,
+                                compactWidth = true,
+                                iconSizeOverride = sizes.iconMd,
                                 onClick = { menuExpanded = true }
                             )
                             VittifyDropdownMenu(

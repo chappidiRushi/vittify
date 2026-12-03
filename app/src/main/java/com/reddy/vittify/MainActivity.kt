@@ -33,7 +33,6 @@ import com.reddy.vittify.presentation.ui.features.settings.unrecognized.Unrecogn
 import com.reddy.vittify.presentation.ui.features.spotlight.SpotlightViewModel
 import com.reddy.vittify.presentation.ui.features.subscriptions.SubscriptionsViewModel
 import com.reddy.vittify.presentation.ui.features.transactions.TransactionDetailViewModel
-import com.reddy.vittify.presentation.ui.features.transactions.TransactionsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject

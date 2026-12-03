@@ -7,32 +7,23 @@ import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
-import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.BudgetWithSpending
-import com.reddy.vittify.data.sync.ViewMode
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.IconProvider
 import com.reddy.vittify.presentation.ui.components.financial.AccountCardUiModel
 import com.reddy.vittify.presentation.ui.components.financial.BudgetCardUiModel
-import com.reddy.vittify.presentation.ui.components.financial.TransactionRowUiModel
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeStackItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
-import com.reddy.vittify.presentation.ui.components.financial.VittifyTransactionBadge
 import com.reddy.vittify.presentation.ui.components.financial.resolveAccountIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
-import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import java.math.BigDecimal
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-
-private val TRANSACTION_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM • hh:mm a")
 
 @StringRes
 internal fun resolveGreetingRes(hour: Int = LocalTime.now().hour): Int = when (hour) {
@@ -97,83 +88,6 @@ internal fun mapBudgetToCardModel(budgetWithSpending: BudgetWithSpending): Budge
         remaining = MoneyFormatter.format(budgetWithSpending.remaining.abs(), budget.currency, tone = tone),
         progress = budgetWithSpending.percentUsed,
         isExceeded = budgetWithSpending.isOverBudget
-    )
-}
-
-internal fun mapTransactionToRowModel(
-    context: Context,
-    transaction: TransactionEntity,
-    categoriesMap: ImmutableMap<String, CategoryEntity>,
-    subcategoriesMap: ImmutableMap<String, SubcategoryEntity>,
-    accountsMap: ImmutableMap<String, AccountBalanceEntity>,
-    convertedAmounts: ImmutableMap<Long, BigDecimal>,
-    splitTransactionIds: ImmutableSet<Long>,
-    baseCurrency: String,
-    isCoupleTrackingEnabled: Boolean,
-    activeViewMode: ViewMode,
-    myUserId: String,
-    partnerName: String?
-): TransactionRowUiModel {
-    val categoryEntity = categoriesMap[transaction.category]
-    val subcategoryEntity = if (categoryEntity != null && transaction.subcategory != null) {
-        subcategoriesMap[transaction.subcategory]
-    } else {
-        null
-    }
-    val accountEntity = transaction.accountId?.let { accountsMap[it] }
-    val resolvedIcon = IconProvider.getIconForTransaction(
-        context = context,
-        merchantName = transaction.merchantName,
-        categoryEntity = categoryEntity,
-        subcategoryEntity = subcategoryEntity,
-        category = transaction.category,
-        subcategory = transaction.subcategory,
-        accountIconResId = accountEntity?.iconResId ?: 0,
-        accountIconName = accountEntity?.iconName
-    ).toVittifyIconSpec()
-
-    val isSplit = splitTransactionIds.contains(transaction.id)
-    val isPartner = isCoupleTrackingEnabled &&
-        activeViewMode == ViewMode.COMBINED &&
-        transaction.ownerId.isNotBlank() &&
-        myUserId.isNotBlank() &&
-        transaction.ownerId != myUserId
-
-    val badges = buildList {
-        if (isSplit) add(VittifyTransactionBadge.Split)
-        if (transaction.isRecurring) add(VittifyTransactionBadge.Recurring)
-        if (isPartner) add(VittifyTransactionBadge.Partner)
-        if (transaction.attachments.isNotBlank()) add(VittifyTransactionBadge.HasAttachment)
-    }.toImmutableList()
-
-    val badgeTone = when (transaction.transactionType) {
-        TransactionType.INCOME -> VittifyBadgeTone.GREEN
-        TransactionType.EXPENSE -> VittifyBadgeTone.RED
-        TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
-        TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
-        TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
-        TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
-    }
-
-    val categoryLabel = transaction.subcategory?.takeIf { it.isNotBlank() } ?: transaction.category
-    val timeLabel = transaction.dateTime.format(TRANSACTION_TIME_FORMATTER)
-    val subtitle = if (categoryLabel.isNotBlank()) "$categoryLabel • $timeLabel" else timeLabel
-
-    return TransactionRowUiModel(
-        id = transaction.id,
-        merchantName = transaction.merchantName,
-        subtitle = subtitle,
-        money = MoneyFormatter.forTransaction(transaction.amount, transaction.currency, transaction.transactionType),
-        iconSpec = resolvedIcon,
-        badgeTone = badgeTone,
-        convertedMoney = convertedAmounts[transaction.id]?.let { converted ->
-            MoneyFormatter.forTransaction(converted, baseCurrency, transaction.transactionType)
-        },
-        balanceAfter = transaction.balanceAfter?.let { balanceAfter ->
-            MoneyFormatter.format(balanceAfter, transaction.currency)
-        },
-        badges = badges,
-        partnerLabel = partnerName?.ifBlank { null } ?: "Partner"
     )
 }
 

@@ -63,9 +63,9 @@ fun rememberVittifyShimmerBrush(): Brush {
 @Composable
 fun VittifySkeletonBox(
     modifier: Modifier = Modifier,
-    shape: Shape = VittifyTheme.shapes.pill
+    shape: Shape = VittifyTheme.shapes.pill,
+    brush: Brush = rememberVittifyShimmerBrush()
 ) {
-    val brush = rememberVittifyShimmerBrush()
     Box(
         modifier = modifier
             .clip(shape)
@@ -75,7 +75,8 @@ fun VittifySkeletonBox(
 
 @Composable
 fun VittifyTransactionRowSkeleton(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    brush: Brush = rememberVittifyShimmerBrush()
 ) {
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
@@ -90,7 +91,8 @@ fun VittifyTransactionRowSkeleton(
     ) {
         VittifySkeletonBox(
             modifier = Modifier.size(sizes.categoryBadge),
-            shape = shapes.input
+            shape = shapes.input,
+            brush = brush
         )
         Column(
             modifier = Modifier.weight(1f),
@@ -99,18 +101,21 @@ fun VittifyTransactionRowSkeleton(
             VittifySkeletonBox(
                 modifier = Modifier
                     .fillMaxWidth(0.55f)
-                    .height(sizes.skeletonLineMd)
+                    .height(sizes.skeletonLineMd),
+                brush = brush
             )
             VittifySkeletonBox(
                 modifier = Modifier
                     .fillMaxWidth(0.35f)
-                    .height(sizes.skeletonLineSm)
+                    .height(sizes.skeletonLineSm),
+                brush = brush
             )
         }
         VittifySkeletonBox(
             modifier = Modifier
                 .width(sizes.skeletonWidthSm)
-                .height(sizes.skeletonLineMd)
+                .height(sizes.skeletonLineMd),
+            brush = brush
         )
     }
 }
@@ -123,6 +128,7 @@ fun VittifyTransactionPlatterSkeleton(
     val shapes = VittifyTheme.shapes
     val spacing = VittifyTheme.spacing
     val safeCount = count.coerceAtLeast(1)
+    val sharedBrush = rememberVittifyShimmerBrush()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -136,7 +142,7 @@ fun VittifyTransactionPlatterSkeleton(
                 color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
                 border = VittifyTheme.platterBorder()
             ) {
-                VittifyTransactionRowSkeleton()
+                VittifyTransactionRowSkeleton(brush = sharedBrush)
             }
         }
     }
@@ -144,7 +150,8 @@ fun VittifyTransactionPlatterSkeleton(
 
 @Composable
 fun VittifyAccountCardSkeleton(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    brush: Brush = rememberVittifyShimmerBrush()
 ) {
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
@@ -171,24 +178,28 @@ fun VittifyAccountCardSkeleton(
             ) {
                 VittifySkeletonBox(
                     modifier = Modifier.size(sizes.avatarSm),
-                    shape = shapes.input
+                    shape = shapes.input,
+                    brush = brush
                 )
                 VittifySkeletonBox(
                     modifier = Modifier
                         .width(sizes.skeletonWidthSm)
-                        .height(sizes.skeletonLineSm)
+                        .height(sizes.skeletonLineSm),
+                    brush = brush
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
                 VittifySkeletonBox(
                     modifier = Modifier
                         .width(sizes.skeletonWidthMd)
-                        .height(sizes.skeletonLineSm)
+                        .height(sizes.skeletonLineSm),
+                    brush = brush
                 )
                 VittifySkeletonBox(
                     modifier = Modifier
                         .width(sizes.skeletonWidthLg)
-                        .height(sizes.skeletonLineLg)
+                        .height(sizes.skeletonLineLg),
+                    brush = brush
                 )
             }
         }
@@ -200,14 +211,15 @@ fun VittifyAccountCarouselSkeleton(
     modifier: Modifier = Modifier
 ) {
     val spacing = VittifyTheme.spacing
+    val sharedBrush = rememberVittifyShimmerBrush()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.scaledStandard),
         horizontalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        VittifyAccountCardSkeleton(modifier = Modifier.weight(1f))
-        VittifyAccountCardSkeleton(modifier = Modifier.weight(1f))
+        VittifyAccountCardSkeleton(modifier = Modifier.weight(1f), brush = sharedBrush)
+        VittifyAccountCardSkeleton(modifier = Modifier.weight(1f), brush = sharedBrush)
     }
 }
 
@@ -218,6 +230,7 @@ fun VittifyTransactionTotalsSkeleton(
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
     val spacing = VittifyTheme.spacing
+    val sharedBrush = rememberVittifyShimmerBrush()
 
     Surface(
         modifier = modifier
@@ -239,16 +252,18 @@ fun VittifyTransactionTotalsSkeleton(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(spacing.micro)
                 ) {
-                    VittifySkeletonBox(modifier = Modifier.size(sizes.iconLg))
+                    VittifySkeletonBox(modifier = Modifier.size(sizes.iconLg), brush = sharedBrush)
                     VittifySkeletonBox(
                         modifier = Modifier
                             .width(sizes.skeletonWidthSm)
-                            .height(sizes.skeletonLineSm)
+                            .height(sizes.skeletonLineSm),
+                        brush = sharedBrush
                     )
                     VittifySkeletonBox(
                         modifier = Modifier
                             .width(sizes.skeletonWidthMd)
-                            .height(sizes.skeletonLineMd)
+                            .height(sizes.skeletonLineMd),
+                        brush = sharedBrush
                     )
                 }
             }
@@ -263,6 +278,7 @@ fun VittifyDetailHeroSkeleton(
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
+    val sharedBrush = rememberVittifyShimmerBrush()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -283,17 +299,20 @@ fun VittifyDetailHeroSkeleton(
             ) {
                 VittifySkeletonBox(
                     modifier = Modifier.size(sizes.settingsBadge),
-                    shape = shapes.badge
+                    shape = shapes.badge,
+                    brush = sharedBrush
                 )
                 VittifySkeletonBox(
                     modifier = Modifier
                         .width(sizes.skeletonWidthMd)
-                        .height(sizes.skeletonLineMd)
+                        .height(sizes.skeletonLineMd),
+                    brush = sharedBrush
                 )
                 VittifySkeletonBox(
                     modifier = Modifier
                         .width(sizes.skeletonWidthLg)
-                        .height(sizes.skeletonLineLg)
+                        .height(sizes.skeletonLineLg),
+                    brush = sharedBrush
                 )
             }
         }
