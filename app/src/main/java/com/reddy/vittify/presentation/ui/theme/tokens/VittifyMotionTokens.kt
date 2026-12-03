@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -31,6 +32,7 @@ data class VittifyMotionTokens(
     val snappyDpSpec: FiniteAnimationSpec<Dp>,
     val snappyColorSpec: FiniteAnimationSpec<Color>,
     val bouncyFloatSpec: FiniteAnimationSpec<Float>,
+    val bouncyRectSpec: FiniteAnimationSpec<Rect>,
     val smoothFloatSpec: FiniteAnimationSpec<Float>,
     val smoothDpSpec: FiniteAnimationSpec<Dp>,
     val quickTweenFloatSpec: TweenSpec<Float>
@@ -49,6 +51,7 @@ fun createVittifyMotionTokens(reducedMotion: Boolean = false): VittifyMotionToke
             snappyDpSpec = tween(quickMs),
             snappyColorSpec = tween(quickMs),
             bouncyFloatSpec = tween(standardMs),
+            bouncyRectSpec = tween(standardMs),
             smoothFloatSpec = tween(standardMs),
             smoothDpSpec = tween(standardMs),
             quickTweenFloatSpec = tween(quickMs)
@@ -72,6 +75,10 @@ fun createVittifyMotionTokens(reducedMotion: Boolean = false): VittifyMotionToke
                 stiffness = Spring.StiffnessMedium
             ),
             bouncyFloatSpec = spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessLow
+            ),
+            bouncyRectSpec = spring(
                 dampingRatio = Spring.DampingRatioLowBouncy,
                 stiffness = Spring.StiffnessLow
             ),

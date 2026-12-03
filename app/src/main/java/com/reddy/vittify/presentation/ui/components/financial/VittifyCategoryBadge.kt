@@ -272,3 +272,28 @@ fun resolveAccountIconSpec(
         if (isCreditCard) Icons.Rounded.CreditCard else Icons.Rounded.AccountBalance
     )
 }
+
+/**
+ * Resolves the display [VittifyIconSpec] for a category or subcategory entity, falling back to
+ * [fallbackVector] when no valid drawable resource is configured.
+ */
+fun resolveCategoryIconSpec(
+    context: Context,
+    iconName: String?,
+    iconResId: Int,
+    fallbackVector: ImageVector
+): VittifyIconSpec {
+    val resolvedResId = when {
+        !iconName.isNullOrBlank() -> {
+            val res = IconResolutionUtils.nameToResId(context, iconName)
+            if (res != 0) res else IconResolutionUtils.getSafeResId(context, iconResId, 0)
+        }
+        iconResId != 0 -> IconResolutionUtils.getSafeResId(context, iconResId, 0)
+        else -> 0
+    }
+    return if (resolvedResId != 0) {
+        VittifyIconSpec.Drawable(resId = resolvedResId, preserveOriginalTint = true)
+    } else {
+        VittifyIconSpec.Vector(imageVector = fallbackVector)
+    }
+}

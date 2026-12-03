@@ -139,45 +139,49 @@ fun VittifyDialog(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(spacing.hairline)
-                ) {
-                    if (onConfirm != null) {
-                        VittifyButton(
-                            text = dismissLabel,
-                            onClick = onDismiss,
-                            variant = VittifyButtonVariant.Secondary,
-                            size = VittifyButtonSize.Medium,
-                            state = if (isConfirmLoading) VittifyButtonState.Disabled else VittifyButtonState.Default,
-                            shapeOverride = shapes.splitLeft,
-                            modifier = Modifier.weight(1f)
-                        )
-                        VittifyButton(
-                            text = confirmLabel,
-                            onClick = onConfirm,
-                            variant = if (tone == VittifyDialogTone.Destructive) {
-                                VittifyButtonVariant.Destructive
-                            } else {
-                                VittifyButtonVariant.Primary
-                            },
-                            size = VittifyButtonSize.Medium,
-                            state = when {
-                                isConfirmLoading -> VittifyButtonState.Loading
-                                !confirmEnabled -> VittifyButtonState.Disabled
-                                else -> VittifyButtonState.Default
-                            },
-                            shapeOverride = shapes.splitRight,
-                            modifier = Modifier.weight(1f)
-                        )
-                    } else {
-                        VittifyButton(
-                            text = dismissLabel,
-                            onClick = onDismiss,
-                            variant = VittifyButtonVariant.Tonal,
-                            size = VittifyButtonSize.Medium,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                if (onConfirm != null || dismissLabel.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.hairline)
+                    ) {
+                        if (onConfirm != null) {
+                            if (dismissLabel.isNotBlank()) {
+                                VittifyButton(
+                                    text = dismissLabel,
+                                    onClick = onDismiss,
+                                    variant = VittifyButtonVariant.Secondary,
+                                    size = VittifyButtonSize.Medium,
+                                    state = if (isConfirmLoading) VittifyButtonState.Disabled else VittifyButtonState.Default,
+                                    shapeOverride = shapes.splitLeft,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            VittifyButton(
+                                text = confirmLabel,
+                                onClick = onConfirm,
+                                variant = if (tone == VittifyDialogTone.Destructive) {
+                                    VittifyButtonVariant.Destructive
+                                } else {
+                                    VittifyButtonVariant.Primary
+                                },
+                                size = VittifyButtonSize.Medium,
+                                state = when {
+                                    isConfirmLoading -> VittifyButtonState.Loading
+                                    !confirmEnabled -> VittifyButtonState.Disabled
+                                    else -> VittifyButtonState.Default
+                                },
+                                shapeOverride = if (dismissLabel.isNotBlank()) shapes.splitRight else shapes.button,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            VittifyButton(
+                                text = dismissLabel,
+                                onClick = onDismiss,
+                                variant = VittifyButtonVariant.Tonal,
+                                size = VittifyButtonSize.Medium,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }

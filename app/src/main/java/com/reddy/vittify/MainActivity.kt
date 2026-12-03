@@ -18,7 +18,6 @@ import com.reddy.vittify.data.currency.model.CurrencySymbols
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.presentation.ui.features.accounts.AccountDetailViewModel
 import com.reddy.vittify.presentation.ui.features.accounts.ManageAccountsViewModel
-import com.reddy.vittify.presentation.ui.features.add.AddViewModel
 import com.reddy.vittify.presentation.ui.features.analytics.AnalyticsViewModel
 import com.reddy.vittify.presentation.ui.features.budgets.BudgetViewModel
 import com.reddy.vittify.presentation.ui.features.categories.CategoriesViewModel

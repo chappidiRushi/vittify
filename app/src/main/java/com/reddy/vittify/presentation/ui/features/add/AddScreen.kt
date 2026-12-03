@@ -3,8 +3,6 @@ package com.reddy.vittify.presentation.ui.features.add
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,17 +13,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,25 +30,36 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.compose.ui.res.stringResource
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.GenericTypeSwitcher
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
 import com.reddy.vittify.data.database.entity.TransactionType
+import com.reddy.vittify.data.nlp.ParsedTransactionDraft
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.rememberReceiptScannerLauncher
+import com.reddy.vittify.presentation.ui.icons.Iconax
+import com.reddy.vittify.presentation.ui.icons.ReceiptItem
+import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
+import com.reddy.vittify.presentation.ui.icons.Setting2
+import com.reddy.vittify.presentation.ui.icons.VideoPlay
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -64,7 +71,6 @@ fun SharedTransitionScope.AddScreen(
     subscriptionId: Long? = null,
     transactionType: String? = null,
     autoScanReceipt: Boolean = false,
-    // NLP Quick Add prefill fields (all optional)
     nlpAmount: String? = null,
     nlpMerchant: String? = null,
     nlpType: String? = null,
@@ -74,29 +80,31 @@ fun SharedTransitionScope.AddScreen(
     nlpSubcategory: String? = null,
     nlpDate: String? = null,
     onNavigateToTransactionSettings: () -> Unit = {},
-    onNavigateToAi: () -> Unit = {},
-    blurEffects: Boolean,
+    onNavigateToAi: () -> Unit = {}
 ) {
-    val hazeState = remember { HazeState() }
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
     val pagerState = rememberPagerState(
-        initialPage = initialTab,
+        initialPage = initialTab.coerceIn(0, 1),
         pageCount = { 2 }
     )
     val coroutineScope = rememberCoroutineScope()
 
-    val isScanningReceipt by addViewModel.isScanningReceipt.collectAsState()
-    val receiptScanError by addViewModel.receiptScanError.collectAsState()
-    val showAiNotConfigured by addViewModel.showAiNotConfiguredDialog.collectAsState()
-    val isAiEnabled by addViewModel.isAiEnabled.collectAsState()
+    val isScanningReceipt by addViewModel.isScanningReceipt.collectAsStateWithLifecycle()
+    val receiptScanError by addViewModel.receiptScanError.collectAsStateWithLifecycle()
+    val showAiNotConfigured by addViewModel.showAiNotConfiguredDialog.collectAsStateWithLifecycle()
+    val isAiEnabled by addViewModel.isAiEnabled.collectAsStateWithLifecycle()
 
-    val launchReceiptScanner = com.reddy.vittify.presentation.ui.components.rememberReceiptScannerLauncher { imageUri ->
+    val launchReceiptScanner = rememberReceiptScannerLauncher { imageUri ->
         addViewModel.processScannedReceipt(imageUri)
     }
 
-    // Reset state when screen is opened to avoid stale data from previous entries.
-    // Skip reset when NLP prefill fields are present so they are not wiped.
-    val hasNlpData = nlpAmount != null || nlpMerchant != null || nlpType != null || nlpCategory != null || nlpSubcategory != null || nlpDate != null
-    val accounts by addViewModel.accounts.collectAsState()
+    val hasNlpData = nlpAmount != null ||
+        nlpMerchant != null ||
+        nlpType != null ||
+        nlpCategory != null ||
+        nlpSubcategory != null ||
+        nlpDate != null
 
     var hasTriggeredAutoScan by rememberSaveable(autoScanReceipt) { mutableStateOf(false) }
     LaunchedEffect(autoScanReceipt) {
@@ -108,7 +116,22 @@ fun SharedTransitionScope.AddScreen(
         }
     }
 
-    LaunchedEffect(subscriptionId, transactionType, nlpAmount, nlpMerchant, nlpType, nlpCategory, nlpSubcategory, nlpDate) {
+    DisposableEffect(Unit) {
+        onDispose {
+            addViewModel.prepareForEntry()
+        }
+    }
+
+    LaunchedEffect(
+        subscriptionId,
+        transactionType,
+        nlpAmount,
+        nlpMerchant,
+        nlpType,
+        nlpCategory,
+        nlpSubcategory,
+        nlpDate
+    ) {
         if (subscriptionId == null && transactionType == null && !hasNlpData) {
             addViewModel.resetAllStates()
         }
@@ -121,15 +144,21 @@ fun SharedTransitionScope.AddScreen(
             try {
                 val type = TransactionType.valueOf(transactionType)
                 addViewModel.updateTransactionType(type)
-            } catch (e: Exception) {
-                // Ignore invalid types
+            } catch (_: Exception) {
+                // Ignore invalid route type strings.
+            }
+            if (!hasNlpData) {
+                addViewModel.ensureInitialized()
             }
         }
 
-        // Apply NLP prefill if any field is present
         if (hasNlpData) {
             val nlpTxType = nlpType?.let {
-                try { TransactionType.valueOf(it) } catch (_: Exception) { TransactionType.EXPENSE }
+                try {
+                    TransactionType.valueOf(it)
+                } catch (_: Exception) {
+                    TransactionType.EXPENSE
+                }
             } ?: TransactionType.EXPENSE
 
             val parsedNlpDate = nlpDate?.let { dateStr ->
@@ -144,14 +173,14 @@ fun SharedTransitionScope.AddScreen(
                 }
             }
 
-            val draft = com.reddy.vittify.data.nlp.ParsedTransactionDraft(
-                amount = nlpAmount ?: "",
-                merchant = nlpMerchant ?: "",
+            val draft = ParsedTransactionDraft(
+                amount = nlpAmount.orEmpty(),
+                merchant = nlpMerchant.orEmpty(),
                 type = nlpTxType,
-                bankName = nlpBankName ?: "",
-                notes = nlpNotes ?: "",
+                bankName = nlpBankName.orEmpty(),
+                notes = nlpNotes.orEmpty(),
                 category = nlpCategory ?: "Miscellaneous",
-                subcategory = nlpSubcategory ?: "",
+                subcategory = nlpSubcategory.orEmpty(),
                 date = parsedNlpDate
             )
             addViewModel.prefillFromNlpDraft(draft)
@@ -159,104 +188,102 @@ fun SharedTransitionScope.AddScreen(
     }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    
-    // Track if a transition is currently running to prevent race conditions in UI interaction
     val isTransitioning = animatedVisibilityScope.transition.let {
         it.currentState != it.targetState
     }
 
-    val tabs = listOf(
-        stringResource(R.string.transaction),
-        stringResource(R.string.subscription)
-    )
+    val transactionTabLabel = stringResource(R.string.transaction)
+    val subscriptionTabLabel = stringResource(R.string.subscription)
+    val tabOptions = remember(transactionTabLabel, subscriptionTabLabel) {
+        persistentListOf(
+            VittifySwitcherOption(
+                value = 0,
+                label = transactionTabLabel,
+                icon = Iconax.ReceiptItem
+            ),
+            VittifySwitcherOption(
+                value = 1,
+                label = subscriptionTabLabel,
+                icon = Iconax.VideoPlay
+            )
+        )
+    }
 
     Box(
-        modifier =
-            Modifier.sharedBounds(
+        modifier = Modifier
+            .sharedBounds(
                 rememberSharedContentState(key = "fab_to_add"),
                 animatedVisibilityScope = animatedVisibilityScope,
-                boundsTransform = { _, _ ->
-                    spring(
-                        stiffness = Spring.StiffnessLow,
-                        dampingRatio = Spring.DampingRatioLowBouncy
-                    )
-                },
+                boundsTransform = { _, _ -> motion.bouncyRectSpec },
                 resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(
                     contentScale = ContentScale.FillBounds,
                     alignment = Alignment.Center
                 )
             )
-                .skipToLookaheadSize()
+            .skipToLookaheadSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        VittifyScreenScaffold(
+            scrollBehavior = scrollBehavior,
+            bottomPadding = spacing.none,
             topBar = {
-                CustomTitleTopAppBar(
-                    scrollBehaviorSmall = scrollBehaviorSmall,
-                    scrollBehaviorLarge = scrollBehavior,
-                    title = stringResource(R.string.add_new),
-                    hazeState = hazeState,
-                    hasBackButton = true,
-                    hasActionButton = true,
-                    actionContent = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (pagerState.currentPage == 0 && isAiEnabled) {
-                                IconButton(
-                                    onClick = {
-                                        if (!isTransitioning) {
-                                            addViewModel.onScanReceiptClicked {
-                                                launchReceiptScanner()
+                VittifyTopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    mode = VittifyTopBarMode.Standard(
+                        title = stringResource(R.string.add_new),
+                        showBackButton = true,
+                        backContentDescription = stringResource(R.string.back),
+                        onBackClick = { if (!isTransitioning) onNavigateBack() },
+                        actions = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                if (pagerState.currentPage == 0 && isAiEnabled) {
+                                    VittifyIconButton(
+                                        icon = Iconax.ReceiptSearch,
+                                        contentDescription = stringResource(R.string.scan_receipt),
+                                        variant = VittifyIconButtonVariant.Tonal,
+                                        tintOverride = MaterialTheme.colorScheme.primary,
+                                        onClick = {
+                                            if (!isTransitioning) {
+                                                addViewModel.onScanReceiptClicked {
+                                                    launchReceiptScanner()
+                                                }
                                             }
                                         }
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = Iconax.ReceiptSearch,
-                                        contentDescription = stringResource(R.string.scan_receipt),
-                                        tint = MaterialTheme.colorScheme.primary
                                     )
                                 }
-                            }
-                            IconButton(onClick = { if (!isTransitioning) onNavigateToTransactionSettings() }) {
-                                Icon(
-                                    Icons.Outlined.Settings,
+                                VittifyIconButton(
+                                    icon = Iconax.Setting2,
                                     contentDescription = stringResource(R.string.transaction_settings),
-                                    tint = MaterialTheme.colorScheme.onSurface
+                                    variant = VittifyIconButtonVariant.Standard,
+                                    onClick = { if (!isTransitioning) onNavigateToTransactionSettings() }
                                 )
                             }
                         }
-                    },
-                    navigationContent = { NavigationContent { if (!isTransitioning) onNavigateBack() } }
+                    )
                 )
-            },
-            containerColor = MaterialTheme.colorScheme.background
-        ) { paddingValues ->
+            }
+        ) { innerPadding ->
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .padding(
-                        start = Dimensions.Padding.content,
-                        end = Dimensions.Padding.content,
-                        top = Dimensions.Padding.content +
-                                paddingValues.calculateTopPadding()
-                    ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                    .padding(top = innerPadding.calculateTopPadding() + spacing.tight),
+                verticalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                // Type Switcher
-                GenericTypeSwitcher(
-                    selectedIndex = pagerState.currentPage,
-                    onIndexChange = { index ->
-                        coroutineScope.launch { pagerState.animateScrollToPage(index) }},
-                    options = tabs,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg)
+                VittifySegmentedSwitcher(
+                    options = tabOptions,
+                    selected = pagerState.currentPage,
+                    onSelect = { index ->
+                        coroutineScope.launch { pagerState.animateScrollToPage(index) }
+                    },
+                    style = VittifySwitcherStyle.Standard,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.section)
                 )
 
-
-
-                // Tab Content
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier
@@ -275,35 +302,64 @@ fun SharedTransitionScope.AddScreen(
                                     }
                                 }
                             },
-                            isTransitioning = isTransitioning,
-                            blurEffects = blurEffects,
-                            hazeState = hazeState
+                            isTransitioning = isTransitioning
                         )
                         1 -> SubscriptionTabContent(
                             viewModel = addViewModel,
                             onSave = onNavigateBack,
-                            isTransitioning = isTransitioning,
-                            blurEffects = blurEffects,
-                            hazeState = hazeState
+                            isTransitioning = isTransitioning
                         )
                     }
                 }
             }
         }
 
-        com.reddy.vittify.presentation.ui.components.ReceiptScanningProgressDialog(
-            isVisible = isScanningReceipt
-        )
+        if (isScanningReceipt) {
+            VittifyDialog(
+                title = stringResource(R.string.analyzing_receipt_title),
+                message = stringResource(R.string.analyzing_receipt_desc),
+                icon = Iconax.ReceiptSearch,
+                tone = VittifyDialogTone.Info,
+                confirmLabel = "",
+                dismissLabel = "",
+                onDismiss = {},
+                onConfirm = null
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    VittifyLoadingIndicator()
+                }
+            }
+        }
 
-        com.reddy.vittify.presentation.ui.components.AiNotConfiguredDialog(
-            isVisible = showAiNotConfigured,
-            onDismiss = addViewModel::dismissAiNotConfiguredDialog,
-            onNavigateToAiSettings = onNavigateToAi
-        )
+        if (showAiNotConfigured) {
+            VittifyDialog(
+                title = stringResource(R.string.ai_not_configured_title),
+                message = stringResource(R.string.ai_not_configured_receipt_desc),
+                icon = Icons.Rounded.Settings,
+                tone = VittifyDialogTone.Info,
+                confirmLabel = stringResource(R.string.open_ai_settings),
+                dismissLabel = stringResource(R.string.action_cancel),
+                onDismiss = addViewModel::dismissAiNotConfiguredDialog,
+                onConfirm = {
+                    addViewModel.dismissAiNotConfiguredDialog()
+                    onNavigateToAi()
+                }
+            )
+        }
 
-        com.reddy.vittify.presentation.ui.components.ReceiptScanErrorDialog(
-            errorMessage = receiptScanError,
-            onDismiss = addViewModel::clearReceiptScanError
-        )
+        val scanError = receiptScanError
+        if (!scanError.isNullOrBlank()) {
+            VittifyDialog(
+                title = stringResource(R.string.receipt_scan_failed_title),
+                message = scanError,
+                icon = Icons.Rounded.ErrorOutline,
+                tone = VittifyDialogTone.Destructive,
+                dismissLabel = stringResource(R.string.ok),
+                onDismiss = addViewModel::clearReceiptScanError
+            )
+        }
     }
 }
