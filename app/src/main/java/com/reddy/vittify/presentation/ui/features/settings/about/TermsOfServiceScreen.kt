@@ -1,30 +1,20 @@
 package com.reddy.vittify.presentation.ui.features.settings.about
 
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.theme.*
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 data class TermsSection(
     val title: String,
@@ -91,144 +81,50 @@ private val TERMS_SECTIONS = listOf(
     )
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TermsOfServiceScreen(
     onNavigateBack: () -> Unit
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
+    val spacing = VittifyTheme.spacing
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.terms_of_service),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent(onNavigateBack) }
+    AboutScaffold(
+        title = stringResource(R.string.terms_of_service),
+        onNavigateBack = onNavigateBack
+    ) {
+        item(key = "terms_header") {
+            AboutHeroBanner(
+                title = "Terms of Service",
+                subtitle = "Please read these terms carefully. Vittify is an open-source, local-first expense tracker provided free of charge for personal use.",
+                metaText = "Effective: September 2026",
+                icon = Icons.Rounded.Gavel,
+                badgeTone = VittifyBadgeTone.ORANGE,
+                usePrimaryContainer = false
             )
         }
-    ) { paddingValues ->
-        val listState = rememberLazyListState()
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .overScrollVertical()
-                .padding(
-                    start = Dimensions.Padding.content,
-                    end = Dimensions.Padding.content,
-                    top = paddingValues.calculateTopPadding(),
-                    bottom = 24.dp
-                ),
-            flingBehavior = rememberOverscrollFlingBehavior { listState },
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            // Header summary
-            item(key = "terms_header") {
-                Surface(
-                    shape = VittifyShapes.hero,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(Spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Gavel,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Text(
-                                text = "Terms of Service",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
+        items(TERMS_SECTIONS, key = { it.title }) { section ->
+            AboutSectionPlatter(title = section.title) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    section.paragraphs.forEach { paragraph ->
                         Text(
-                            text = "Please read these terms carefully. Vittify is an open-source, local-first expense tracker provided free of charge for personal use.",
+                            text = paragraph,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            lineHeight = 22.sp
-                        )
-
-                        Text(
-                            text = "Effective: September 2026",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(top = 4.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
+        }
 
-            // Terms Sections
-            items(TERMS_SECTIONS, key = { it.title }) { section ->
-                Surface(
-                    shape = VittifyShapes.platter,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                            shape = VittifyShapes.platter
-                        )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(Spacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        Text(
-                            text = section.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-
-                        section.paragraphs.forEach { paragraph ->
-                            Text(
-                                text = paragraph,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 22.sp
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Footer
-            item(key = "terms_footer") {
-                Text(
-                    text = "For inquiries regarding terms or licensing, contact thegodscode@gmail.com.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = Spacing.md)
-                )
-            }
+        item(key = "terms_footer") {
+            Text(
+                text = "For inquiries regarding terms or licensing, contact thegodscode@gmail.com.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = spacing.compact)
+            )
         }
     }
 }

@@ -1,37 +1,46 @@
 package com.reddy.vittify.presentation.ui.features.settings.customization
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
-import com.reddy.vittify.presentation.ui.theme.*
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import com.reddy.vittify.presentation.navigation.SettingsDeepLink
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
+import com.reddy.vittify.presentation.ui.icons.Iconax
+import com.reddy.vittify.presentation.ui.icons.Search
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,17 +50,17 @@ fun CustomizationScreen(
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
     globalSearchViewModel: GlobalSearchViewModel = hiltViewModel(),
-    blurEffects: Boolean = true
+    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = true
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
     var showGlobalSearchSettings by remember { mutableStateOf(false) }
 
     val bringIntoViewRequesters = remember {
-        mapOf(
-            "global-search" to BringIntoViewRequester()
-        )
+        mapOf("global-search" to BringIntoViewRequester())
     }
     var highlightedOptionId by remember { mutableStateOf<String?>(null) }
 
@@ -69,95 +78,75 @@ fun CustomizationScreen(
         }
     }
 
-    Scaffold(
+    VittifyScreenScaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        scrollBehavior = scrollBehavior,
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.customization),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent { onNavigateBack() } }
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.customization),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack
+                ),
+                scrollBehavior = scrollBehavior
             )
         }
-    ) { paddingValues ->
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .overScrollVertical()
                 .verticalScroll(rememberScrollState())
-                .padding(
-                    start = Dimensions.Padding.content,
-                    end = Dimensions.Padding.content,
-                    top = Dimensions.Padding.content + paddingValues.calculateTopPadding()
-                ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                .padding(innerPadding)
+                .padding(horizontal = spacing.standard, vertical = spacing.standard),
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
-            ) {
-                // Global Search Settings Item
-                ListItem(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "global-search",
-                        requester = bringIntoViewRequesters["global-search"],
-                        highlightedId = highlightedOptionId,
-                        shape = ListItemPosition.Single.toShape()
-                    ),
-                    headline = {
-                        Text(
-                            text = stringResource(R.string.global_search_settings),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    supporting = {
-                        Text(
-                            text = stringResource(R.string.global_search_settings_subtitle),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leading = {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(
-                                    color = orange_light,
-                                    shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.SCALLOP_12.composeShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Iconax.Search,
-                                contentDescription = null,
-                                tint = orange_dark
-                            )
-                        }
-                    },
-                    trailing = {
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    onClick = { showGlobalSearchSettings = true },
-                    shape = ListItemPosition.Single.toShape(),
-                    padding = PaddingValues(0.dp)
-                )
-            }
-        }
-
-        if (showGlobalSearchSettings) {
-            GlobalSearchSettingsBottomSheet(
-                viewModel = globalSearchViewModel,
-                onDismiss = { showGlobalSearchSettings = false }
+            VittifyListItem(
+                modifier = Modifier.settingOptionHighlight(
+                    id = "global-search",
+                    requester = bringIntoViewRequesters["global-search"],
+                    highlightedId = highlightedOptionId,
+                    shape = shapes.forListPosition(ListItemPosition.Single)
+                ),
+                position = ListItemPosition.Single,
+                onClick = { showGlobalSearchSettings = true },
+                leading = {
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(Iconax.Search),
+                        tone = VittifyBadgeTone.ORANGE,
+                        badgeShape = VittifyBadgeShape.Scallop,
+                        badgeSize = sizes.settingsBadge,
+                        iconSize = sizes.iconMd
+                    )
+                },
+                headline = {
+                    Text(
+                        text = stringResource(R.string.global_search_settings),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                supporting = {
+                    Text(
+                        text = stringResource(R.string.global_search_settings_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailing = {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             )
         }
     }
-}
 
+    if (showGlobalSearchSettings) {
+        GlobalSearchSettingsBottomSheet(
+            viewModel = globalSearchViewModel,
+            onDismiss = { showGlobalSearchSettings = false }
+        )
+    }
+}

@@ -1,24 +1,38 @@
 package com.reddy.vittify.presentation.ui.features.settings.ai
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import androidx.compose.runtime.Immutable
+import com.reddy.vittify.data.ai.AiModelTier
 import com.reddy.vittify.data.ai.AiPreferencesRepository
+import com.reddy.vittify.data.ai.ClassifiedAiModel
 import com.reddy.vittify.data.ai.ConnectionTestState
 import com.reddy.vittify.data.ai.GeminiAiProvider
 import com.reddy.vittify.data.ai.GeminiConfig
+import com.reddy.vittify.data.ai.GeminiModelHelper
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
+@Immutable
 data class AiSettingsUiState(
     val isAiEnabled: Boolean = true,
     val geminiConfig: GeminiConfig = GeminiConfig(),
+    val classifiedModels: ImmutableList<ClassifiedAiModel> = persistentListOf(),
+    val selectedModelTier: AiModelTier = AiModelTier.RECOMMENDED,
     val testState: ConnectionTestState = ConnectionTestState.Idle,
     val isFetchingModels: Boolean = false,
     val showGuideDialog: Boolean = false,
@@ -34,21 +48,30 @@ class AiSettingsViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(AiSettingsUiState())
     val uiState: StateFlow<AiSettingsUiState> = _uiState.asStateFlow()
 
+    private var apiKeyDebounceJob: Job? = null
+
     init {
         viewModelScope.launch {
             combine(
                 aiPreferencesRepository.isAiEnabled,
                 aiPreferencesRepository.geminiConfig
             ) { isEnabled, geminiConfig ->
-                Pair(isEnabled, geminiConfig)
-            }.collectLatest { (isEnabled, geminiConfig) ->
-                _uiState.update { current ->
-                    current.copy(
-                        isAiEnabled = isEnabled,
-                        geminiConfig = geminiConfig
-                    )
-                }
+                val rawModels = geminiConfig.availableModels.ifEmpty { GeminiModelHelper.DEFAULT_MODELS }
+                val sorted = GeminiModelHelper.sortModels(rawModels).toImmutableList()
+                val tier = GeminiModelHelper.classify(geminiConfig.selectedModel).tier
+                Triple(isEnabled, geminiConfig, sorted to tier)
             }
+                .flowOn(Dispatchers.Default)
+                .collectLatest { (isEnabled, geminiConfig, modelMeta) ->
+                    _uiState.update { current ->
+                        current.copy(
+                            isAiEnabled = isEnabled,
+                            geminiConfig = geminiConfig,
+                            classifiedModels = modelMeta.first,
+                            selectedModelTier = modelMeta.second
+                        )
+                    }
+                }
         }
     }
 
@@ -60,11 +83,15 @@ class AiSettingsViewModel @Inject constructor(
     }
 
     fun onApiKeyChanged(apiKey: String) {
+        val trimmed = apiKey.trim()
+        apiKeyDebounceJob?.cancel()
         viewModelScope.launch {
-            val trimmed = apiKey.trim()
             aiPreferencesRepository.setGeminiApiKey(trimmed)
             _uiState.update { it.copy(testState = ConnectionTestState.Idle) }
-            if (trimmed.isNotBlank() && trimmed.length >= 20) {
+        }
+        if (trimmed.length >= 20) {
+            apiKeyDebounceJob = viewModelScope.launch {
+                delay(450L)
                 fetchModelsForApiKey(trimmed)
             }
         }
@@ -94,8 +121,11 @@ class AiSettingsViewModel @Inject constructor(
                         aiPreferencesRepository.setGeminiAvailableModels(cleanNames)
                         val currentSelected = _uiState.value.geminiConfig.selectedModel
                         if (currentSelected.isBlank() || currentSelected !in cleanNames) {
-                            val preferred = cleanNames.firstOrNull { it.contains("flash", ignoreCase = true) && !it.contains("exp", ignoreCase = true) && !it.contains("preview", ignoreCase = true) }
-                                ?: cleanNames.first()
+                            val preferred = cleanNames.firstOrNull {
+                                it.contains("flash", ignoreCase = true) &&
+                                    !it.contains("exp", ignoreCase = true) &&
+                                    !it.contains("preview", ignoreCase = true)
+                            } ?: cleanNames.first()
                             aiPreferencesRepository.setGeminiSelectedModel(preferred)
                         }
                     }
@@ -123,7 +153,6 @@ class AiSettingsViewModel @Inject constructor(
             _uiState.update { it.copy(testState = ConnectionTestState.Testing, isFetchingModels = true) }
 
             val result = geminiAiProvider.testConnection(apiKey, selectedModel)
-            
             result.fold(
                 onSuccess = { testResult ->
                     if (testResult.isSuccess) {
@@ -136,8 +165,9 @@ class AiSettingsViewModel @Inject constructor(
                         if (availableModels.isNotEmpty()) {
                             val currentSelected = _uiState.value.geminiConfig.selectedModel
                             if (currentSelected.isBlank() || currentSelected !in availableModels) {
-                                val preferred = availableModels.firstOrNull { it.contains("flash", ignoreCase = true) }
-                                    ?: availableModels.first()
+                                val preferred = availableModels.firstOrNull {
+                                    it.contains("flash", ignoreCase = true)
+                                } ?: availableModels.first()
                                 aiPreferencesRepository.setGeminiSelectedModel(preferred)
                             }
                         }
@@ -146,7 +176,7 @@ class AiSettingsViewModel @Inject constructor(
                                 testState = ConnectionTestState.Success(
                                     message = testResult.message,
                                     modelsCount = availableModels.size
-                               ),
+                                ),
                                 isFetchingModels = false
                             )
                         }

@@ -4,48 +4,26 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
-import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.rounded.Upcoming
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -54,54 +32,49 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItem
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.navigation.SettingsDeepLink
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.PreferenceSwitch
-import com.reddy.vittify.presentation.ui.components.SectionHeader
-import com.reddy.vittify.presentation.ui.components.TimePicker
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyTimePickerDialog
+import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.icons.Clock
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Notification
 import com.reddy.vittify.presentation.ui.icons.Notifications
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.blue_dark
-import com.reddy.vittify.presentation.ui.theme.blue_light
-import com.reddy.vittify.presentation.ui.theme.green_dark
-import com.reddy.vittify.presentation.ui.theme.green_light
-import com.reddy.vittify.presentation.ui.theme.orange_dark
-import com.reddy.vittify.presentation.ui.theme.orange_light
-import com.reddy.vittify.presentation.ui.theme.purple_dark
-import com.reddy.vittify.presentation.ui.theme.purple_light
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
-
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import com.reddy.vittify.presentation.navigation.SettingsDeepLink
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,12 +82,18 @@ fun NotificationScreen(
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
     notificationViewModel: NotificationViewModel = hiltViewModel(),
-    blurEffects: Boolean,
+    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
 ) {
     val scanEnabled by notificationViewModel.scanNewTransactionsEnabled.collectAsStateWithLifecycle()
     val alertTimeMinutes by notificationViewModel.scanNewTransactionsAlertTime.collectAsStateWithLifecycle()
+    val formattedAlertTime by notificationViewModel.formattedAlertTime.collectAsStateWithLifecycle()
     val upcomingEnabled by notificationViewModel.upcomingNotificationsEnabled.collectAsStateWithLifecycle()
     val subscriptions by notificationViewModel.subscriptions.collectAsStateWithLifecycle()
+
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
 
     val bringIntoViewRequesters = remember {
         mapOf(
@@ -137,434 +116,287 @@ fun NotificationScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
-
-
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showTimePicker by remember { mutableStateOf(false) }
     var showPermissionGuide by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
-    var isNotificationAccessGranted by remember { mutableStateOf(isNotificationListenerEnabled(context)) }
+    val coroutineScope = rememberCoroutineScope()
+    var isNotificationAccessGranted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        isNotificationAccessGranted = withContext(Dispatchers.IO) {
+            isNotificationListenerEnabled(context)
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                isNotificationAccessGranted = isNotificationListenerEnabled(context)
+                coroutineScope.launch {
+                    isNotificationAccessGranted = withContext(Dispatchers.IO) {
+                        isNotificationListenerEnabled(context)
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    VittifyScreenScaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        scrollBehavior = scrollBehavior,
+        topBar = {
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.notifications),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack
+                ),
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.tight,
+                bottom = sizes.bottomBarHeight + spacing.standard
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
+        ) {
+            item(key = "header_access", contentType = "header") {
+                VittifySectionHeader(title = stringResource(R.string.notification_access))
+            }
+
+            item(key = "bank_push_notifications", contentType = "switch") {
+                VittifyPreferenceSwitch(
+                    modifier = Modifier.settingOptionHighlight(
+                        id = "bank-push-notifications",
+                        requester = bringIntoViewRequesters["bank-push-notifications"],
+                        highlightedId = highlightedOptionId,
+                        shape = shapes.forListPosition(ListItemPosition.Single)
+                    ),
+                    title = stringResource(R.string.bank_push_notifications),
+                    subtitle = if (isNotificationAccessGranted) {
+                        stringResource(R.string.notification_access_active)
+                    } else {
+                        stringResource(R.string.notification_access_desc)
+                    },
+                    checked = isNotificationAccessGranted,
+                    onCheckedChange = {
+                        if (!isNotificationAccessGranted) {
+                            showPermissionGuide = true
+                        } else {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        }
+                    },
+                    iconSpec = VittifyIconSpec.Vector(Iconax.Notifications),
+                    badgeTone = if (isNotificationAccessGranted) VittifyBadgeTone.GREEN else VittifyBadgeTone.ORANGE,
+                    position = ListItemPosition.Single
+                )
+            }
+
+            item(key = "header_scan", contentType = "header") {
+                VittifySectionHeader(
+                    title = stringResource(R.string.scan_settings),
+                    modifier = Modifier.padding(top = spacing.compact)
+                )
+            }
+
+            item(key = "remind_transactions", contentType = "switch") {
+                val position = if (scanEnabled) ListItemPosition.Top else ListItemPosition.Single
+                VittifyPreferenceSwitch(
+                    modifier = Modifier.settingOptionHighlight(
+                        id = "remind-transactions",
+                        requester = bringIntoViewRequesters["remind-transactions"],
+                        highlightedId = highlightedOptionId,
+                        shape = shapes.forListPosition(position)
+                    ),
+                    title = stringResource(R.string.remind_transactions),
+                    subtitle = stringResource(R.string.remind_transactions_desc),
+                    checked = scanEnabled,
+                    onCheckedChange = notificationViewModel::setScanNewTransactionsEnabled,
+                    iconSpec = VittifyIconSpec.Vector(Iconax.Notification),
+                    badgeTone = VittifyBadgeTone.BLUE,
+                    position = position
+                )
+            }
+
+            if (scanEnabled) {
+                item(key = "alert_time", contentType = "row") {
+                    AnimatedVisibility(
+                        visible = scanEnabled,
+                        enter = if (motion.reducedMotion) fadeIn() else expandVertically() + fadeIn(),
+                        exit = if (motion.reducedMotion) fadeOut() else shrinkVertically() + fadeOut()
+                    ) {
+                        VittifyListItem(
+                            modifier = Modifier.settingOptionHighlight(
+                                id = "alert-time",
+                                requester = bringIntoViewRequesters["alert-time"],
+                                highlightedId = highlightedOptionId,
+                                shape = shapes.forListPosition(ListItemPosition.Bottom)
+                            ),
+                            position = ListItemPosition.Bottom,
+                            onClick = { showTimePicker = true },
+                            leading = {
+                                VittifyCategoryBadge(
+                                    iconSpec = VittifyIconSpec.Vector(Iconax.Clock),
+                                    tone = VittifyBadgeTone.GREEN,
+                                    badgeShape = VittifyBadgeShape.Squircle,
+                                    badgeSize = sizes.categoryBadge,
+                                    iconSize = sizes.iconMd
+                                )
+                            },
+                            headline = {
+                                Text(
+                                    text = stringResource(R.string.alert_time),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            trailing = {
+                                VittifyChip(
+                                    label = formattedAlertTime,
+                                    variant = VittifyChipVariant.StatusTag,
+                                    accentColor = MaterialTheme.colorScheme.primary,
+                                    onClick = { showTimePicker = true }
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            item(key = "header_upcoming", contentType = "header") {
+                VittifySectionHeader(
+                    title = stringResource(R.string.upcoming_transactions_section),
+                    modifier = Modifier.padding(top = spacing.compact)
+                )
+            }
+
+            item(key = "upcoming_toggle", contentType = "switch") {
+                val position = if (!upcomingEnabled || subscriptions.isEmpty()) {
+                    ListItemPosition.Single
+                } else {
+                    ListItemPosition.Top
+                }
+                VittifyPreferenceSwitch(
+                    modifier = Modifier.settingOptionHighlight(
+                        id = "upcoming-alerts",
+                        requester = bringIntoViewRequesters["upcoming-alerts"],
+                        highlightedId = highlightedOptionId,
+                        shape = shapes.forListPosition(position)
+                    ),
+                    title = stringResource(R.string.upcoming_transactions_section),
+                    subtitle = stringResource(R.string.upcoming_transactions_desc),
+                    checked = upcomingEnabled,
+                    onCheckedChange = notificationViewModel::setUpcomingNotificationsEnabled,
+                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Upcoming),
+                    badgeTone = VittifyBadgeTone.PURPLE,
+                    position = position
+                )
+            }
+
+            if (upcomingEnabled && subscriptions.isNotEmpty()) {
+                itemsIndexed(
+                    items = subscriptions,
+                    key = { _, item -> "sub_${item.subscription.id}" },
+                    contentType = { _, _ -> "subscription_switch" }
+                ) { index, item ->
+                    val iconSpec = remember(
+                        item.subscription.merchantName,
+                        item.subscription.category,
+                        item.subscription.subcategory
+                    ) {
+                        IconProvider.getIconForTransaction(
+                            context = context,
+                            merchantName = item.subscription.merchantName,
+                            category = item.subscription.category,
+                            subcategory = item.subscription.subcategory
+                        ).toVittifyIconSpec()
+                    }
+                    val position = if (index == subscriptions.lastIndex) {
+                        ListItemPosition.Bottom
+                    } else {
+                        ListItemPosition.Middle
+                    }
+                    VittifyPreferenceSwitch(
+                        title = item.subscription.merchantName,
+                        subtitle = item.formattedNextPaymentDate,
+                        checked = item.isNotificationEnabled,
+                        onCheckedChange = { enabled ->
+                            notificationViewModel.toggleSubscriptionNotification(item.subscription.id, enabled)
+                        },
+                        iconSpec = iconSpec,
+                        position = position
+                    )
+                }
+            }
+        }
+    }
+
     if (showTimePicker) {
-        val initialHour = (alertTimeMinutes / 60).toInt()
-        val initialMinute = (alertTimeMinutes % 60).toInt()
+        val initialHour = (alertTimeMinutes / 60).toInt().coerceIn(0, 23)
+        val initialMinute = (alertTimeMinutes % 60).toInt().coerceIn(0, 59)
         val timePickerState = rememberTimePickerState(
             initialHour = initialHour,
             initialMinute = initialMinute
         )
-        TimePicker(
-            onDismiss = { showTimePicker = false },
-            onConfirm =  {
+        VittifyTimePickerDialog(
+            state = timePickerState,
+            title = stringResource(R.string.alert_time),
+            onConfirm = {
                 val newMinutes = (timePickerState.hour * 60 + timePickerState.minute).toLong()
                 notificationViewModel.setScanNewTransactionsAlertTime(newMinutes)
                 showTimePicker = false
             },
-            timePickerState = timePickerState,
-            blurEffects = blurEffects,
-            hazeState = hazeState
+            onDismiss = { showTimePicker = false }
         )
     }
 
     if (showPermissionGuide) {
-        AlertDialog(
-            onDismissRequest = { showPermissionGuide = false },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(orange_light, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Warning,
-                            contentDescription = null,
-                            tint = orange_dark,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = stringResource(R.string.notification_access_required),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+        VittifyDialog(
+            title = stringResource(R.string.notification_access_required),
+            tone = VittifyDialogTone.Warning,
+            icon = Icons.Rounded.WarningAmber,
+            confirmLabel = stringResource(R.string.open_settings),
+            dismissLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                showPermissionGuide = false
+                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Text(
-                        text = stringResource(R.string.notification_access_required_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            onDismiss = { showPermissionGuide = false }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                Text(
+                    text = stringResource(R.string.notification_access_required_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
 
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        modifier = Modifier
-                            .background(
-                                MaterialTheme.colorScheme.surfaceVariant.copy(0.4f),
-                                shape = VittifyShapes.scaled(12.dp)
-                            )
-                            .padding(Spacing.md)
-                    ) {
+                VittifyPlatter(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = shapes.input,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentPadding = PaddingValues(spacing.standard)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
                         Text(
                             text = stringResource(R.string.how_to_enable),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            Text("1.", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(R.string.step_1), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            Text("2.", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(R.string.step_2), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            Text("3.", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(R.string.step_3), style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showPermissionGuide = false
-                        context.startActivity(
-                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        )
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    shape = VittifyShapes.button
-                ) {
-                    Text(stringResource(R.string.open_settings))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showPermissionGuide = false }
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-            shape = VittifyShapes.dialog,
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp
-        )
-    }
-
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.notifications),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent(onNavigateBack) }
-            )
-        }
-    ) { paddingValues ->
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .overScrollVertical()
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = Dimensions.Padding.content,
-                        end = Dimensions.Padding.content,
-                        top = Dimensions.Padding.content + paddingValues.calculateTopPadding(),
-                        bottom = Dimensions.Padding.content + paddingValues.calculateBottomPadding() + LocalBottomNavPadding.current
-                    ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                // Notification Access
-                SectionHeader(title = stringResource(R.string.notification_access), modifier = Modifier.padding(start = Spacing.md))
-                PreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "bank-push-notifications",
-                        requester = bringIntoViewRequesters["bank-push-notifications"],
-                        highlightedId = highlightedOptionId,
-                        shape = ListItemPosition.Single.toShape()
-                    ),
-                    visible = true,
-                    title = stringResource(R.string.bank_push_notifications),
-                    subtitle = if (isNotificationAccessGranted) stringResource(R.string.notification_access_active)
-                    else stringResource(R.string.notification_access_desc),
-                    checked = isNotificationAccessGranted,
-                    onCheckedChange = {
-                        if (!isNotificationAccessGranted) {
-                            showPermissionGuide = true
-                        } else {
-                            context.startActivity(
-                                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                            )
-                        }
-                    },
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(
-                                    if (isNotificationAccessGranted) green_light else orange_light,
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Iconax.Notifications,
-                                contentDescription = null,
-                                tint = if (isNotificationAccessGranted) green_dark else orange_dark
-                            )
-                        }
-                    },
-                    isSingle = true,
-                    padding = PaddingValues(0.dp)
-                )
-
-                // Scan Settings
-                SectionHeader(title = stringResource(R.string.scan_settings), modifier = Modifier.padding(start = Spacing.md))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-                    PreferenceSwitch(
-                        modifier = Modifier.settingOptionHighlight(
-                            id = "remind-transactions",
-                            requester = bringIntoViewRequesters["remind-transactions"],
-                            highlightedId = highlightedOptionId,
-                            shape = if (scanEnabled) ListItemPosition.Top.toShape() else ListItemPosition.Single.toShape()
-                        ),
-                        title = stringResource(R.string.remind_transactions),
-                        subtitle = stringResource(R.string.remind_transactions_desc),
-                        checked = scanEnabled,
-                        onCheckedChange = notificationViewModel::setScanNewTransactionsEnabled,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(blue_light, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.Notification,
-                                    contentDescription = null,
-                                    tint = blue_dark
-                                )
-                            }
-                        },
-                        isSingle = !scanEnabled,
-                        isFirst = scanEnabled,
-                        isLast = !scanEnabled,
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    AnimatedVisibility(
-                        visible = scanEnabled,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        val time = LocalTime.of((alertTimeMinutes / 60).toInt(), (alertTimeMinutes % 60).toInt())
-                        
-                        ListItem(
-                            modifier = Modifier.settingOptionHighlight(
-                                id = "alert-time",
-                                requester = bringIntoViewRequesters["alert-time"],
-                                highlightedId = highlightedOptionId,
-                                shape = ListItemPosition.Bottom.toShape()
-                            ),
-                            headline = { Text(stringResource(R.string.alert_time)) },
-                            trailing = {
-                                Box(
-                                    modifier = Modifier
-                                        .padding( vertical = 12.dp)
-                                        .clickable { showTimePicker = true },
-                                    contentAlignment = Alignment.CenterEnd
-                                ) {
-                                    Row(
-                                        modifier = Modifier.wrapContentWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        val time = LocalTime.of((alertTimeMinutes / 60).toInt(), (alertTimeMinutes % 60).toInt())
-                                        val hour = if (time.hour % 12 == 0) 12 else time.hour % 12
-                                        val minute = time.minute
-                                        val amPm = if (time.hour < 12) "AM" else "PM"
-
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(5.dp)
-                                                .background(
-                                                    color = MaterialTheme.colorScheme.primary.copy(0.2f),
-                                                    shape = VittifyShapes.small
-                                                )
-                                        ) {
-                                            Text(
-                                                text = String.format("%02d", hour),
-                                                color = MaterialTheme.colorScheme.primary,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 16.sp,
-                                                lineHeight = 16.sp,
-                                                modifier = Modifier.padding(5.dp)
-                                            )
-                                        }
-
-                                        Text(
-                                            text = ":",
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            fontSize = 16.sp,
-                                        )
-
-                                        Box(
-                                            modifier = Modifier
-                                                .padding(5.dp)
-                                                .background(
-                                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                                    shape = VittifyShapes.small
-                                                )
-                                        ) {
-                                            Text(
-                                                text = String.format("%02d", minute),
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 16.sp,
-                                                lineHeight = 16.sp,
-                                                modifier = Modifier.padding(5.dp)
-                                            )
-                                        }
-
-                                        Box(modifier = Modifier.padding(5.dp)) {
-                                            Text(
-                                                text = amPm,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 14.sp,
-                                            )
-                                        }
-                                    }
-                                }
-                            },
-                            leading = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .background(green_light, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Iconax.Clock,
-                                        contentDescription = null,
-                                        tint = green_dark
-                                    )
-                                }
-                            },
-                            onClick = { showTimePicker = true },
-                            shape = ListItemPosition.Bottom.toShape(),
-                            padding = PaddingValues(0.dp)
-                        )
-                    }
-                }
-
-                // Upcoming Settings
-                SectionHeader(title = stringResource(R.string.upcoming_transactions_section), modifier = Modifier.padding(start = Spacing.md))
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-
-                    val itemsCount = subscriptions.size
-                    PreferenceSwitch(
-                        modifier = Modifier.settingOptionHighlight(
-                            id = "upcoming-alerts",
-                            requester = bringIntoViewRequesters["upcoming-alerts"],
-                            highlightedId = highlightedOptionId,
-                            shape = if (!upcomingEnabled || itemsCount == 0) ListItemPosition.Single.toShape() else ListItemPosition.Top.toShape()
-                        ),
-                        title = stringResource(R.string.upcoming_transactions_section),
-                        subtitle = stringResource(R.string.upcoming_transactions_desc),
-                        checked = upcomingEnabled,
-                        onCheckedChange = notificationViewModel::setUpcomingNotificationsEnabled,
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(purple_light, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Upcoming,
-                                    contentDescription = null,
-                                    tint = purple_dark
-                                )
-                            }
-                        },
-                        isSingle = !upcomingEnabled || itemsCount == 0,
-                        isFirst = true,
-                        isLast = !upcomingEnabled || itemsCount == 0,
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    AnimatedVisibility(
-                        visible = upcomingEnabled && subscriptions.isNotEmpty(),
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.5.dp)) {
-                            subscriptions.forEachIndexed { index, item ->
-                                val isLastItem = index == subscriptions.lastIndex
-                                PreferenceSwitch(
-                                    title = item.subscription.merchantName,
-                                    subtitle = item.subscription.nextPaymentDate?.format(DateTimeFormatter.ofPattern("MMM dd")) ?: "No date",
-                                    checked = item.isNotificationEnabled,
-                                    onCheckedChange = { 
-                                        notificationViewModel.toggleSubscriptionNotification(item.subscription.id, it)
-                                    },
-                                    leadingIcon = {
-                                        BrandIcon(
-                                            merchantName = item.subscription.merchantName,
-                                            category = item.subscription.category,
-                                            subcategory = item.subscription.subcategory,
-                                            size = 48.dp
-                                        )
-                                    },
-                                    isFirst = false,
-                                    isLast = isLastItem,
-                                    isSingle = false,
-                                    padding = PaddingValues(0.dp)
-                                )
-                            }
-                        }
+                        PermissionStepRow("1.", stringResource(R.string.step_1))
+                        PermissionStepRow("2.", stringResource(R.string.step_2))
+                        PermissionStepRow("3.", stringResource(R.string.step_3))
                     }
                 }
             }
@@ -572,11 +404,27 @@ fun NotificationScreen(
     }
 }
 
+@Composable
+private fun PermissionStepRow(stepNumber: String, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(VittifyTheme.spacing.tight)) {
+        Text(
+            text = stepNumber,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
 private fun isNotificationListenerEnabled(context: Context): Boolean {
-    val packageName = context.packageName
     val flat = Settings.Secure.getString(
         context.contentResolver,
         "enabled_notification_listeners"
     )
-    return flat?.contains(packageName) == true
+    return flat?.contains(context.packageName) == true
 }

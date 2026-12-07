@@ -1,32 +1,27 @@
 package com.reddy.vittify.presentation.ui.features.settings
 
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalDensity
-import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -34,43 +29,49 @@ import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Webhook
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.os.LocaleListCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.core.Constants
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.FoldableSection
-import com.reddy.vittify.presentation.ui.components.LanguageSelectionBottomSheet
-import com.reddy.vittify.presentation.ui.components.ListItem
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.ProfileAvatarImage
-import com.reddy.vittify.presentation.ui.components.toShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionBottomSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionOption
+import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.icons.BagTimer
 import com.reddy.vittify.presentation.ui.icons.Box2
 import com.reddy.vittify.presentation.ui.icons.Clock
+import com.reddy.vittify.presentation.ui.icons.CodeCircle
 import com.reddy.vittify.presentation.ui.icons.DollarCircle
 import com.reddy.vittify.presentation.ui.icons.Fireworks7
 import com.reddy.vittify.presentation.ui.icons.Iconax
@@ -78,54 +79,93 @@ import com.reddy.vittify.presentation.ui.icons.ImportArrow01
 import com.reddy.vittify.presentation.ui.icons.NotificationBing
 import com.reddy.vittify.presentation.ui.icons.SecuritySafe
 import com.reddy.vittify.presentation.ui.icons.Status
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifySpacing
-import com.reddy.vittify.presentation.ui.theme.blue_dark
-import com.reddy.vittify.presentation.ui.theme.blue_light
-import com.reddy.vittify.presentation.ui.theme.cyan_dark
-import com.reddy.vittify.presentation.ui.theme.cyan_light
-import com.reddy.vittify.presentation.ui.theme.green_dark
-import com.reddy.vittify.presentation.ui.theme.green_light
-import com.reddy.vittify.presentation.ui.theme.orange_dark
-import com.reddy.vittify.presentation.ui.theme.orange_light
-import com.reddy.vittify.presentation.ui.theme.purple_dark
-import com.reddy.vittify.presentation.ui.theme.purple_light
-import com.reddy.vittify.presentation.ui.theme.red_dark
-import com.reddy.vittify.presentation.ui.theme.red_light
-import com.reddy.vittify.presentation.ui.theme.yellow_dark
-import com.reddy.vittify.presentation.ui.theme.yellow_light
-import com.reddy.vittify.presentation.ui.theme.grey_dark
-import com.reddy.vittify.presentation.ui.theme.grey_light
-import com.reddy.vittify.presentation.ui.icons.CodeCircle
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import java.util.Locale
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.delay
 
-@Composable
-private fun Modifier.settingItemHighlight(
-    id: String,
-    requester: BringIntoViewRequester?,
-    highlightedId: String?,
-    shape: androidx.compose.ui.graphics.Shape
-): Modifier {
-    val isHighlighted = id == highlightedId
-    val borderColor by animateColorAsState(
-        targetValue = if (isHighlighted) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = androidx.compose.animation.core.tween(500),
-        label = "setting_highlight_border"
-    )
-    return this
-        .then(if (requester != null) Modifier.bringIntoViewRequester(requester) else Modifier)
-        .border(if (isHighlighted) 2.dp else 0.dp, borderColor, shape)
-}
+private val SUPPORTED_LANGUAGES: List<Pair<String, String>> = listOf(
+    "en" to "English",
+    "af" to "Afrikaans",
+    "ar" to "العربية (Arabic)",
+    "az" to "Azərbaycan (Azerbaijani)",
+    "bg" to "Български (Bulgarian)",
+    "bn" to "বাংলা (Bengali)",
+    "bo" to "བོད་སྐད་ (Tibetan)",
+    "ca" to "Català (Catalan)",
+    "cs" to "Čeština (Czech)",
+    "da" to "Dansk (Danish)",
+    "de" to "Deutsch (German)",
+    "dz" to "རྫོང་ཁ་ (Dzongkha)",
+    "el" to "Ελληνικά (Greek)",
+    "es" to "Español (Spanish)",
+    "fa" to "فارسی (Persian)",
+    "fr" to "Français (French)",
+    "gu" to "ગુજરાતી (Gujarati)",
+    "haw" to "ʻŌlelo Hawaiʻi (Hawaiian)",
+    "he" to "עברית (Hebrew)",
+    "hi" to "हिन्दी (Hindi)",
+    "hr" to "Hrvatski (Croatian)",
+    "hu" to "Magyar (Hungarian)",
+    "id" to "Bahasa Indonesia (Indonesian)",
+    "is" to "Íslenska (Icelandic)",
+    "it" to "Italiano (Italian)",
+    "ja" to "日本語 (Japanese)",
+    "kab" to "Taqbaylit (Kabyle)",
+    "kn" to "ಕನ್ನಡ (Kannada)",
+    "ks" to "कश्मीरी (Kashmiri)",
+    "la" to "Latina (Latin)",
+    "ml" to "മലയാളം (Malayalam)",
+    "mr" to "मराठी (Marathi)",
+    "ne" to "नेपाली (Nepali)",
+    "nl" to "Nederlands (Dutch)",
+    "no" to "Norsk (Norwegian)",
+    "ny" to "Chichewa (Nyanja)",
+    "or" to "ଓଡ଼ିଆ (Odia)",
+    "os" to "Ирон (Ossetian)",
+    "pa" to "ਪੰਜਾਬੀ (Punjabi)",
+    "pl" to "Polski (Polish)",
+    "pt" to "Português (Portuguese)",
+    "ro" to "Română (Romanian)",
+    "ru" to "Русский (Russian)",
+    "sk" to "Slovenčina (Slovak)",
+    "sl" to "Slovenščina (Slovenian)",
+    "sv" to "Svenska (Swedish)",
+    "ta" to "தமிழ் (Tamil)",
+    "te" to "తెలుగు (Telugu)",
+    "th" to "ไทย (Thai)",
+    "tk" to "Türkmençe (Turkmen)",
+    "tr" to "Türkçe (Turkish)",
+    "uk" to "Українська (Ukrainian)",
+    "ur" to "اردو (Urdu)",
+    "uz" to "Oʻzbekcha (Uzbek)",
+    "val" to "Valencian",
+    "vi" to "Tiếng Việt (Vietnamese)",
+    "zh" to "中文 (Chinese)"
+)
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Immutable
+private data class SettingsHubRowModel(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector? = null,
+    val tone: VittifyBadgeTone = VittifyBadgeTone.BLUE,
+    val badgeShape: VittifyBadgeShape = VittifyBadgeShape.Squircle,
+    val useProfileAvatar: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     targetSettingId: String? = null,
-    onNavigateBack: () -> Unit,
+    onNavigateBack: () -> Unit = {},
     onNavigateToCategories: () -> Unit = {},
     onNavigateToManageAccounts: () -> Unit = {},
     onNavigateToRules: () -> Unit = {},
@@ -138,7 +178,7 @@ fun SettingsScreen(
     onNavigateToBudgets: () -> Unit = {},
     onNavigateToDataPrivacy: () -> Unit = {},
     onNavigateToCloudBackup: () -> Unit = {},
-    onNavigateToP2pSync: () -> Unit = {},
+    @Suppress("UNUSED_PARAMETER") onNavigateToP2pSync: () -> Unit = {},
     onNavigateToCoupleTracker: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
     onNavigateToCurrency: () -> Unit = {},
@@ -148,42 +188,31 @@ fun SettingsScreen(
     onNavigateToTransactionSettings: () -> Unit = {},
     onNavigateToDeveloper: () -> Unit = {},
     settingsViewModel: SettingsViewModel = hiltViewModel(),
-    blurEffects: Boolean
+    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
 ) {
-    val bringIntoViewRequesters = remember {
-        mapOf(
-            "profile" to BringIntoViewRequester(),
-            "appearance" to BringIntoViewRequester(),
-            "language" to BringIntoViewRequester(),
-            "currency" to BringIntoViewRequester(),
-            "notifications" to BringIntoViewRequester(),
-            "accounts" to BringIntoViewRequester(),
-            "categories" to BringIntoViewRequester(),
-            "budgets" to BringIntoViewRequester(),
-            "rules" to BringIntoViewRequester(),
-            "transaction_settings" to BringIntoViewRequester(),
-            "sms" to BringIntoViewRequester(),
-            "couple_tracker" to BringIntoViewRequester(),
-            "webhooks" to BringIntoViewRequester(),
-            "pdf_report" to BringIntoViewRequester(),
-            "cloud_backup" to BringIntoViewRequester(),
-            "archived_transactions" to BringIntoViewRequester(),
-            "data_privacy" to BringIntoViewRequester(),
-            "ai" to BringIntoViewRequester(),
-            "customization" to BringIntoViewRequester(),
-            "about" to BringIntoViewRequester(),
-            "developer" to BringIntoViewRequester()
-        )
-    }
+    val headerState by settingsViewModel.hubHeaderState.collectAsStateWithLifecycle()
+    val googleDriveEmail by settingsViewModel.googleDriveEmail.collectAsStateWithLifecycle()
 
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    var isPersonalizationExpanded by rememberSaveable { mutableStateOf(true) }
+    var isFinancesExpanded by rememberSaveable { mutableStateOf(true) }
+    var isDataSyncExpanded by rememberSaveable { mutableStateOf(true) }
+    var isSystemSecurityExpanded by rememberSaveable { mutableStateOf(true) }
     var highlightedSettingId by remember { mutableStateOf<String?>(null) }
-    var isPersonalizationExpanded by remember { mutableStateOf(true) }
-    var isFinancesExpanded by remember { mutableStateOf(true) }
-    var isDataSyncExpanded by remember { mutableStateOf(true) }
-    var isSystemSecurityExpanded by remember { mutableStateOf(true) }
+    var showLanguageBottomSheet by remember { mutableStateOf(false) }
 
-    val bottomNavPadding = LocalBottomNavPadding.current
-    val density = LocalDensity.current
+    val bringIntoViewRequesters = remember {
+        listOf(
+            "profile", "appearance", "language", "currency", "notifications",
+            "accounts", "categories", "budgets", "rules", "transaction_settings",
+            "sms", "couple_tracker", "webhooks",
+            "pdf_report", "cloud_backup", "archived_transactions",
+            "data_privacy", "ai", "customization", "about", "developer"
+        ).associateWith { BringIntoViewRequester() }
+    }
 
     LaunchedEffect(targetSettingId) {
         targetSettingId?.let { id ->
@@ -193,1150 +222,460 @@ fun SettingsScreen(
                 "pdf_report", "cloud_backup", "archived_transactions" -> isDataSyncExpanded = true
                 "data_privacy", "ai", "customization", "about", "developer" -> isSystemSecurityExpanded = true
             }
-            delay(350)
+            delay(300)
             bringIntoViewRequesters[id]?.bringIntoView()
-            val extraBottomPx = with(density) { (bottomNavPadding + 32.dp).toPx() }
-            bringIntoViewRequesters[id]?.bringIntoView(
-                Rect(0f, 0f, 1000f, 200f + extraBottomPx)
-            )
             highlightedSettingId = id
             delay(2500)
             highlightedSettingId = null
         }
     }
 
-    val userPreferences by settingsViewModel.userPreferences.collectAsStateWithLifecycle(initialValue = null)
-    val isWebhookModeEnabled = userPreferences?.isWebhookModeEnabled == true
-    val googleDriveEmail by settingsViewModel.googleDriveEmail.collectAsStateWithLifecycle()
-    var showLanguageBottomSheet by remember { mutableStateOf(false) }
-
-    val currentLanguageCode = remember(androidx.compose.ui.platform.LocalConfiguration.current) {
+    val configuration = LocalConfiguration.current
+    val currentLanguageCode = remember(configuration) {
         val locales = AppCompatDelegate.getApplicationLocales()
         if (!locales.isEmpty) {
             locales.get(0)?.language ?: "en"
         } else {
-            java.util.Locale.getDefault().language
+            Locale.getDefault().language
         }
     }
     val currentLanguageName = remember(currentLanguageCode) {
-        when (currentLanguageCode) {
-            "en" -> "English"
-            "af" -> "Afrikaans"
-            "ar" -> "العربية"
-            "az" -> "Azərbaycan"
-            "bg" -> "Български"
-            "bn" -> "বাংলা"
-            "bo" -> "བོད་སྐད་"
-            "ca" -> "Català"
-            "cs" -> "Čeština"
-            "da" -> "Dansk"
-            "de" -> "Deutsch"
-            "dz" -> "རྫོང་ཁ་"
-            "el" -> "Ελληνικά"
-            "es" -> "Español"
-            "fa" -> "فارسی"
-            "fr" -> "Français"
-            "gu" -> "ગુજરાતી"
-            "haw" -> "ʻŌlelo Hawaiʻi"
-            "he" -> "עברית"
-            "hi" -> "हिन्दी"
-            "hr" -> "Hrvatski"
-            "hu" -> "Magyar"
-            "id" -> "Bahasa Indonesia"
-            "is" -> "Íslenska"
-            "it" -> "Italiano"
-            "ja" -> "日本語"
-            "kab" -> "Taqbaylit"
-            "kn" -> "ಕನ್ನಡ"
-            "ks" -> "कश्मीरी"
-            "la" -> "Latina"
-            "ml" -> "മലയാളം"
-            "mr" -> "मराठी"
-            "ne" -> "नेपाली"
-            "nl" -> "Nederlands"
-            "no" -> "Norsk"
-            "ny" -> "Chichewa"
-            "or" -> "ଓଡ଼ିଆ"
-            "os" -> "Ирон"
-            "pa" -> "ਪੰਜਾਬੀ"
-            "pl" -> "Polski"
-            "pt" -> "Português"
-            "ro" -> "Română"
-            "ru" -> "Русский"
-            "sk" -> "Slovenčina"
-            "sl" -> "Slovenščina"
-            "sv" -> "Svenska"
-            "ta" -> "தமிழ்"
-            "te" -> "తెలుగు"
-            "th" -> "ไทย"
-            "tk" -> "Türkmençe"
-            "tr" -> "Türkçe"
-            "uk" -> "Українська"
-            "ur" -> "اردو"
-            "uz" -> "Oʻzbekcha"
-            "val" -> "Valencian"
-            "vi" -> "Tiếng Việt"
-            "zh" -> "中文"
-            else -> java.util.Locale.forLanguageTag(currentLanguageCode).displayName
+        SUPPORTED_LANGUAGES.firstOrNull { it.first == currentLanguageCode }?.second
+            ?: Locale.forLanguageTag(currentLanguageCode).displayName
+    }
+
+    val personalizationRows = listOf(
+        SettingsHubRowModel(
+            id = "profile",
+            title = headerState.userName.ifBlank { stringResource(R.string.default_user_name) },
+            subtitle = stringResource(R.string.profile_setup_prompt),
+            useProfileAvatar = true,
+            onClick = onNavigateToProfile
+        ),
+        SettingsHubRowModel(
+            id = "appearance",
+            title = stringResource(R.string.appearance),
+            subtitle = stringResource(R.string.appearance_subtitle),
+            icon = Icons.Rounded.Palette,
+            tone = VittifyBadgeTone.ORANGE,
+            badgeShape = VittifyBadgeShape.Pentagon,
+            onClick = onNavigateToAppearance
+        ),
+        SettingsHubRowModel(
+            id = "language",
+            title = stringResource(R.string.language),
+            subtitle = currentLanguageName,
+            icon = Icons.Rounded.Translate,
+            tone = VittifyBadgeTone.BLUE,
+            badgeShape = VittifyBadgeShape.Clover,
+            onClick = { showLanguageBottomSheet = true }
+        ),
+        SettingsHubRowModel(
+            id = "currency",
+            title = stringResource(R.string.currency),
+            subtitle = stringResource(R.string.currency_subtitle),
+            icon = Iconax.DollarCircle,
+            tone = VittifyBadgeTone.GREEN,
+            badgeShape = VittifyBadgeShape.Circle,
+            onClick = onNavigateToCurrency
+        ),
+        SettingsHubRowModel(
+            id = "notifications",
+            title = stringResource(R.string.notifications),
+            subtitle = stringResource(R.string.notifications_subtitle),
+            icon = Iconax.NotificationBing,
+            tone = VittifyBadgeTone.PURPLE,
+            badgeShape = VittifyBadgeShape.Flower,
+            onClick = onNavigateToNotifications
+        )
+    ).toImmutableList()
+
+    val financesRows = buildList {
+        add(
+            SettingsHubRowModel(
+                id = "accounts",
+                title = stringResource(R.string.accounts_and_cards),
+                subtitle = stringResource(R.string.accounts_subtitle),
+                icon = Icons.Rounded.AccountBalance,
+                tone = VittifyBadgeTone.RED,
+                badgeShape = VittifyBadgeShape.Scallop,
+                onClick = onNavigateToManageAccounts
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "categories",
+                title = stringResource(R.string.categories),
+                subtitle = stringResource(R.string.categories_subtitle),
+                icon = Iconax.Box2,
+                tone = VittifyBadgeTone.CYAN,
+                badgeShape = VittifyBadgeShape.Pentagon,
+                onClick = onNavigateToCategories
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "budgets",
+                title = stringResource(R.string.budgets),
+                subtitle = stringResource(R.string.budgets_subtitle),
+                icon = Iconax.Status,
+                tone = VittifyBadgeTone.GREEN,
+                badgeShape = VittifyBadgeShape.Clover,
+                onClick = onNavigateToBudgets
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "rules",
+                title = stringResource(R.string.rules),
+                subtitle = stringResource(R.string.rules_subtitle),
+                icon = Iconax.Fireworks7,
+                tone = VittifyBadgeTone.YELLOW,
+                badgeShape = VittifyBadgeShape.TiltedOval,
+                onClick = onNavigateToRules
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "transaction_settings",
+                title = stringResource(R.string.transaction_settings),
+                subtitle = stringResource(R.string.transaction_settings_desc),
+                icon = Icons.Rounded.Tune,
+                tone = VittifyBadgeTone.PINK,
+                badgeShape = VittifyBadgeShape.Flower,
+                onClick = onNavigateToTransactionSettings
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "sms",
+                title = stringResource(R.string.sms_title),
+                subtitle = stringResource(R.string.sms_subtitle),
+                icon = Iconax.Clock,
+                tone = VittifyBadgeTone.BLUE,
+                badgeShape = VittifyBadgeShape.Squircle,
+                onClick = onNavigateToSms
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "couple_tracker",
+                title = stringResource(R.string.couple_tracker),
+                subtitle = stringResource(R.string.couple_tracker_subtitle),
+                icon = Icons.Rounded.Favorite,
+                tone = VittifyBadgeTone.PINK,
+                badgeShape = VittifyBadgeShape.Circle,
+                onClick = onNavigateToCoupleTracker
+            )
+        )
+        if (headerState.isWebhookModeEnabled) {
+            add(
+                SettingsHubRowModel(
+                    id = "webhooks",
+                    title = stringResource(R.string.webhooks),
+                    subtitle = stringResource(R.string.webhooks_subtitle),
+                    icon = Icons.Rounded.Webhook,
+                    tone = VittifyBadgeTone.ORANGE,
+                    badgeShape = VittifyBadgeShape.Scallop,
+                    onClick = onNavigateToWebhooks
+                )
+            )
+        }
+    }.toImmutableList()
+
+    val cloudSubtitle = googleDriveEmail?.let {
+        stringResource(R.string.syncing_with, it)
+    } ?: stringResource(R.string.backup_sync_subtitle)
+
+    val dataSyncRows = persistentListOf(
+        SettingsHubRowModel(
+            id = "pdf_report",
+            title = stringResource(R.string.statements_reports_title),
+            subtitle = stringResource(R.string.statements_reports_sub),
+            icon = Iconax.ImportArrow01,
+            tone = VittifyBadgeTone.BLUE,
+            badgeShape = VittifyBadgeShape.Pentagon,
+            onClick = onNavigateToPdfReport
+        ),
+        SettingsHubRowModel(
+            id = "cloud_backup",
+            title = stringResource(R.string.backup_and_sync),
+            subtitle = cloudSubtitle,
+            icon = Icons.Rounded.CloudSync,
+            tone = VittifyBadgeTone.CYAN,
+            badgeShape = VittifyBadgeShape.Clover,
+            onClick = onNavigateToCloudBackup
+        ),
+        SettingsHubRowModel(
+            id = "archived_transactions",
+            title = stringResource(R.string.manage_archived_transactions),
+            subtitle = stringResource(R.string.archived_transactions_subtitle),
+            icon = Iconax.BagTimer,
+            tone = VittifyBadgeTone.ORANGE,
+            badgeShape = VittifyBadgeShape.Flower,
+            onClick = onNavigateToManageArchivedTransactions
+        )
+    )
+
+    val systemSecurityRows = persistentListOf(
+        SettingsHubRowModel(
+            id = "data_privacy",
+            title = stringResource(R.string.data_privacy),
+            subtitle = stringResource(R.string.data_privacy_subtitle),
+            icon = Iconax.SecuritySafe,
+            tone = VittifyBadgeTone.GREEN,
+            badgeShape = VittifyBadgeShape.Scallop,
+            onClick = onNavigateToDataPrivacy
+        ),
+        SettingsHubRowModel(
+            id = "ai",
+            title = stringResource(R.string.ai_integration),
+            subtitle = stringResource(R.string.ai_settings_subtitle),
+            icon = Icons.Rounded.AutoAwesome,
+            tone = VittifyBadgeTone.PURPLE,
+            badgeShape = VittifyBadgeShape.Flower,
+            onClick = onNavigateToAi
+        ),
+        SettingsHubRowModel(
+            id = "customization",
+            title = stringResource(R.string.customization),
+            subtitle = stringResource(R.string.customization_subtitle),
+            icon = Icons.Rounded.Tune,
+            tone = VittifyBadgeTone.ORANGE,
+            badgeShape = VittifyBadgeShape.Pentagon,
+            onClick = onNavigateToCustomization
+        ),
+        SettingsHubRowModel(
+            id = "about",
+            title = stringResource(R.string.about),
+            subtitle = stringResource(R.string.about_subtitle),
+            icon = Icons.Rounded.Info,
+            tone = VittifyBadgeTone.NEUTRAL,
+            badgeShape = VittifyBadgeShape.Circle,
+            onClick = onNavigateToAbout
+        ),
+        SettingsHubRowModel(
+            id = "developer",
+            title = stringResource(R.string.developer_options),
+            subtitle = stringResource(R.string.developer_options_desc),
+            icon = Iconax.CodeCircle,
+            tone = VittifyBadgeTone.RED,
+            badgeShape = VittifyBadgeShape.TiltedOval,
+            onClick = onNavigateToDeveloper
+        )
+    )
+
+    VittifyScreenScaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        scrollBehavior = scrollBehavior,
+        topBar = {
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.settings),
+                    showBackButton = false
+                ),
+                scrollBehavior = scrollBehavior
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.tight,
+                bottom = sizes.bottomBarHeight + spacing.standard
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
+        ) {
+            item(key = "section_personalization") {
+                SettingsHubSection(
+                    title = stringResource(R.string.settings_section_personalization),
+                    expanded = isPersonalizationExpanded,
+                    onToggleExpand = { isPersonalizationExpanded = !isPersonalizationExpanded },
+                    rows = personalizationRows,
+                    headerState = headerState,
+                    highlightedSettingId = highlightedSettingId,
+                    bringIntoViewRequesters = bringIntoViewRequesters
+                )
+            }
+
+            item(key = "section_finances") {
+                SettingsHubSection(
+                    title = stringResource(R.string.settings_section_finances),
+                    expanded = isFinancesExpanded,
+                    onToggleExpand = { isFinancesExpanded = !isFinancesExpanded },
+                    rows = financesRows,
+                    headerState = headerState,
+                    highlightedSettingId = highlightedSettingId,
+                    bringIntoViewRequesters = bringIntoViewRequesters
+                )
+            }
+
+            item(key = "section_data_sync") {
+                SettingsHubSection(
+                    title = stringResource(R.string.settings_section_data_sync),
+                    expanded = isDataSyncExpanded,
+                    onToggleExpand = { isDataSyncExpanded = !isDataSyncExpanded },
+                    rows = dataSyncRows,
+                    headerState = headerState,
+                    highlightedSettingId = highlightedSettingId,
+                    bringIntoViewRequesters = bringIntoViewRequesters
+                )
+            }
+
+            item(key = "section_system_security") {
+                SettingsHubSection(
+                    title = stringResource(R.string.settings_section_system_security),
+                    expanded = isSystemSecurityExpanded,
+                    onToggleExpand = { isSystemSecurityExpanded = !isSystemSecurityExpanded },
+                    rows = systemSecurityRows,
+                    headerState = headerState,
+                    highlightedSettingId = highlightedSettingId,
+                    bringIntoViewRequesters = bringIntoViewRequesters
+                )
+            }
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
-
-    Scaffold(
-        modifier = modifier
-            .fillMaxSize()
-            .clipToBounds()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.settings),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = false
-            )
+    if (showLanguageBottomSheet) {
+        val options = remember {
+            SUPPORTED_LANGUAGES.map { (code, name) ->
+                VittifySelectionOption(
+                    key = code,
+                    title = name,
+                    trailingText = code.uppercase()
+                )
+            }.toImmutableList()
         }
-    ) { paddingValues ->
-        Column(
+        VittifySelectionBottomSheet(
+            title = stringResource(R.string.language),
+            options = options,
+            selectedKeys = persistentSetOf(currentLanguageCode),
+            searchable = true,
+            searchPlaceholder = stringResource(R.string.language),
+            onSingleSelect = { code ->
+                showLanguageBottomSheet = false
+                val localeList = if (code == "en") {
+                    LocaleListCompat.getEmptyLocaleList()
+                } else {
+                    LocaleListCompat.forLanguageTags(code)
+                }
+                AppCompatDelegate.setApplicationLocales(localeList)
+            },
+            onDismiss = { showLanguageBottomSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun SettingsHubSection(
+    title: String,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    rows: ImmutableList<SettingsHubRowModel>,
+    headerState: SettingsHubHeaderState,
+    highlightedSettingId: String?,
+    bringIntoViewRequesters: Map<String, BringIntoViewRequester>
+) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = motion.snappyFloatSpec,
+        label = "section_expand"
+    )
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+        VittifySectionHeader(
+            title = title,
             modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .overScrollVertical()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = VittifySpacing.scaledStandard,
-                    end = VittifySpacing.scaledStandard,
-                    top = VittifySpacing.scaledStandard + paddingValues.calculateTopPadding()
-                ),
-            verticalArrangement = Arrangement.spacedBy(VittifySpacing.scaledStandard)
+                .clip(shapes.small)
+                .clickable(onClick = onToggleExpand),
+            trailingContent = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.rotate(rotation)
+                    )
+                }
+            }
+        )
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = if (motion.reducedMotion) fadeIn() else expandVertically() + fadeIn(),
+            exit = if (motion.reducedMotion) fadeOut() else shrinkVertically() + fadeOut()
         ) {
-            // Section 1: Personalization & Preferences
-            FoldableSection(
-                title = stringResource(R.string.settings_section_personalization),
-                expanded = isPersonalizationExpanded,
-                onToggle = { isPersonalizationExpanded = !isPersonalizationExpanded }
-            ) {
-                val profileImageUri = userPreferences?.profileImageUri?.toUri()
-                val profileBackgroundColor = Color(userPreferences?.profileBackgroundColor ?: Color.Transparent.toArgb())
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-                    // Profile
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("profile", bringIntoViewRequesters["profile"], highlightedSettingId, ListItemPosition.Top.toShape()),
-                        headline = {
-                            Text(
-                                text = userPreferences?.userName ?: stringResource(R.string.default_user_name),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.profile_setup_prompt),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+                rows.forEachIndexed { index, row ->
+                    val position = ListItemPosition.from(index, rows.size)
+                    VittifyListItem(
+                        modifier = Modifier.settingOptionHighlight(
+                            id = row.id,
+                            requester = bringIntoViewRequesters[row.id],
+                            highlightedId = highlightedSettingId,
+                            shape = shapes.forListPosition(position)
+                        ),
+                        position = position,
+                        onClick = row.onClick,
                         leading = {
-                            ProfileAvatarImage(
-                                profileImageUri = userPreferences?.profileImageUri?.toUri(),
-                                modifier = Modifier.size(40.dp)
-                            )
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToProfile() },
-                        shape = ListItemPosition.Top.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Appearance
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("appearance", bringIntoViewRequesters["appearance"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.appearance),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.appearance_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = purple_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.SCALLOP_12.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Palette,
-                                    contentDescription = null,
-                                    tint = purple_dark
+                            if (row.useProfileAvatar) {
+                                VittifyProfileAvatar(
+                                    profileImageUri = headerState.profileImageUri,
+                                    backgroundColor = headerState.profileBackgroundColor,
+                                    size = sizes.settingsBadge,
+                                    shape = shapes.pill,
+                                    contentDescription = row.title
+                                )
+                            } else if (row.icon != null) {
+                                VittifyCategoryBadge(
+                                    iconSpec = VittifyIconSpec.Vector(row.icon),
+                                    tone = row.tone,
+                                    badgeShape = row.badgeShape,
+                                    badgeSize = sizes.settingsBadge,
+                                    iconSize = sizes.iconLg
                                 )
                             }
                         },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToAppearance() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Language
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("language", bringIntoViewRequesters["language"], highlightedSettingId, ListItemPosition.Middle.toShape()),
                         headline = {
                             Text(
-                                text = stringResource(R.string.language),
+                                text = row.title,
                                 style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         supporting = {
                             Text(
-                                text = currentLanguageName,
+                                text = row.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = blue_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.COOKIE_8.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Translate,
-                                    contentDescription = null,
-                                    tint = blue_dark
-                                )
-                            }
                         },
                         trailing = {
                             Icon(
-                                Icons.Rounded.ChevronRight,
+                                imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        onClick = { showLanguageBottomSheet = true },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Currency
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("currency", bringIntoViewRequesters["currency"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.currency),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = userPreferences?.baseCurrency ?: "INR",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = green_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.PENTAGON.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.DollarCircle,
-                                    contentDescription = null,
-                                    tint = green_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToCurrency() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Notifications
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("notifications", bringIntoViewRequesters["notifications"], highlightedSettingId, ListItemPosition.Bottom.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.notifications),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.notifications_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = yellow_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.TILTED_PILL.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.NotificationBing,
-                                    contentDescription = null,
-                                    tint = yellow_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToNotifications() },
-                        shape = ListItemPosition.Bottom.toShape(),
-                        padding = PaddingValues(0.dp)
+                        }
                     )
                 }
             }
-
-            // Section 2: Finances & Automation
-            FoldableSection(
-                title = stringResource(R.string.settings_section_finances),
-                expanded = isFinancesExpanded,
-                onToggle = { isFinancesExpanded = !isFinancesExpanded }
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-                    // Accounts
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("accounts", bringIntoViewRequesters["accounts"], highlightedSettingId, ListItemPosition.Top.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.accounts_and_cards),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.accounts_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = blue_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.STAR_8.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.AccountBalance,
-                                    contentDescription = null,
-                                    tint = blue_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToManageAccounts() },
-                        shape = ListItemPosition.Top.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Categories
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("categories", bringIntoViewRequesters["categories"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.categories),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.categories_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = purple_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.CLOVER_4.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.Box2,
-                                    contentDescription = null,
-                                    tint = purple_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToCategories() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Budgets
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("budgets", bringIntoViewRequesters["budgets"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.budgets),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.budgets_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = green_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.TILTED_OVAL.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.Status,
-                                    contentDescription = null,
-                                    tint = green_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToBudgets() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Smart Rules
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("rules", bringIntoViewRequesters["rules"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.rules),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.rules_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = yellow_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.SCALLOP_12.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.Fireworks7,
-                                    contentDescription = null,
-                                    tint = yellow_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToRules() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Transaction Settings
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("transaction_settings", bringIntoViewRequesters["transaction_settings"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.transaction_settings),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.transaction_settings_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = cyan_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.COOKIE_8.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = cyan_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToTransactionSettings() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // SMS
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("sms", bringIntoViewRequesters["sms"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.sms_title),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.sms_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = cyan_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.PENTAGON.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.Clock,
-                                    contentDescription = null,
-                                    tint = cyan_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToSms() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Couple Tracker
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("couple_tracker", bringIntoViewRequesters["couple_tracker"], highlightedSettingId, if (isWebhookModeEnabled) ListItemPosition.Middle.toShape() else ListItemPosition.Bottom.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.couple_tracker),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.couple_tracker_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = red_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.TILTED_PILL.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Favorite,
-                                    contentDescription = null,
-                                    tint = red_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToCoupleTracker() },
-                        shape = if (isWebhookModeEnabled) ListItemPosition.Middle.toShape() else ListItemPosition.Bottom.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Webhooks (if enabled)
-                    if (isWebhookModeEnabled) {
-                        ListItem(
-                            modifier = Modifier.settingItemHighlight("webhooks", bringIntoViewRequesters["webhooks"], highlightedSettingId, ListItemPosition.Bottom.toShape()),
-                            headline = {
-                                Text(
-                                    text = stringResource(R.string.webhooks),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            supporting = {
-                                Text(
-                                    text = stringResource(R.string.webhooks_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            leading = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .background(
-                                            color = purple_light,
-                                            shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.STAR_8.composeShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Webhook,
-                                        contentDescription = null,
-                                        tint = purple_dark
-                                    )
-                                }
-                            },
-                            trailing = {
-                                Icon(
-                                    Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = { onNavigateToWebhooks() },
-                            shape = ListItemPosition.Bottom.toShape(),
-                            padding = PaddingValues(0.dp)
-                        )
-                    }
-                }
-            }
-
-            // Section 3: Data & Sync
-            FoldableSection(
-                title = stringResource(R.string.settings_section_data_sync),
-                expanded = isDataSyncExpanded,
-                onToggle = { isDataSyncExpanded = !isDataSyncExpanded }
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-                    // Statements & Reports
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("pdf_report", bringIntoViewRequesters["pdf_report"], highlightedSettingId, ListItemPosition.Top.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.statements_reports_title),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.statements_reports_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = blue_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.CLOVER_4.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.ImportArrow01,
-                                    contentDescription = null,
-                                    tint = blue_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToPdfReport() },
-                        shape = ListItemPosition.Top.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Backup & Cloud Sync
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("cloud_backup", bringIntoViewRequesters["cloud_backup"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.backup_and_sync),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = googleDriveEmail?.let { stringResource(R.string.syncing_with, it) }
-                                    ?: stringResource(R.string.backup_sync_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = green_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.TILTED_OVAL.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.CloudSync,
-                                    contentDescription = null,
-                                    tint = green_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToCloudBackup() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Archived Transactions
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("archived_transactions", bringIntoViewRequesters["archived_transactions"], highlightedSettingId, ListItemPosition.Bottom.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.manage_archived_transactions),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.archived_transactions_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = orange_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.SCALLOP_12.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.BagTimer,
-                                    contentDescription = null,
-                                    tint = orange_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToManageArchivedTransactions() },
-                        shape = ListItemPosition.Bottom.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-                }
-            }
-
-            // Section 4: System & Security
-            FoldableSection(
-                title = stringResource(R.string.settings_section_system_security),
-                expanded = isSystemSecurityExpanded,
-                onToggle = { isSystemSecurityExpanded = !isSystemSecurityExpanded }
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-                    // Data Privacy & Security
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("data_privacy", bringIntoViewRequesters["data_privacy"], highlightedSettingId, ListItemPosition.Top.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.data_privacy),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.data_privacy_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = red_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.COOKIE_8.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Iconax.SecuritySafe,
-                                    contentDescription = null,
-                                    tint = red_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToDataPrivacy() },
-                        shape = ListItemPosition.Top.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // AI Integration
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("ai", bringIntoViewRequesters["ai"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.ai_integration),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.ai_settings_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = purple_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.PENTAGON.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Filled.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = purple_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToAi() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Customization
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("customization", bringIntoViewRequesters["customization"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.customization),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.customization_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = green_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.TILTED_PILL.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Tune,
-                                    contentDescription = null,
-                                    tint = green_dark
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToCustomization() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // About Vittify
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("about", bringIntoViewRequesters["about"], highlightedSettingId, ListItemPosition.Middle.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.about),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.about_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = orange_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.STAR_8.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Info,
-                                    contentDescription = stringResource(R.string.about),
-                                    tint = orange_dark,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToAbout() },
-                        shape = ListItemPosition.Middle.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-
-                    // Developer Options
-                    ListItem(
-                        modifier = Modifier.settingItemHighlight("developer", bringIntoViewRequesters["developer"], highlightedSettingId, ListItemPosition.Bottom.toShape()),
-                        headline = {
-                            Text(
-                                text = stringResource(R.string.developer_options),
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        supporting = {
-                            Text(
-                                text = stringResource(R.string.developer_options_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = grey_light,
-                                        shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.PENTAGON.composeShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Iconax.CodeCircle,
-                                    contentDescription = stringResource(R.string.developer_options),
-                                    tint = grey_dark,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        },
-                        trailing = {
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        onClick = { onNavigateToDeveloper() },
-                        shape = ListItemPosition.Bottom.toShape(),
-                        padding = PaddingValues(0.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(110.dp))
-            Spacer(modifier = Modifier.height(110.dp + bottomNavPadding + 32.dp))
-        }
-
-        if (showLanguageBottomSheet) {
-            LanguageSelectionBottomSheet(
-                selectedLanguageCode = currentLanguageCode,
-                onLanguageSelected = { code ->
-                    val localeList = androidx.core.os.LocaleListCompat.forLanguageTags(code)
-                    androidx.appcompat.app.AppCompatDelegate.setApplicationLocales(localeList)
-                },
-                onDismiss = { showLanguageBottomSheet = false }
-            )
         }
     }
 }

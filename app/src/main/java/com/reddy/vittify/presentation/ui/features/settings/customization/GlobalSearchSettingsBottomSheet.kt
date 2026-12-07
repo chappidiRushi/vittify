@@ -26,7 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
@@ -58,7 +58,6 @@ fun GlobalSearchSettingsBottomSheet(
     VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        shape = shapes.bottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(

@@ -4,29 +4,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.R
 import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @Composable
 fun SelectionActionBar(
@@ -36,22 +32,20 @@ fun SelectionActionBar(
     onSelectAll: () -> Unit,
     onDeselectAll: () -> Unit,
     onApplyRange: () -> Unit,
-    modifier: Modifier = Modifier,
-    itemNameSingular: String = "item",
-    itemNamePlural: String = "items"
+    modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
     val allSelected = selectedCount == totalCount && totalCount > 0
 
-    Surface(
+    VittifyPlatter(
         modifier = modifier.fillMaxWidth(),
-        color = VittifySurface.surfaceContainerHighColor(),
-        shape = MaterialTheme.shapes.medium
+        shape = shapes.medium,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.micro)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -66,61 +60,44 @@ fun SelectionActionBar(
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = {
-                            if (allSelected) onDeselectAll() else onSelectAll()
-                        },
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        modifier = Modifier.size(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
-                            contentDescription = if (allSelected) stringResource(R.string.deselect_all) else stringResource(R.string.select_all),
-                            modifier = Modifier.size(18.dp)
+                    if (rangeTracker.isRangeReady) {
+                        VittifyChip(
+                            label = "Select Range (${rangeTracker.rangeCount})",
+                            selected = true,
+                            variant = VittifyChipVariant.Filter,
+                            leadingIcon = Icons.Rounded.CheckCircle,
+                            compact = true,
+                            onClick = onApplyRange
                         )
                     }
 
-                    if (rangeTracker.isRangeReady) {
-                        FilterChip(
-                            selected = true,
-                            onClick = onApplyRange,
-                            label = {
-                                Text(
-                                    "Select Range (${rangeTracker.rangeCount})",
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        )
-                    }
+                    VittifyIconButton(
+                        icon = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                        contentDescription = if (allSelected) {
+                            stringResource(R.string.deselect_all)
+                        } else {
+                            stringResource(R.string.select_all)
+                        },
+                        variant = VittifyIconButtonVariant.Tonal,
+                        onClick = {
+                            if (allSelected) onDeselectAll() else onSelectAll()
+                        }
+                    )
                 }
             }
 
             if (!rangeTracker.isRangeReady) {
                 Text(
-                    text = if (rangeTracker.firstIndex != null)
+                    text = if (rangeTracker.firstIndex != null) {
                         "1 item picked for range. Tap another item to select range."
-                    else
-                        "Tip: Select any 2 items to quickly select a range.",
+                    } else {
+                        "Tip: Select any 2 items to quickly select a range."
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

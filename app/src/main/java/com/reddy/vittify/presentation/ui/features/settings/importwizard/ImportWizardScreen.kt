@@ -1,46 +1,30 @@
 package com.reddy.vittify.presentation.ui.features.settings.importwizard
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -51,16 +35,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.data.backup.importwizard.ImportSource
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
+import com.reddy.vittify.presentation.ui.components.feedback.VittifySnackbarHost
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStepProgressBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.BankAccountsPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.CategoriesPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.ImportProgressStep
@@ -70,6 +57,7 @@ import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.So
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.SubscriptionsPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.TransactionsPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.WipeWarningStep
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,31 +71,25 @@ fun ImportWizardScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
+    val elevation = VittifyTheme.elevation
 
-    // Launcher for file import
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent(),
-        onResult = { uri ->
-            uri?.let { viewModel.parseSelectedFile(it) }
-        }
+        onResult = { uri -> uri?.let { viewModel.parseSelectedFile(it) } }
     )
 
-    // Launchers for sample templates
     val excelExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
-        onResult = { uri ->
-            uri?.let { viewModel.downloadExcelTemplate(it) }
-        }
+        onResult = { uri -> uri?.let { viewModel.downloadExcelTemplate(it) } }
     )
 
     val csvExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
-        onResult = { uri ->
-            uri?.let { viewModel.downloadCsvTemplate(it) }
-        }
+        onResult = { uri -> uri?.let { viewModel.downloadCsvTemplate(it) } }
     )
 
-    // Handle Snackbars
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let {
             snackbarHostState.showSnackbar(it)
@@ -122,7 +104,6 @@ fun ImportWizardScreen(
         }
     }
 
-    // Handle Hardware Back
     BackHandler {
         if (uiState.currentStep == ImportWizardStep.SELECT_SOURCE || uiState.currentStep == ImportWizardStep.SUCCESS) {
             onNavigateBack()
@@ -131,24 +112,22 @@ fun ImportWizardScreen(
         }
     }
 
-    // Step index for OnboardingProgressIndicator
     val totalSteps = if (uiState.subscriptions.isNotEmpty()) 6 else 5
     val currentStepNumber = when (uiState.currentStep) {
         ImportWizardStep.SELECT_SOURCE -> 1
-        ImportWizardStep.WARNING -> 2
-        ImportWizardStep.PARSING -> 2
+        ImportWizardStep.WARNING, ImportWizardStep.PARSING -> 2
         ImportWizardStep.PREVIEW_BANKS -> 3
         ImportWizardStep.PREVIEW_CATEGORIES -> 4
         ImportWizardStep.PREVIEW_SUBSCRIPTIONS -> 5
-        ImportWizardStep.PREVIEW_TRANSACTIONS -> if (uiState.subscriptions.isNotEmpty()) 6 else 5
-        ImportWizardStep.PREVIEW_SUMMARY -> if (uiState.subscriptions.isNotEmpty()) 6 else 5
-        ImportWizardStep.IMPORTING -> if (uiState.subscriptions.isNotEmpty()) 6 else 5
-        ImportWizardStep.SUCCESS -> if (uiState.subscriptions.isNotEmpty()) 6 else 5
+        ImportWizardStep.PREVIEW_TRANSACTIONS,
+        ImportWizardStep.PREVIEW_SUMMARY,
+        ImportWizardStep.IMPORTING,
+        ImportWizardStep.SUCCESS -> totalSteps
     }
 
-    Scaffold(
+    VittifyScreenScaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) },
         topBar = {
             Column(
                 modifier = Modifier
@@ -165,7 +144,7 @@ fun ImportWizardScreen(
                                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = stringResource(R.string.back),
                                 variant = VittifyIconButtonVariant.Tonal,
-                                onClick = { viewModel.goToPreviousStep() }
+                                onClick = viewModel::goToPreviousStep
                             )
                         }
                     } else null,
@@ -181,37 +160,37 @@ fun ImportWizardScreen(
             }
         },
         bottomBar = {
-            // Show bottom navigation bar on preview steps
             if (isStepInPreviewMode(uiState.currentStep)) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding(),
-                    shadowElevation = 8.dp,
-                    color = MaterialTheme.colorScheme.surface
+                    tonalElevation = elevation.card,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(horizontal = spacing.standard, vertical = spacing.compact),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.compact),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        OutlinedButton(
-                            onClick = { viewModel.goToPreviousStep() }
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Back")
-                        }
-
-                        Button(
-                            onClick = { viewModel.goToNextStep() }
-                        ) {
-                            Text("Next Step")
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
-                        }
+                        VittifyButton(
+                            text = stringResource(R.string.back),
+                            variant = VittifyButtonVariant.Tonal,
+                            size = VittifyButtonSize.Medium,
+                            leadingIcon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            onClick = viewModel::goToPreviousStep,
+                            modifier = Modifier.weight(1f)
+                        )
+                        VittifyButton(
+                            text = "Next Step",
+                            variant = VittifyButtonVariant.Primary,
+                            size = VittifyButtonSize.Medium,
+                            trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
+                            onClick = viewModel::goToNextStep,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -220,29 +199,24 @@ fun ImportWizardScreen(
         AnimatedContent(
             targetState = uiState.currentStep,
             transitionSpec = {
-                val animationSpec = tween<Float>(durationMillis = 350, easing = FastOutSlowInEasing)
-                val slideSpec = tween<IntOffset>(durationMillis = 350, easing = FastOutSlowInEasing)
-
-                if (targetState.stepNumber > initialState.stepNumber) {
-                    (slideInHorizontally(slideSpec) { it } + fadeIn(animationSpec)).togetherWith(
-                        slideOutHorizontally(slideSpec) { -it } + fadeOut(animationSpec)
-                    )
+                if (motion.reducedMotion) {
+                    fadeIn().togetherWith(fadeOut())
+                } else if (targetState.stepNumber > initialState.stepNumber) {
+                    (slideInHorizontally { it / 3 } + fadeIn()).togetherWith(slideOutHorizontally { -it / 3 } + fadeOut())
                 } else {
-                    (slideInHorizontally(slideSpec) { -it } + fadeIn(animationSpec)).togetherWith(
-                        slideOutHorizontally(slideSpec) { it } + fadeOut(animationSpec)
-                    )
+                    (slideInHorizontally { -it / 3 } + fadeIn()).togetherWith(slideOutHorizontally { it / 3 } + fadeOut())
                 }
             },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding(),
-            label = "wizardStepContent"
+            label = "wizard_step_content"
         ) { step ->
             when (step) {
                 ImportWizardStep.SELECT_SOURCE -> {
                     SourceSelectionStep(
-                        onSelectSource = { source -> viewModel.selectSource(source) },
+                        onSelectSource = viewModel::selectSource,
                         onDownloadExcelTemplate = { excelExportLauncher.launch("vittify_template.xlsx") },
                         onDownloadCsvTemplate = { csvExportLauncher.launch("vittify_template.csv") }
                     )
@@ -251,16 +225,8 @@ fun ImportWizardScreen(
                 ImportWizardStep.WARNING -> {
                     WipeWarningStep(
                         source = uiState.selectedSource ?: ImportSource.VITTIFY,
-                        onProceed = {
-                            val mime = when (uiState.selectedSource) {
-                                ImportSource.EXCEL -> "*/*"
-                                ImportSource.CASHEW_SQLITE -> "*/*"
-                                ImportSource.CSV -> "*/*"
-                                else -> "*/*"
-                            }
-                            filePickerLauncher.launch(mime)
-                        },
-                        onCancel = { viewModel.goToPreviousStep() }
+                        onProceed = { filePickerLauncher.launch("*/*") },
+                        onCancel = viewModel::goToPreviousStep
                     )
                 }
 
@@ -271,9 +237,9 @@ fun ImportWizardScreen(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            verticalArrangement = Arrangement.spacedBy(spacing.standard)
                         ) {
-                            CircularProgressIndicator()
+                            VittifyLoadingIndicator()
                             Text(
                                 text = "Reading and analyzing file...",
                                 style = MaterialTheme.typography.bodyMedium,
@@ -287,11 +253,11 @@ fun ImportWizardScreen(
                     BankAccountsPreviewStep(
                         accounts = uiState.accounts,
                         rangeTracker = uiState.rangeTrackerBanks,
-                        onToggleAccount = { viewModel.toggleAccount(it) },
-                        onSelectAll = { viewModel.selectAllAccounts() },
-                        onDeselectAll = { viewModel.deselectAllAccounts() },
-                        onApplyRange = { viewModel.applyRangeSelectionAccounts() },
-                        onUpdateAccount = { idx, updated -> viewModel.updateAccount(idx, updated) }
+                        onToggleAccount = viewModel::toggleAccount,
+                        onSelectAll = viewModel::selectAllAccounts,
+                        onDeselectAll = viewModel::deselectAllAccounts,
+                        onApplyRange = viewModel::applyRangeSelectionAccounts,
+                        onUpdateAccount = viewModel::updateAccount
                     )
                 }
 
@@ -299,17 +265,14 @@ fun ImportWizardScreen(
                     CategoriesPreviewStep(
                         categories = uiState.categories,
                         existingAppCategories = uiState.existingCategories,
-                        existingAppSubcategories = uiState.existingSubcategories,
                         subcategoriesMap = uiState.subcategoriesMap,
                         rangeTracker = uiState.rangeTrackerCategories,
-                        onToggleCategory = { viewModel.toggleCategory(it) },
-                        onSelectAll = { viewModel.selectAllCategories() },
-                        onDeselectAll = { viewModel.deselectAllCategories() },
-                        onApplyRange = { viewModel.applyRangeSelectionCategories() },
-                        onMapCategorySelection = { idx, cat, sub ->
-                            viewModel.mapCategorySelection(idx, cat, sub)
-                        },
-                        onToggleCreateAsNew = { idx, isNew -> viewModel.toggleCreateCategoryAsNew(idx, isNew) }
+                        onToggleCategory = viewModel::toggleCategory,
+                        onSelectAll = viewModel::selectAllCategories,
+                        onDeselectAll = viewModel::deselectAllCategories,
+                        onApplyRange = viewModel::applyRangeSelectionCategories,
+                        onMapCategorySelection = viewModel::mapCategorySelection,
+                        onToggleCreateAsNew = viewModel::toggleCreateCategoryAsNew
                     )
                 }
 
@@ -317,27 +280,27 @@ fun ImportWizardScreen(
                     SubscriptionsPreviewStep(
                         subscriptions = uiState.subscriptions,
                         rangeTracker = uiState.rangeTrackerSubscriptions,
-                        onToggleSubscription = { viewModel.toggleSubscription(it) },
-                        onSelectAll = { viewModel.selectAllSubscriptions() },
-                        onDeselectAll = { viewModel.deselectAllSubscriptions() },
-                        onApplyRange = { viewModel.applyRangeSelectionSubscriptions() }
+                        onToggleSubscription = viewModel::toggleSubscription,
+                        onSelectAll = viewModel::selectAllSubscriptions,
+                        onDeselectAll = viewModel::deselectAllSubscriptions,
+                        onApplyRange = viewModel::applyRangeSelectionSubscriptions
                     )
                 }
 
                 ImportWizardStep.PREVIEW_TRANSACTIONS -> {
                     TransactionsPreviewStep(
                         transactions = uiState.transactions,
-                        accounts = uiState.accounts.filter { it.isSelected },
+                        accounts = uiState.selectedAccounts,
                         rangeTracker = uiState.rangeTrackerTransactions,
                         hasUnmappedTransactions = uiState.hasUnmappedTransactions,
                         unmappedTransactionsCount = uiState.unmappedTransactionsCount,
-                        onToggleTransaction = { viewModel.toggleTransaction(it) },
-                        onSelectAll = { viewModel.selectAllTransactions() },
-                        onDeselectAll = { viewModel.deselectAllTransactions() },
-                        onApplyRange = { viewModel.applyRangeSelectionTransactions() },
-                        onMapAccount = { idx, accountId -> viewModel.mapTransactionAccount(idx, accountId) },
-                        onMapToAccount = { idx, accountId -> viewModel.mapTransactionToAccount(idx, accountId) },
-                        onBulkMapUnmapped = { accountId -> viewModel.bulkMapUnmappedTransactions(accountId) }
+                        onToggleTransaction = viewModel::toggleTransaction,
+                        onSelectAll = viewModel::selectAllTransactions,
+                        onDeselectAll = viewModel::deselectAllTransactions,
+                        onApplyRange = viewModel::applyRangeSelectionTransactions,
+                        onMapAccount = viewModel::mapTransactionAccount,
+                        onMapToAccount = viewModel::mapTransactionToAccount,
+                        onBulkMapUnmapped = viewModel::bulkMapUnmappedTransactions
                     )
                 }
 
@@ -346,10 +309,10 @@ fun ImportWizardScreen(
                         source = uiState.selectedSource,
                         accountsCount = uiState.selectedAccountsCount,
                         categoriesCount = uiState.selectedCategoriesCount,
-                        newCategoriesCount = uiState.categories.count { it.isSelected && it.createAsNew },
+                        newCategoriesCount = uiState.newCategoriesCount,
                         subscriptionsCount = uiState.selectedSubscriptionsCount,
                         transactionsCount = uiState.selectedTransactionsCount,
-                        onStartImport = { viewModel.executeImport() }
+                        onStartImport = viewModel::executeImport
                     )
                 }
 
@@ -376,11 +339,8 @@ fun ImportWizardScreen(
     }
 }
 
-private fun isStepInPreviewMode(step: ImportWizardStep): Boolean {
-    return step in listOf(
-        ImportWizardStep.PREVIEW_BANKS,
-        ImportWizardStep.PREVIEW_CATEGORIES,
-        ImportWizardStep.PREVIEW_SUBSCRIPTIONS,
-        ImportWizardStep.PREVIEW_TRANSACTIONS
-    )
-}
+private fun isStepInPreviewMode(step: ImportWizardStep): Boolean =
+    step == ImportWizardStep.PREVIEW_BANKS ||
+        step == ImportWizardStep.PREVIEW_CATEGORIES ||
+        step == ImportWizardStep.PREVIEW_SUBSCRIPTIONS ||
+        step == ImportWizardStep.PREVIEW_TRANSACTIONS

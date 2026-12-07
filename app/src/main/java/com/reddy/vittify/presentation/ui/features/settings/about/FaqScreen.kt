@@ -2,46 +2,42 @@ package com.reddy.vittify.presentation.ui.features.settings.about
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.theme.*
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifySearchBar
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 enum class FaqCategory(val label: String) {
     ALL("All"),
@@ -236,14 +232,12 @@ private val FAQ_LIST = listOf(
     )
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FaqScreen(
     onNavigateBack: () -> Unit
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(FaqCategory.ALL) }
@@ -253,292 +247,130 @@ fun FaqScreen(
         FAQ_LIST.filter { item ->
             val matchesCategory = selectedCategory == FaqCategory.ALL || item.category == selectedCategory
             val matchesQuery = searchQuery.isBlank() ||
-                    item.question.contains(searchQuery, ignoreCase = true) ||
-                    item.answer.contains(searchQuery, ignoreCase = true) ||
-                    (item.highlight?.contains(searchQuery, ignoreCase = true) == true)
+                item.question.contains(searchQuery, ignoreCase = true) ||
+                item.answer.contains(searchQuery, ignoreCase = true) ||
+                (item.highlight?.contains(searchQuery, ignoreCase = true) == true)
             matchesCategory && matchesQuery
         }
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.faq),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent(onNavigateBack) }
-            )
-        }
-    ) { paddingValues ->
-        val listState = rememberLazyListState()
-
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .overScrollVertical()
-                .padding(
-                    start = Dimensions.Padding.content,
-                    end = Dimensions.Padding.content,
-                    top = paddingValues.calculateTopPadding(),
-                    bottom = 24.dp
-                ),
-            flingBehavior = rememberOverscrollFlingBehavior { listState },
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            // Header Info Pill
-            item(key = "faq_header") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = Spacing.sm, bottom = Spacing.xs)
-                ) {
-                    Text(
-                        text = "Everything You Need to Know",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Frequently asked questions about on-device tracking, privacy, bank support, and backups.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Search Box
-            item(key = "search_box") {
-                TextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = {
-                        Text(
-                            text = "Search questions, banks, privacy...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = VittifyShapes.hero,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
+    AboutScaffold(
+        title = stringResource(R.string.faq),
+        onNavigateBack = onNavigateBack
+    ) {
+        item(key = "faq_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                Text(
+                    text = "Everything You Need to Know",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Frequently asked questions about on-device tracking, privacy, bank support, and backups.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
 
-            // Category Filter Chips
-            item(key = "category_chips") {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    contentPadding = PaddingValues(vertical = 4.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(FaqCategory.entries) { category ->
-                        val isSelected = category == selectedCategory
-                        Surface(
-                            onClick = { selectedCategory = category },
-                            shape = VittifyShapes.pill,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.height(38.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = category.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                    }
+        item(key = "search_box") {
+            VittifySearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search questions, banks, privacy...",
+                isCompact = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        item(key = "category_chips") {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                contentPadding = PaddingValues(vertical = spacing.micro),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(FaqCategory.entries, key = { it.name }) { category ->
+                    VittifyChip(
+                        label = category.label,
+                        selected = category == selectedCategory,
+                        variant = VittifyChipVariant.Filter,
+                        compact = true,
+                        onClick = { selectedCategory = category }
+                    )
                 }
             }
+        }
 
-            if (filteredList.isEmpty()) {
-                item(key = "empty_state") {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        Text(
-                            text = "No questions found",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Try searching for a different keyword or choose another category.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            } else {
-                items(filteredList, key = { it.id }) { item ->
-                    val isExpanded = expandedItemId == item.id
-                    val rotation by animateFloatAsState(
-                        targetValue = if (isExpanded) 180f else 0f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow
-                        ),
-                        label = "expandRotation"
-                    )
+        if (filteredList.isEmpty()) {
+            item(key = "empty_state") {
+                VittifyStateView(
+                    title = "No questions found",
+                    message = "Try searching for a different keyword or choose another category.",
+                    mode = VittifyStateMode.Empty,
+                    icon = Icons.AutoMirrored.Rounded.HelpOutline
+                )
+            }
+        } else {
+            items(filteredList, key = { it.id }) { item ->
+                val isExpanded = expandedItemId == item.id
+                val rotation by animateFloatAsState(
+                    targetValue = if (isExpanded) 180f else 0f,
+                    animationSpec = motion.snappyFloatSpec,
+                    label = "expandRotation"
+                )
 
-                    Surface(
-                        shape = VittifyShapes.platter,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(VittifyShapes.platter)
-                            .border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                                shape = VittifyShapes.platter
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                expandedItemId = if (isExpanded) null else item.id
-                            }
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(Spacing.lg)
+                VittifyPlatter(
+                    onClick = { expandedItemId = if (isExpanded) null else item.id }
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.compact)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(spacing.micro)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Surface(
-                                        shape = VittifyShapes.pill,
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                        modifier = Modifier.padding(bottom = 6.dp)
-                                    ) {
-                                        Text(
-                                            text = item.category.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = item.question,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        lineHeight = 22.sp
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.width(Spacing.sm))
-
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            shape = CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ExpandMore,
-                                        contentDescription = if (isExpanded) "Collapse" else "Expand",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.rotate(rotation)
-                                    )
-                                }
+                                VittifyChip(
+                                    label = item.category.label,
+                                    variant = VittifyChipVariant.StatusTag,
+                                    compact = true
+                                )
+                                Text(
+                                    text = item.question,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
 
-                            AnimatedVisibility(
-                                visible = isExpanded,
-                                enter = expandVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-                                exit = shrinkVertically(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut()
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.rotate(rotation)
+                            )
+                        }
+
+                        AnimatedVisibility(visible = isExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = spacing.tight),
+                                verticalArrangement = Arrangement.spacedBy(spacing.compact)
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = Spacing.md)
-                                ) {
-                                    HorizontalDivider(
-                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f),
-                                        modifier = Modifier.padding(bottom = Spacing.md)
+                                VittifyHorizontalDivider()
+                                Text(
+                                    text = item.answer,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                item.highlight?.let { highlight ->
+                                    VittifyInlineBanner(
+                                        message = highlight,
+                                        tone = VittifyBannerTone.Info,
+                                        icon = Icons.Rounded.Info
                                     )
-
-                                    Text(
-                                        text = item.answer,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        lineHeight = 22.sp
-                                    )
-
-                                    if (item.highlight != null) {
-                                        Spacer(modifier = Modifier.height(Spacing.sm))
-                                        Surface(
-                                            shape = VittifyShapes.hero,
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = "💡 ",
-                                                    style = MaterialTheme.typography.bodySmall
-                                                )
-                                                Text(
-                                                    text = item.highlight,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }

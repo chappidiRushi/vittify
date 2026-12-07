@@ -1,13 +1,17 @@
 package com.reddy.vittify.presentation.ui.features.settings.cloudbackup
 
 import android.content.Intent
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.data.cloud.BackupSchedule
-import com.reddy.vittify.data.cloud.DeviceSyncSchedule
 import com.reddy.vittify.data.cloud.CloudFileInfo
 import com.reddy.vittify.data.cloud.CloudProviderConfig
 import com.reddy.vittify.data.cloud.CloudProviderType
+import com.reddy.vittify.data.cloud.DeviceSyncSchedule
 import com.reddy.vittify.data.cloud.SyncStatus
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
+@Immutable
 data class BackupSyncState(
     val activeProviderType: CloudProviderType = CloudProviderType.LOCAL_ONLY,
     val webDavConfig: CloudProviderConfig.WebDavConfig = CloudProviderConfig.WebDavConfig(),
@@ -21,9 +25,10 @@ data class BackupSyncState(
     val e2ePassphrase: String = "",
     val lastBackupTime: Long = 0L,
     val lastSyncTime: Long = 0L,
-    val remoteSnapshots: List<CloudFileInfo> = emptyList(),
+    val remoteSnapshots: ImmutableList<CloudFileInfo> = persistentListOf(),
     val isLoadingSnapshots: Boolean = false,
     val connectionTestResult: String? = null,
+    val isConnectionTestSuccess: Boolean = true,
     val isTestingConnection: Boolean = false,
     val recoverableAuthIntent: Intent? = null,
     val showRestorePassphraseDialog: Boolean = false,

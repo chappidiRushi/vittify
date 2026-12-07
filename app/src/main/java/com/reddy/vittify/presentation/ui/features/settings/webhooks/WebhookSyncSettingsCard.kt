@@ -1,283 +1,215 @@
 package com.reddy.vittify.presentation.ui.features.settings.webhooks
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
-import com.reddy.vittify.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
+import com.reddy.vittify.R
 import com.reddy.vittify.data.webhook.WebhookScheduledTime
 import com.reddy.vittify.data.webhook.WebhookSettings
 import com.reddy.vittify.data.webhook.WebhookSyncMode
 import com.reddy.vittify.data.webhook.WebhookValidation
-import com.reddy.vittify.presentation.ui.components.GenericTypeSwitcher
-import com.reddy.vittify.presentation.ui.icons.Bag
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.theme.Spacing
-
-private enum class ScheduleSegment(val mode: WebhookSyncMode, val label: String) {
-    Interval(WebhookSyncMode.INTERVAL, "Interval"),
-    Scheduled(WebhookSyncMode.SCHEDULED, "Scheduled")
-}
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitch
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyTimePickerDialog
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.persistentListOf
 
 private val MIN_INTERVAL_HOURS = WebhookValidation.MIN_INTERVAL_HOURS
 private val MAX_INTERVAL_HOURS = WebhookValidation.MAX_INTERVAL_HOURS
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun WebhookSyncSettingsCard(
+internal fun WebhookSyncSettingsCard(
     settings: WebhookSettings,
     onSettingsChange: (WebhookSettings) -> Unit
 ) {
-    val focusManager = LocalFocusManager.current
-    
-    // Use local state for immediate visual feedback and layout stability
-    var selectedMode by remember(settings.syncMode) { mutableStateOf(settings.syncMode) }
+    val spacing = VittifyTheme.spacing
+    val modeOptions = persistentListOf(
+        VittifySwitcherOption(WebhookSyncMode.INTERVAL, stringResource(R.string.sync_mode_interval)),
+        VittifySwitcherOption(WebhookSyncMode.SCHEDULED, stringResource(R.string.sync_mode_scheduled))
+    )
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        val segments = ScheduleSegment.entries
-        GenericTypeSwitcher(
-            selectedIndex = segments.indexOfFirst { it.mode == selectedMode }.coerceAtLeast(0),
-            onIndexChange = { index ->
-                val target = segments[index].mode
-                if (selectedMode != target) {
-                    focusManager.clearFocus()
-                    selectedMode = target
-                    onSettingsChange(settings.copy(syncMode = target))
-                }
-            },
-            options = segments.map {
-            when (it.mode) {
-                WebhookSyncMode.INTERVAL -> stringResource(R.string.sync_mode_interval)
-                WebhookSyncMode.SCHEDULED -> stringResource(R.string.sync_mode_scheduled)
-            }
-        },
-            modifier = Modifier.fillMaxWidth()
-        )
+    VittifyPlatter {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+            VittifySegmentedSwitcher(
+                options = modeOptions,
+                selected = settings.syncMode,
+                onSelect = { newMode ->
+                    onSettingsChange(settings.copy(syncMode = newMode))
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        Spacer(modifier = Modifier.height(Spacing.md))
+            when (settings.syncMode) {
+                WebhookSyncMode.INTERVAL -> IntervalSyncEditor(
+                    initialHours = settings.intervalHours,
+                    onHoursChange = { hours ->
+                        onSettingsChange(settings.copy(intervalHours = hours))
+                    }
+                )
 
-        AnimatedContent(
-            targetState = selectedMode,
-            transitionSpec = {
-                // Simultaneous crossfade with no delay to prevent the "flicker gap"
-                fadeIn(animationSpec = tween(220))
-                    .togetherWith(fadeOut(animationSpec = tween(180)))
-                    .using(
-                        SizeTransform(
-                            clip = false,
-                            sizeAnimationSpec = { _, _ -> tween(300) }
-                        )
-                    )
-            },
-            contentAlignment = Alignment.TopStart,
-            modifier = Modifier.fillMaxWidth(),
-            label = "SyncSettingsContent"
-        ) { mode ->
-            when (mode) {
-                WebhookSyncMode.INTERVAL -> {
-                    IntervalDetail(
-                        initialHours = settings.intervalHours,
-                        onCommit = { hours ->
-                            onSettingsChange(
-                                settings.copy(
-                                    syncMode = WebhookSyncMode.INTERVAL,
-                                    intervalHours = hours
-                                )
-                            )
-                        }
-                    )
-                }
-                WebhookSyncMode.SCHEDULED -> {
-                    ScheduledDetail(
-                        times = settings.scheduledTimes,
-                        onTimesChange = { newTimes ->
-                            onSettingsChange(
-                                settings.copy(
-                                    syncMode = WebhookSyncMode.SCHEDULED,
-                                    scheduledTimes = newTimes
-                                )
-                            )
-                        }
-                    )
-                }
+                WebhookSyncMode.SCHEDULED -> ScheduledTimesEditor(
+                    times = settings.scheduledTimes,
+                    onTimesChange = { updated ->
+                        onSettingsChange(settings.copy(scheduledTimes = updated))
+                    }
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IntervalDetail(
+private fun IntervalSyncEditor(
     initialHours: Int,
-    onCommit: (Int) -> Unit
+    onHoursChange: (Int) -> Unit
 ) {
-    val focusManager = LocalFocusManager.current
-
-    var text by remember(initialHours) {
+    val spacing = VittifyTheme.spacing
+    var intervalText by remember(initialHours) {
         mutableStateOf(initialHours.coerceIn(MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS).toString())
     }
-
-    val errorMessage = WebhookValidation.validateIntervalHours(text)
-
-    fun commit() {
-        val parsed = text.toIntOrNull()
-        if (parsed != null && parsed in MIN_INTERVAL_HOURS..MAX_INTERVAL_HOURS) {
-            onCommit(parsed)
-        }
+    val parsed = intervalText.toIntOrNull()
+    val errorText = if (intervalText.isNotEmpty() && (parsed == null || parsed !in MIN_INTERVAL_HOURS..MAX_INTERVAL_HOURS)) {
+        stringResource(R.string.webhook_interval_desc_format, MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS)
+    } else {
+        null
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
         Text(
             text = stringResource(R.string.webhook_interval_desc_format, MIN_INTERVAL_HOURS, MAX_INTERVAL_HOURS),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(Spacing.xs))
+
         VittifyTextField(
-            value = text,
+            value = intervalText,
             onValueChange = { input ->
-                text = input.filter { it.isDigit() }.take(2)
+                val filtered = input.filter { it.isDigit() }.take(3)
+                intervalText = filtered
+                val hours = filtered.toIntOrNull()
+                if (hours != null && hours in MIN_INTERVAL_HOURS..MAX_INTERVAL_HOURS) {
+                    onHoursChange(hours)
+                }
             },
             label = stringResource(R.string.webhook_interval_every),
-            suffix = { Text(stringResource(R.string.hours_unit)) },
-            leading = Icons.Rounded.Bolt,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Number,
-                imeAction = ImeAction.Done
-            ),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    commit()
-                    focusManager.clearFocus()
-                }
-            ),
-            shape = singleFieldShape(),
-            errorMessage = errorMessage,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { state ->
-                    if (!state.isFocused) commit()
-                }
+            suffix = stringResource(R.string.hours_unit),
+            errorText = errorText,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            showClearButton = false
         )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScheduledDetail(
+private fun ScheduledTimesEditor(
     times: List<WebhookScheduledTime>,
     onTimesChange: (List<WebhookScheduledTime>) -> Unit
 ) {
-    var pickerOpen by remember { mutableStateOf(false) }
+    val spacing = VittifyTheme.spacing
+    var showTimePicker by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
         Text(
             text = stringResource(R.string.webhook_scheduled_desc),
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         if (times.isEmpty()) {
-            Spacer(modifier = Modifier.height(Spacing.xs))
             Text(
                 text = stringResource(R.string.webhook_no_times),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                times.forEachIndexed { index, time ->
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+                times.forEachIndexed { index, scheduledTime ->
                     ScheduledTimeRow(
-                        time = time,
+                        time = scheduledTime,
+                        position = ListItemPosition.from(index, times.size),
                         onToggle = { enabled ->
-                            onTimesChange(times.map {
-                                if (it.id == time.id) it.copy(enabled = enabled) else it
-                            })
+                            onTimesChange(
+                                times.map { if (it.id == scheduledTime.id) it.copy(enabled = enabled) else it }
+                            )
                         },
-                        onDelete = {
-                            onTimesChange(times.filter { it.id != time.id })
+                        onRemove = {
+                            onTimesChange(times.filterNot { it.id == scheduledTime.id })
                         }
                     )
-                    if (index < times.lastIndex) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(Spacing.xs))
-        Button(
-            onClick = { pickerOpen = true },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            )
-        ) {
-            Icon(Icons.Rounded.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(Spacing.sm))
-            Text(stringResource(R.string.add_schedule_time))
-        }
+        VittifyButton(
+            text = stringResource(R.string.add_schedule_time),
+            onClick = { showTimePicker = true },
+            variant = VittifyButtonVariant.Tonal,
+            size = VittifyButtonSize.Medium,
+            leadingIcon = Icons.Rounded.Add,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 
-    if (pickerOpen) {
-        TimePickerDialog(
+    if (showTimePicker) {
+        val timePickerState = rememberTimePickerState(
             initialHour = 9,
             initialMinute = 0,
-            onConfirm = { h, m ->
-                pickerOpen = false
-                if (times.none { it.hour == h && it.minute == m }) {
-                    onTimesChange(times + WebhookScheduledTime(hour = h, minute = m))
+            is24Hour = true
+        )
+        VittifyTimePickerDialog(
+            state = timePickerState,
+            title = stringResource(R.string.pick_a_time),
+            confirmLabel = stringResource(R.string.ok),
+            dismissLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                val added = WebhookScheduledTime(
+                    hour = timePickerState.hour,
+                    minute = timePickerState.minute,
+                    enabled = true
+                )
+                val deduplicated = times.none { it.hour == added.hour && it.minute == added.minute }
+                if (deduplicated) {
+                    onTimesChange((times + added).sortedWith(compareBy({ it.hour }, { it.minute })))
                 }
+                showTimePicker = false
             },
-            onDismiss = { pickerOpen = false }
+            onDismiss = { showTimePicker = false }
         )
     }
 }
@@ -285,90 +217,54 @@ private fun ScheduledDetail(
 @Composable
 private fun ScheduledTimeRow(
     time: WebhookScheduledTime,
+    position: ListItemPosition,
     onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit
+    onRemove: () -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val semanticColors = VittifyTheme.colors
     val enabledStr = stringResource(R.string.enabled)
     val disabledStr = stringResource(R.string.disabled)
     val removeScheduleStr = stringResource(R.string.webhook_remove_schedule_content_desc, time.displayTime())
-    val scheduleContentStr = stringResource(
+    val rowDesc = stringResource(
         R.string.webhook_schedule_content_desc,
         time.displayTime(),
         if (time.enabled) enabledStr else disabledStr
     )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        Text(
-            text = time.displayTime(),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = if (time.enabled) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-        )
-        Box(modifier = Modifier.weight(1f))
-        Switch(
-            checked = time.enabled,
-            onCheckedChange = onToggle,
-            modifier = Modifier.semantics {
-                contentDescription = scheduleContentStr
-            }
-        )
-        IconButton(
-            onClick = onDelete,
-            modifier = Modifier.semantics {
-                contentDescription = removeScheduleStr
-            }
-        ) {
-            Icon(
-                Iconax.Bag,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+    VittifyListItem(
+        position = position,
+        modifier = Modifier.semantics { contentDescription = rowDesc },
+        onClick = { onToggle(!time.enabled) },
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Schedule),
+                tone = if (time.enabled) VittifyBadgeTone.BLUE else VittifyBadgeTone.NEUTRAL
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimePickerDialog(
-    initialHour: Int,
-    initialMinute: Int,
-    onConfirm: (hour: Int, minute: Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val state = rememberTimePickerState(
-        initialHour = initialHour.coerceIn(0, 23),
-        initialMinute = initialMinute.coerceIn(0, 59),
-        is24Hour = true
-    )
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = { onConfirm(state.hour, state.minute) }) {
-                Text(stringResource(R.string.ok))
-            }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
+        headline = {
+            Text(
+                text = time.displayTime(),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
         },
-        title = { Text(stringResource(R.string.pick_a_time)) },
-        text = {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
+        trailing = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
             ) {
-                TimePicker(state = state)
+                VittifyIconButton(
+                    icon = Icons.Rounded.Delete,
+                    contentDescription = removeScheduleStr,
+                    onClick = onRemove,
+                    tintOverride = semanticColors.expense,
+                    compactWidth = true
+                )
+                VittifySwitch(
+                    checked = time.enabled,
+                    onCheckedChange = onToggle
+                )
             }
         }
     )

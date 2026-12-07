@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.settings.notifications
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
@@ -7,12 +8,34 @@ import com.reddy.vittify.data.manager.NotificationScheduler
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
+
+private val SUBSCRIPTION_DATE_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM dd", Locale.getDefault())
+
+private val ALERT_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("hh:mm a", Locale.getDefault())
+
+@Immutable
+data class SubscriptionNotificationState(
+    val subscription: SubscriptionEntity,
+    val isNotificationEnabled: Boolean,
+    val formattedNextPaymentDate: String
+)
 
 @HiltViewModel
 class NotificationViewModel @Inject constructor(
@@ -25,23 +48,32 @@ class NotificationViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
     val scanNewTransactionsAlertTime: StateFlow<Long> = userPreferencesRepository.scanNewTransactionsAlertTime
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1200L) // 20:00
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 1200L)
+
+    val formattedAlertTime: StateFlow<String> = scanNewTransactionsAlertTime
+        .map { minutes ->
+            val clamped = minutes.coerceIn(0L, 1439L)
+            LocalTime.of((clamped / 60).toInt(), (clamped % 60).toInt()).format(ALERT_TIME_FORMATTER)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "08:00 PM")
 
     val upcomingNotificationsEnabled: StateFlow<Boolean> = userPreferencesRepository.upcomingNotificationsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    // Combine active subscriptions with disabled notification IDs
-    val subscriptions: StateFlow<List<SubscriptionNotificationState>> = combine(
+    val subscriptions: StateFlow<ImmutableList<SubscriptionNotificationState>> = combine(
         subscriptionRepository.getActiveSubscriptions(),
         userPreferencesRepository.disabledSubscriptionNotificationIds
     ) { subscriptions, disabledIds ->
         subscriptions.map { subscription ->
             SubscriptionNotificationState(
                 subscription = subscription,
-                isNotificationEnabled = !disabledIds.contains(subscription.id.toString())
+                isNotificationEnabled = !disabledIds.contains(subscription.id.toString()),
+                formattedNextPaymentDate = subscription.nextPaymentDate?.format(SUBSCRIPTION_DATE_FORMATTER) ?: "No date"
             )
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }.toImmutableList()
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), persistentListOf())
 
     fun setScanNewTransactionsEnabled(enabled: Boolean) {
         viewModelScope.launch {
@@ -70,8 +102,3 @@ class NotificationViewModel @Inject constructor(
         }
     }
 }
-
-data class SubscriptionNotificationState(
-    val subscription: SubscriptionEntity,
-    val isNotificationEnabled: Boolean
-)

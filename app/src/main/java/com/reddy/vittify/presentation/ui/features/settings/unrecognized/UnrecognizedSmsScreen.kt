@@ -1,77 +1,61 @@
 package com.reddy.vittify.presentation.ui.features.settings.unrecognized
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.VittifyCard
-import com.reddy.vittify.presentation.ui.components.VittifySegmentedCard
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
-import com.reddy.vittify.R
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.UnrecognizedSmsEntity
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.components.VittifyCard
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.LoadingCircle
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.icons.Bag
 import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.Information
 import com.reddy.vittify.presentation.ui.icons.Send
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import java.time.format.DateTimeFormatter
+
+private val SMS_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy • HH:mm")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,161 +64,121 @@ fun UnrecognizedSmsScreen(
     onNavigateBack: () -> Unit,
     unrecognizedSmsViewModel: UnrecognizedSmsViewModel = hiltViewModel()
 ) {
-    val unrecognizedMessages by unrecognizedSmsViewModel.unrecognizedMessages.collectAsStateWithLifecycle()
-    val isLoading by unrecognizedSmsViewModel.isLoading.collectAsStateWithLifecycle()
+    val uiState by unrecognizedSmsViewModel.uiState.collectAsStateWithLifecycle()
     val showReported by unrecognizedSmsViewModel.showReported.collectAsStateWithLifecycle()
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     var selectedMessage by remember { mutableStateOf<UnrecognizedSmsEntity?>(null) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    VittifyScreenScaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.unrecognized_messages_title),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent(onNavigateBack)}
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.unrecognized_messages_title),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack
+                ),
+                scrollBehavior = scrollBehavior
             )
         }
     ) { paddingValues ->
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .padding(
-                    start = Dimensions.Padding.content,
-                    end = Dimensions.Padding.content,
-                    bottom = 0.dp,
-                    top = Dimensions.Padding.content + paddingValues.calculateTopPadding()
-                ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = paddingValues.calculateTopPadding() + spacing.compact,
+                bottom = paddingValues.calculateBottomPadding() + spacing.hero
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-        // Header card with info
-        VittifyCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+            item(key = "header_platter") {
+                VittifyPlatter(
+                    shape = shapes.hero,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
                 ) {
-                    Icon(
-                        Iconax.Information,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.unrecognized_bank_messages),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                
-                Text(
-                    text = stringResource(R.string.unrecognized_bank_messages_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                
-                // Filter toggle
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
-                    FilterChip(
-                        selected = showReported,
-                        onClick = { unrecognizedSmsViewModel.toggleShowReported() },
-                        label = { Text(stringResource(R.string.show_reported)) },
-                        leadingIcon = if (showReported) {
-                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        } else null
-                    )
-                    
-                    Spacer(modifier = Modifier.weight(1f))
-                    
-                    if (unrecognizedMessages.isNotEmpty()) {
-                        val reportedCount = unrecognizedMessages.count { it.reported }
-                        val unreportedCount = unrecognizedMessages.size - reportedCount
-                        
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            if (unreportedCount > 0) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.primary
-                                ) {
-                                    Text(stringResource(R.string.count_new_format, unreportedCount))
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = stringResource(R.string.unrecognized_bank_messages),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Text(
+                            text = stringResource(R.string.unrecognized_bank_messages_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            VittifyChip(
+                                label = stringResource(R.string.show_reported),
+                                selected = showReported,
+                                variant = VittifyChipVariant.Filter,
+                                leadingIcon = if (showReported) Icons.Rounded.Check else null,
+                                onClick = unrecognizedSmsViewModel::toggleShowReported
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                                if (uiState.unreportedCount > 0) {
+                                    VittifyChip(
+                                        label = stringResource(R.string.count_new_format, uiState.unreportedCount),
+                                        selected = true,
+                                        variant = VittifyChipVariant.StatusTag,
+                                        compact = true
+                                    )
                                 }
-                            }
-                            if (reportedCount > 0) {
-                                Badge(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                                ) {
-                                    Text(stringResource(R.string.count_reported_format, reportedCount))
+                                if (uiState.reportedCount > 0) {
+                                    VittifyChip(
+                                        label = stringResource(R.string.count_reported_format, uiState.reportedCount),
+                                        selected = false,
+                                        variant = VittifyChipVariant.StatusTag,
+                                        compact = true
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-        
-        if (isLoading) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                LoadingCircle()
-            }
-        } else if (unrecognizedMessages.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Icon(
-                        Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.no_unrecognized_messages),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+
+            if (uiState.messages.isEmpty()) {
+                item(key = "empty_state") {
+                    VittifyStateView(
+                        mode = VittifyStateMode.Empty,
+                        icon = Icons.Rounded.CheckCircle,
+                        title = stringResource(R.string.unrecognized_messages_title),
+                        message = stringResource(R.string.no_unrecognized_messages),
+                        modifier = Modifier.padding(top = spacing.hero)
                     )
                 }
-            }
-        } else {
-            val lazyListState = rememberLazyListState()
-            LazyColumn(
-                state = lazyListState,
-                verticalArrangement = Arrangement.spacedBy(1.5.dp),
-                modifier = Modifier
-                    .clip(VittifyShapes.card)
-                    .fillMaxSize()
-                    .overScrollVertical(),
-                flingBehavior = rememberOverscrollFlingBehavior { lazyListState }
-            ) {
+            } else {
                 itemsIndexed(
-                    items = unrecognizedMessages,
-                    key = { _, it -> it.id }
+                    items = uiState.messages,
+                    key = { _, item -> item.id }
                 ) { index, message ->
-                    UnrecognizedSmsItem(
+                    UnrecognizedSmsRow(
                         message = message,
-                        position = ListItemPosition.from(index, unrecognizedMessages.size),
-                        onReport = {
-                            unrecognizedSmsViewModel.reportMessage(message)
-                        },
+                        position = ListItemPosition.from(index, uiState.messages.size),
+                        onReport = { unrecognizedSmsViewModel.reportMessage(message) },
                         onDelete = {
                             selectedMessage = message
                             showDeleteConfirmation = true
@@ -244,158 +188,101 @@ fun UnrecognizedSmsScreen(
             }
         }
     }
-    }
-    
-    // Delete confirmation dialog
+
     if (showDeleteConfirmation && selectedMessage != null) {
-        AlertDialog(
-            onDismissRequest = {
+        VittifyDialog(
+            title = stringResource(R.string.delete_message),
+            message = stringResource(R.string.delete_message_confirm_desc),
+            tone = VittifyDialogTone.Destructive,
+            icon = Icons.Rounded.DeleteForever,
+            confirmLabel = stringResource(R.string.delete),
+            dismissLabel = stringResource(R.string.cancel),
+            onDismiss = {
                 showDeleteConfirmation = false
                 selectedMessage = null
             },
-            title = { Text(stringResource(R.string.delete_message)) },
-            text = { 
-                Text(stringResource(R.string.delete_message_confirm_desc))
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        selectedMessage?.let { unrecognizedSmsViewModel.deleteMessage(it) }
-                        showDeleteConfirmation = false
-                        selectedMessage = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) {
-                    Text(stringResource(R.string.delete))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteConfirmation = false
-                        selectedMessage = null
-                    }
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onConfirm = {
+                selectedMessage?.let { unrecognizedSmsViewModel.deleteMessage(it) }
+                showDeleteConfirmation = false
+                selectedMessage = null
             }
         )
     }
 }
 
 @Composable
-private fun UnrecognizedSmsItem(
+private fun UnrecognizedSmsRow(
     message: UnrecognizedSmsEntity,
-    position: ListItemPosition = ListItemPosition.Single,
+    position: ListItemPosition,
     onReport: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    onDelete: () -> Unit
 ) {
-    VittifySegmentedCard(
+    val spacing = VittifyTheme.spacing
+    val formattedDate = remember(message.receivedAt) {
+        message.receivedAt.format(SMS_DATE_FORMATTER)
+    }
+
+    VittifyListItem(
         position = position,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-        ) {
-            // Header with sender and date
+        headline = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = message.sender,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = message.receivedAt.format(
-                            DateTimeFormatter.ofPattern("MMM dd, yyyy • HH:mm")
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                
-                if (message.reported) {
-                    Badge(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Text(
-                            stringResource(R.string.reported),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-            }
-            
-            // Message content (truncated)
-            Text(
-                text = message.smsBody,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            
-            // Action buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (!message.reported) {
-                    TextButton(
+                Text(
+                    text = message.sender,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (message.reported) {
+                    VittifyChip(
+                        label = stringResource(R.string.reported),
+                        selected = false,
+                        variant = VittifyChipVariant.StatusTag,
+                        compact = true
+                    )
+                }
+            }
+        },
+        supporting = {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                Text(
+                    text = formattedDate,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = message.smsBody,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VittifyButton(
+                        text = stringResource(R.string.delete),
+                        variant = VittifyButtonVariant.Text,
+                        size = VittifyButtonSize.Compact,
+                        leadingIcon = Iconax.Bag,
                         onClick = onDelete
-                    ) {
-                        Icon(
-                            Iconax.Bag,
-                            contentDescription = stringResource(R.string.delete),
-                            modifier = Modifier.size(18.dp)
+                    )
+                    if (!message.reported) {
+                        VittifyButton(
+                            text = stringResource(R.string.report),
+                            variant = VittifyButtonVariant.Primary,
+                            size = VittifyButtonSize.Compact,
+                            leadingIcon = Iconax.Send,
+                            onClick = onReport
                         )
-                        Spacer(modifier = Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.delete))
-                    }
-                    
-                    Spacer(modifier = Modifier.width(Spacing.sm))
-                    
-                    Button(
-                        onClick = onReport,
-                        contentPadding = PaddingValues(
-                            horizontal = Dimensions.Padding.content,
-                            vertical = Spacing.sm
-                        )
-                    ) {
-                        Icon(
-                            Iconax.Send,
-                            contentDescription = stringResource(R.string.report),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.report))
-                    }
-                } else {
-                    TextButton(
-                        onClick = onDelete,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        )
-                    ) {
-                        Icon(
-                            Iconax.Bag,
-                            contentDescription = stringResource(R.string.delete),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.delete))
                     }
                 }
             }
         }
-    }
+    )
 }

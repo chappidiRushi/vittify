@@ -4,47 +4,39 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableStateFlow
+import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class CurrencySettingsViewModel @Inject constructor(
     private val userPreferencesRepository: UserPreferencesRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(CurrencySettingsUiState())
-    val uiState: StateFlow<CurrencySettingsUiState> = _uiState.asStateFlow()
-
-    init {
-        viewModelScope.launch {
-            combine(
-                userPreferencesRepository.unifiedCurrencyEnabled,
-                userPreferencesRepository.unifiedCurrencyCode,
-                userPreferencesRepository.defaultCurrencyEnabled,
-                userPreferencesRepository.defaultCurrencyCode
-            ) { unifiedEnabled, unifiedCode, defaultEnabled, defaultCode ->
-                CurrencySettingsUiState(
-                    unifiedCurrencyEnabled = unifiedEnabled,
-                    unifiedCurrencyCode = unifiedCode,
-                    defaultCurrencyEnabled = defaultEnabled,
-                    defaultCurrencyCode = defaultCode
-                )
-            }.collect { state ->
-                _uiState.value = state
-            }
-        }
-    }
+    val uiState: StateFlow<CurrencySettingsUiState> = combine(
+        userPreferencesRepository.unifiedCurrencyEnabled,
+        userPreferencesRepository.unifiedCurrencyCode,
+        userPreferencesRepository.defaultCurrencyEnabled,
+        userPreferencesRepository.defaultCurrencyCode
+    ) { unifiedEnabled, unifiedCode, defaultEnabled, defaultCode ->
+        CurrencySettingsUiState(
+            unifiedCurrencyEnabled = unifiedEnabled,
+            unifiedCurrencyCode = unifiedCode,
+            defaultCurrencyEnabled = defaultEnabled,
+            defaultCurrencyCode = defaultCode
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = CurrencySettingsUiState()
+    )
 
     fun toggleUnifiedCurrency() {
         viewModelScope.launch {
-            val newState = !_uiState.value.unifiedCurrencyEnabled
-            userPreferencesRepository.setUnifiedCurrencyEnabled(newState)
+            userPreferencesRepository.setUnifiedCurrencyEnabled(!uiState.value.unifiedCurrencyEnabled)
         }
     }
 
@@ -56,8 +48,7 @@ class CurrencySettingsViewModel @Inject constructor(
 
     fun toggleDefaultCurrency() {
         viewModelScope.launch {
-            val newState = !_uiState.value.defaultCurrencyEnabled
-            userPreferencesRepository.setDefaultCurrencyEnabled(newState)
+            userPreferencesRepository.setDefaultCurrencyEnabled(!uiState.value.defaultCurrencyEnabled)
         }
     }
 

@@ -1,313 +1,290 @@
 package com.reddy.vittify.presentation.ui.features.settings.dataprivacy
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Error
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.LoadingCircle
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionBottomSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionOption
 import com.reddy.vittify.presentation.ui.icons.HierarchySquare3
 import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.theme.LocalBlurEffects
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import dev.chrisbanes.haze.ExperimentalHazeApi
-import dev.chrisbanes.haze.HazeDefaults
-import dev.chrisbanes.haze.HazeEffectScope
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.utils.CurrencyFormatter
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentSetOf
+import kotlinx.collections.immutable.toImmutableList
 
-// Shows while the PDF is being analyzed (processing indicator).
 /**
  * Dialog shown while a PDF is being processed or when an error occurs.
  */
-@OptIn(ExperimentalHazeApi::class)
 @Composable
 fun PdfProcessingDialog(
     isVisible: Boolean,
     error: String?,
     onDismissError: () -> Unit,
-    blurEffects: Boolean = LocalBlurEffects.current,
-    hazeState: HazeState = remember { HazeState() }
+    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
 ) {
     if (!isVisible && error == null) return
 
-    val containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-    Dialog(onDismissRequest = { if (error != null) onDismissError() }) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(VittifyShapes.dialog)
-                .then(
-                    if (blurEffects) Modifier.hazeEffect(
-                        state = hazeState,
-                        block = fun HazeEffectScope.() {
-                            style = HazeDefaults.style(
-                                backgroundColor = Color.Transparent,
-                                tint = HazeDefaults.tint(containerColor),
-                                blurRadius = 20.dp,
-                                noiseFactor = -1f
-                            )
-                            blurredEdgeTreatment = BlurredEdgeTreatment.Unbounded
-                        }
-                    ) else Modifier
-                ),
-            shape = VittifyShapes.dialog,
-            colors = CardDefaults.cardColors(
-                containerColor = if (blurEffects) containerColor.copy(0.5f) else containerColor
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (error != null) {
-                    Icon(
-                        Icons.Rounded.Error,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.size(40.dp)
-                    )
-                    Text(
-                        text = "PDF Import Error",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
-                        ),
-                    ) {
-                        Text(
-                            text = error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+    val spacing = VittifyTheme.spacing
 
-                    Button(
-                        onClick = onDismissError,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Close") }
-                } else {
-                    LoadingCircle(modifier = Modifier.size(48.dp))
-                    Text(
-                        text = "Analyzing PDF...",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+    if (error != null) {
+        VittifyDialog(
+            title = "PDF Import Error",
+            tone = VittifyDialogTone.Destructive,
+            icon = Icons.Rounded.ErrorOutline,
+            confirmLabel = "Close",
+            dismissLabel = "",
+            onDismiss = onDismissError,
+            onConfirm = onDismissError,
+            bodyContent = {
+                VittifyInlineBanner(
+                    message = error,
+                    tone = VittifyBannerTone.Error,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        )
+    } else {
+        VittifyDialog(
+            title = "Analyzing PDF",
+            tone = VittifyDialogTone.Info,
+            confirmLabel = "",
+            dismissLabel = "",
+            onDismiss = {},
+            bodyContent = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    VittifyLoadingIndicator()
                     Text(
                         text = "Extracting transactions and bank accounts",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
             }
-        }
+        )
     }
 }
 
-
 /**
- * A card for reviewing and selecting a decision for a bank account found in a PDF.
+ * A platter for reviewing and selecting a decision for a bank account found in a PDF.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfAccountDecisionCard(
     match: PdfAccountMatch,
-    availableAccounts: List<AccountBalanceEntity>,
+    availableAccounts: ImmutableList<AccountBalanceEntity>,
     currentDecision: AccountImportDecision,
     selectedMapping: AccountBalanceEntity?,
     onDecisionChanged: (AccountImportDecision) -> Unit,
     onMappingChanged: (AccountBalanceEntity?) -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+    val sizes = VittifyTheme.sizes
     var showAccountPicker by remember { mutableStateOf(false) }
 
-    val cardColor = when (currentDecision) {
-        AccountImportDecision.MERGE_WITH_EXISTING -> MaterialTheme.colorScheme.primaryContainer.copy(0.25f)
-        AccountImportDecision.CREATE_NEW -> MaterialTheme.colorScheme.tertiaryContainer.copy(0.25f)
-    }
-    val subCardColor = when (currentDecision) {
-        AccountImportDecision.MERGE_WITH_EXISTING -> MaterialTheme.colorScheme.primaryContainer
-        AccountImportDecision.CREATE_NEW -> MaterialTheme.colorScheme.tertiaryContainer
-    }
-    val subCardTextColor = when (currentDecision) {
-        AccountImportDecision.MERGE_WITH_EXISTING -> MaterialTheme.colorScheme.onPrimaryContainer
-        AccountImportDecision.CREATE_NEW -> MaterialTheme.colorScheme.onTertiaryContainer
-    }
-    val cardTextColor = when (currentDecision) {
-        AccountImportDecision.MERGE_WITH_EXISTING -> MaterialTheme.colorScheme.primary
-        AccountImportDecision.CREATE_NEW -> MaterialTheme.colorScheme.tertiary
+    val statusText = when {
+        selectedMapping != null -> "Linked to ${selectedMapping.bankName} (${selectedMapping.accountLast4})"
+        match.existingAccount != null -> "Matches ${match.existingAccount.bankName}"
+        else -> "No existing account found"
     }
 
-
-    Card(
+    VittifyPlatter(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = cardColor),
+        shape = shapes.large,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(Spacing.md),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            // Account identity
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                Icon(
-                    Icons.Rounded.AccountBalance,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurface
-                )
-                Column {
-                    Text(
-                        text = "Account ....${match.last4}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (selectedMapping != null) {
-                        Text(
-                            text = "Linked to: ${selectedMapping.bankName} (${selectedMapping.accountLast4})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cardTextColor,
-                        )
-                    } else if (match.existingAccount != null) {
-                        Text(
-                            text = "Matches: ${match.existingAccount.bankName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cardTextColor,
-                        )
+                VittifyCategoryBadge(
+                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.AccountBalance),
+                    tone = if (currentDecision == AccountImportDecision.MERGE_WITH_EXISTING) {
+                        VittifyBadgeTone.BLUE
                     } else {
-                        Text(
-                            text = "No existing account found",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                        )
-                    }
+                        VittifyBadgeTone.PURPLE
+                    },
+                    badgeShape = VittifyBadgeShape.Squircle,
+                    badgeSize = sizes.iconLg
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+                    Text(
+                        text = "Account •••• ${match.last4}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (currentDecision == AccountImportDecision.MERGE_WITH_EXISTING) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.tertiary
+                        }
+                    )
                 }
             }
 
-            // Decision options
-            DecisionOption(
-                selected = currentDecision == AccountImportDecision.MERGE_WITH_EXISTING,
-                label = if (selectedMapping != null) "Merge with ${selectedMapping.bankName}" else "Link to existing account",
-                description = if (selectedMapping != null) "Transactions will be added to this account" else "Select an account to link",
-                icon = Iconax.HierarchySquare3,
-                cardColor = subCardColor,
-                cardTextColor =  subCardTextColor,
-                onClick = { 
-                    showAccountPicker = true
-                }
-            )
-            
-            DecisionOption(
-                selected = currentDecision == AccountImportDecision.CREATE_NEW,
-                label = "Create new bank \"${match.bankNameInPdf}\"",
-                description = "Add as a separate account",
-                icon = Icons.Rounded.Add,
-                cardColor = subCardColor,
-                cardTextColor =  subCardTextColor,
-                onClick = { 
-                    onDecisionChanged(AccountImportDecision.CREATE_NEW)
-                    onMappingChanged(null)
-                }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+                DecisionOptionRow(
+                    selected = currentDecision == AccountImportDecision.MERGE_WITH_EXISTING,
+                    label = if (selectedMapping != null) {
+                        "Merge with ${selectedMapping.bankName}"
+                    } else {
+                        "Link to existing account"
+                    },
+                    description = if (selectedMapping != null) {
+                        "Transactions will be added to this account"
+                    } else {
+                        "Select an account to link"
+                    },
+                    icon = Iconax.HierarchySquare3,
+                    position = ListItemPosition.Top,
+                    onClick = { showAccountPicker = true }
+                )
+
+                DecisionOptionRow(
+                    selected = currentDecision == AccountImportDecision.CREATE_NEW,
+                    label = "Create new bank \"${match.bankNameInPdf}\"",
+                    description = "Add as a separate account",
+                    icon = Icons.Rounded.Add,
+                    position = ListItemPosition.Bottom,
+                    onClick = {
+                        onDecisionChanged(AccountImportDecision.CREATE_NEW)
+                        onMappingChanged(null)
+                    }
+                )
+            }
         }
     }
 
     if (showAccountPicker) {
-        com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-            onDismissRequest = { showAccountPicker = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            com.reddy.vittify.presentation.ui.components.AccountSelectionSheet(
-                accounts = availableAccounts,
-                selectedAccount = selectedMapping,
-                onAccountSelected = {
-                    onMappingChanged(it)
-                    onDecisionChanged(AccountImportDecision.MERGE_WITH_EXISTING)
-                    showAccountPicker = false
-                },
-                showNoneOption = false
-            )
+        val options = remember(availableAccounts) {
+            availableAccounts.map { account ->
+                VittifySelectionOption(
+                    key = account.id,
+                    title = account.bankName,
+                    subtitle = "•••• ${account.accountLast4} • ${CurrencyFormatter.formatCurrency(account.balance.toDouble(), account.currency)}",
+                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.AccountBalance)
+                )
+            }.toImmutableList()
         }
+
+        VittifySelectionBottomSheet(
+            title = "Select Account to Link",
+            subtitle = "Choose where transactions from ${match.bankNameInPdf} should go",
+            options = options,
+            selectedKeys = selectedMapping?.let { persistentSetOf(it.id) } ?: persistentSetOf(),
+            onDismiss = { showAccountPicker = false },
+            onSingleSelect = { selectedId ->
+                val chosen = availableAccounts.firstOrNull { it.id == selectedId }
+                onMappingChanged(chosen)
+                if (chosen != null) {
+                    onDecisionChanged(AccountImportDecision.MERGE_WITH_EXISTING)
+                }
+            }
+        )
     }
 }
 
 @Composable
-private fun DecisionOption(
+private fun DecisionOptionRow(
     selected: Boolean,
     label: String,
     description: String,
     icon: ImageVector,
-    cardColor: Color,
-    cardTextColor: Color,
+    position: ListItemPosition,
     onClick: () -> Unit
 ) {
-    val optionShape = VittifyShapes.scaled(12.dp)
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(optionShape)
-            .clickable(onClick = onClick),
-        shape = optionShape,
-        color = if (selected) cardColor
-                else MaterialTheme.colorScheme.surface,
-    ) {
-        Row(
-            modifier = Modifier.padding(Spacing.sm).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (selected) cardTextColor else MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) cardTextColor.copy(0.7f) else MaterialTheme.colorScheme.onSurface.copy(0.7f),
+    val sizes = VittifyTheme.sizes
+    VittifyListItem(
+        position = position,
+        isHighlighted = selected,
+        onClick = onClick,
+        leading = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.sizeIfIcon(),
+                tint = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        },
+        headline = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            )
+        },
+        supporting = {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        trailing = if (selected) {
+            {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(sizes.iconSm)
                 )
             }
-        }
-    }
+        } else null
+    )
+}
+
+@Composable
+private fun Modifier.sizeIfIcon(): Modifier {
+    val sizes = VittifyTheme.sizes
+    return this.size(sizes.iconSm)
 }
