@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +51,7 @@ sealed interface VittifyTopBarMode {
         val title: String,
         val subtitle: String? = null,
         val showBackButton: Boolean = true,
+        val navigationIcon: ImageVector? = null,
         val backContentDescription: String = "Back",
         val onBackClick: (() -> Unit)? = null,
         val actions: (@Composable RowScope.() -> Unit)? = null
@@ -60,6 +62,7 @@ sealed interface VittifyTopBarMode {
         val title: String,
         val subtitle: String? = null,
         val showBackButton: Boolean = true,
+        val navigationIcon: ImageVector? = null,
         val backContentDescription: String = "Back",
         val onBackClick: (() -> Unit)? = null,
         val actions: (@Composable RowScope.() -> Unit)? = null
@@ -110,7 +113,7 @@ fun VittifyTopAppBar(
                 navigationIcon = {
                     if (mode.showBackButton && mode.onBackClick != null) {
                         VittifyIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = mode.navigationIcon ?: Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = mode.backContentDescription,
                             variant = VittifyIconButtonVariant.Tonal,
                             onClick = mode.onBackClick
@@ -153,7 +156,7 @@ fun VittifyTopAppBar(
                 navigationIcon = {
                     if (mode.showBackButton && mode.onBackClick != null) {
                         VittifyIconButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            icon = mode.navigationIcon ?: Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = mode.backContentDescription,
                             variant = VittifyIconButtonVariant.Tonal,
                             onClick = mode.onBackClick

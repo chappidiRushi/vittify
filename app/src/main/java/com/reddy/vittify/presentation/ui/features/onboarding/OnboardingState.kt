@@ -1,9 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.onboarding
 
 import android.graphics.Bitmap
-import android.net.Uri
-import androidx.compose.ui.graphics.Color
-import androidx.work.WorkInfo
 import com.reddy.vittify.R
 import com.reddy.vittify.data.cloud.CloudFileInfo
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
@@ -26,10 +23,8 @@ data class OnBoardingUiState(
     val notificationDenied: Boolean = false,
     val nearbyDenied: Boolean = false,
     val cameraDenied: Boolean = false,
-    val hasPermission: Boolean = false, // legacy compat
+    val hasPermission: Boolean = false,
     val hasSkippedPermission: Boolean = false,
-    val showRationale: Boolean = false,
-    val permissionDenialNotice: String? = null,
 
     // Step 3: Data Recovery (Cloud & Local)
     val isGoogleDriveSignedIn: Boolean = false,
@@ -58,14 +53,11 @@ data class OnBoardingUiState(
     val selectedAccountColor: String = "#33B5E5",
     val selectedAccountIconRes: Int = R.drawable.type_finance_dollar_banknote,
     val selectedAccountIconName: String = "",
-    val showCurrencyBottomSheet: Boolean = false,
-    val showIconPicker: Boolean = false,
     val accountErrorMessage: String? = null,
     val accounts: List<AccountBalanceEntity> = emptyList(),
     val mainAccountKey: String? = null,
     val selectedAccountsForMerge: Set<String> = emptySet(),
     val isScanning: Boolean = false,
-    val scanWorkInfo: WorkInfo? = null,
 
     // Step 5: Profile Customization
     val profileState: EditProfileState = EditProfileState(),
@@ -82,8 +74,6 @@ data class OnBoardingUiState(
     val partnerSyncStatusMessage: String? = null,
 
     // Global UI Feedback
-    val toastMessage: String? = null,
     val isLoading: Boolean = false,
-    val onboardingFinished: Boolean = false,
-    val permissionSubStep: Int = 0 // legacy compat
+    val onboardingFinished: Boolean = false
 )

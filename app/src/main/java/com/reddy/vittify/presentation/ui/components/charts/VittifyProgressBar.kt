@@ -2,16 +2,16 @@ package com.reddy.vittify.presentation.ui.components.charts
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -33,7 +33,6 @@ fun VittifyProgressBar(
     trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     fillColorOverride: Color? = null
 ) {
-    val shapes = VittifyTheme.shapes
     val sizes = VittifyTheme.sizes
     val motion = VittifyTheme.motion
     val colors = VittifyTheme.colors
@@ -59,23 +58,28 @@ fun VittifyProgressBar(
 
     val percentText = "${(progress.coerceAtLeast(0f) * 100f).roundToInt()}%"
 
-    Box(
+    Spacer(
         modifier = modifier
             .fillMaxWidth()
             .height(sizes.progressTrackHeight)
-            .clip(shapes.pill)
-            .background(trackColor)
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
                 stateDescription = percentText
             }
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(animatedFraction)
-                .clip(shapes.pill)
-                .background(animatedFillColor)
-        )
-    }
+            .drawBehind {
+                val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                drawRoundRect(
+                    color = trackColor,
+                    cornerRadius = corner
+                )
+                val fillWidth = (size.width * animatedFraction).coerceIn(0f, size.width)
+                if (fillWidth > 0f) {
+                    drawRoundRect(
+                        color = animatedFillColor,
+                        size = Size(fillWidth, size.height),
+                        cornerRadius = corner
+                    )
+                }
+            }
+    )
 }

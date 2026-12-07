@@ -82,5 +82,11 @@ data class VittifySizeTokens(
     val heatmapCellSize: Dp = 12.dp,
     val heatmapCellGap: Dp = 3.dp,
     val dashLength: Dp = 6.dp,
-    val dashGap: Dp = 4.dp
+    val dashGap: Dp = 4.dp,
+    val barWidth: Dp = 28.dp,
+    val barSpacing: Dp = 10.dp,
+    val donutChartSize: Dp = 148.dp,
+    val donutStrokeWidth: Dp = 20.dp,
+    val legendDotSize: Dp = 10.dp,
+    val receiptCaptureWidth: Dp = 360.dp
 )

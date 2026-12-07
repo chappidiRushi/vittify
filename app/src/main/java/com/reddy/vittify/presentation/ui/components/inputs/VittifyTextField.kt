@@ -47,6 +47,7 @@ fun VittifyTextField(
     label: String? = null,
     placeholder: String? = null,
     leadingIcon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     supportingText: String? = null,
     errorText: String? = null,
@@ -115,7 +116,7 @@ fun VittifyTextField(
             },
             prefix = prefix?.let { { Text(text = it, style = MaterialTheme.typography.bodyLarge) } },
             suffix = suffix?.let { { Text(text = it, style = MaterialTheme.typography.bodyLarge) } },
-            leadingIcon = leadingIcon?.let { icon ->
+            leadingIcon = leadingContent ?: leadingIcon?.let { icon ->
                 {
                     Icon(
                         imageVector = icon,

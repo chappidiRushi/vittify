@@ -31,12 +31,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -50,13 +50,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reddy.vittify.R
 import com.reddy.vittify.data.backup.importwizard.ImportSource
-import com.reddy.vittify.presentation.ui.features.onboarding.steps.OnboardingProgressIndicator
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStepProgressBar
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.BankAccountsPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.CategoriesPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.ImportProgressStep
@@ -66,7 +70,6 @@ import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.So
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.SubscriptionsPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.TransactionsPreviewStep
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.steps.WipeWarningStep
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -152,34 +155,27 @@ fun ImportWizardScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
             ) {
-                // Reusable OnboardingProgressIndicator styled exactly like Onboarding
-                OnboardingProgressIndicator(
+                VittifyStepProgressBar(
                     currentStep = currentStepNumber,
                     totalSteps = totalSteps,
-                    titleOverride = uiState.currentStep.title,
-                    onBack = {
-                        if (uiState.currentStep != ImportWizardStep.SELECT_SOURCE && uiState.currentStep != ImportWizardStep.IMPORTING) {
-                            viewModel.goToPreviousStep()
-                        }
-                    },
-                    trailingContent = {
-                        // Close button on the right side as requested
-                        IconButton(
-                            onClick = onNavigateBack,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(
-                                    color = VittifySurface.surfaceContainerHighColor(),
-                                    shape = CircleShape
-                                )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close",
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp)
+                    stepTitle = uiState.currentStep.title,
+                    leadingAction = if (uiState.currentStep != ImportWizardStep.SELECT_SOURCE && uiState.currentStep != ImportWizardStep.IMPORTING) {
+                        {
+                            VittifyIconButton(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.back),
+                                variant = VittifyIconButtonVariant.Tonal,
+                                onClick = { viewModel.goToPreviousStep() }
                             )
                         }
+                    } else null,
+                    trailingAction = {
+                        VittifyIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            variant = VittifyIconButtonVariant.Tonal,
+                            onClick = onNavigateBack
+                        )
                     }
                 )
             }

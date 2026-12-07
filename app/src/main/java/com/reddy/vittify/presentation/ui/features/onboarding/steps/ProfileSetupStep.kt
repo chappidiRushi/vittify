@@ -3,55 +3,46 @@ package com.reddy.vittify.presentation.ui.features.onboarding.steps
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.ui.components.ColorPickerContent
+import com.reddy.vittify.presentation.ui.components.ProfileAvatarImage
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.features.profile.EditProfileState
 import com.reddy.vittify.presentation.ui.features.profile.PresetAvatarSelection
 import com.reddy.vittify.presentation.ui.icons.CloseCircle
 import com.reddy.vittify.presentation.ui.icons.Edit2
 import com.reddy.vittify.presentation.ui.icons.GalleryExport
 import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 /**
  * Step 5: Profile Customization.
- * Implements full profile personalization matching EditProfileSheet:
- * Real-time live profile preview card, name input, 3D preset avatars, gallery picker,
- * avatar clear action, and custom background color palette.
  */
 @Composable
 fun ProfileSetupStep(
@@ -62,80 +53,110 @@ fun ProfileSetupStep(
     onSaveProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         if (uri != null) onProfileImageChange(uri)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
-    ) {
-        // Header
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(
-                text = stringResource(R.string.profile_setup_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.profile_setup_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+    val avatarBgColor = if (profileState.editedProfileBackgroundColor != Color.Transparent) {
+        profileState.editedProfileBackgroundColor
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+
+    OnboardingStepLayout(
+        title = stringResource(R.string.profile_setup_title),
+        subtitle = stringResource(R.string.profile_setup_subtitle),
+        modifier = modifier,
+        footer = {
+            VittifyButton(
+                text = stringResource(R.string.save_profile_continue),
+                onClick = onSaveProfile,
+                variant = VittifyButtonVariant.Primary,
+                size = VittifyButtonSize.Large,
+                state = if (profileState.editedUserName.isNotBlank()) {
+                    VittifyButtonState.Default
+                } else {
+                    VittifyButtonState.Disabled
+                },
+                modifier = Modifier.fillMaxWidth()
             )
         }
+    ) {
+        // 1. Live Profile Preview Platter
+        VittifyPlatter(shape = shapes.hero) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(sizes.avatarLg)
+                        .clip(shapes.pill)
+                        .background(avatarBgColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.avatarInnerLg)
+                            .clip(shapes.pill),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (profileState.editedProfileImageUri != null) {
+                            ProfileAvatarImage(
+                                profileImageUri = profileState.editedProfileImageUri,
+                                contentDescription = stringResource(R.string.profile_picture),
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop,
+                                defaultAvatarRes = R.drawable.vittify
+                            )
+                        } else {
+                            Image(
+                                painter = painterResource(id = R.drawable.vittify),
+                                contentDescription = stringResource(R.string.app_logo),
+                                modifier = Modifier.size(sizes.settingsBadge),
+                                contentScale = ContentScale.Fit
+                            )
+                        }
+                    }
+                }
 
-        // 1. Live Profile Preview Card
-        LiveProfilePreviewCard(
-            userName = profileState.editedUserName,
-            avatarUri = profileState.editedProfileImageUri,
-            backgroundColor = profileState.editedProfileBackgroundColor
-        )
+                Text(
+                    text = profileState.editedUserName.ifBlank { "Vittify Explorer" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                Text(
+                    text = stringResource(R.string.vittify_profile_preview_tag),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
 
         // 2. Name Input
-        TextField(
+        VittifyTextField(
             value = profileState.editedUserName,
             onValueChange = onNameChange,
-            label = { Text(stringResource(R.string.what_should_we_call_you)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.input,
-            leadingIcon = { Icon(Iconax.Edit2, contentDescription = null, modifier = Modifier.size(20.dp)) },
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                unfocusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent
-            )
+            label = stringResource(R.string.what_should_we_call_you),
+            placeholder = stringResource(R.string.what_should_we_call_you),
+            leadingIcon = Iconax.Edit2
         )
 
-        // 3. Preset Avatars & Gallery Upload
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.surfaceContainerLowColor()
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
+        // 3. Preset Avatars & Gallery Picker
+        VittifyPlatter {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
                 Text(
                     text = stringResource(R.string.choose_avatar),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -146,49 +167,34 @@ fun ProfileSetupStep(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                 ) {
-                    Button(
+                    VittifyButton(
+                        text = stringResource(R.string.gallery),
                         onClick = { galleryLauncher.launch("image/*") },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = VittifyShapes.button,
-                        colors = ButtonDefaults.filledTonalButtonColors()
-                    ) {
-                        Icon(Iconax.GalleryExport, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.gallery), style = MaterialTheme.typography.labelMedium)
-                    }
-
-                    Button(
+                        variant = VittifyButtonVariant.Tonal,
+                        size = VittifyButtonSize.Compact,
+                        leadingIcon = Iconax.GalleryExport,
+                        modifier = Modifier.weight(1f)
+                    )
+                    VittifyButton(
+                        text = stringResource(R.string.clear),
                         onClick = { onProfileImageChange(null) },
-                        modifier = Modifier.weight(1f).height(46.dp),
-                        shape = VittifyShapes.button,
-                        colors = ButtonDefaults.filledTonalButtonColors()
-                    ) {
-                        Icon(Iconax.CloseCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(Spacing.xs))
-                        Text(stringResource(R.string.clear), style = MaterialTheme.typography.labelMedium)
-                    }
+                        variant = VittifyButtonVariant.Tonal,
+                        size = VittifyButtonSize.Compact,
+                        leadingIcon = Iconax.CloseCircle,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
 
-        // 4. Background Color Palette & Picker
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.surfaceContainerLowColor()
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-            ) {
+        // 4. Avatar Background Color Palette
+        VittifyPlatter {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
                 Text(
                     text = stringResource(R.string.profile_color),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -198,17 +204,5 @@ fun ProfileSetupStep(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.weight(1f, fill = false))
-
-        // Save Profile & Continue CTA
-        TactilePrimaryButton(
-            text = stringResource(R.string.save_profile_continue),
-            onClick = onSaveProfile,
-            enabled = profileState.editedUserName.isNotBlank()
-        )
-
-        Spacer(modifier = Modifier.height(Spacing.xs))
     }
 }
-

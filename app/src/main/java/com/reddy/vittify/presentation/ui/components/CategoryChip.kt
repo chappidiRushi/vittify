@@ -1,23 +1,30 @@
 package com.reddy.vittify.presentation.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.reddy.vittify.data.database.entity.CategoryEntity
-import com.reddy.vittify.R
 import androidx.core.graphics.toColorInt
-import com.reddy.vittify.presentation.effects.BlurredAnimatedVisibility
+import com.reddy.vittify.R
+import com.reddy.vittify.data.database.entity.CategoryEntity
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.IconResolutionUtils
 
 @Composable
@@ -27,54 +34,75 @@ fun CategoryChip(
     onClick: (() -> Unit)? = null,
     showText: Boolean = true
 ) {
+    val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
+    val iconResId = remember(category.iconName, category.iconResId) {
+        if (category.iconName.isNotEmpty()) {
+            IconResolutionUtils.nameToResId(context, category.iconName)
+                .takeIf { it != 0 } ?: R.drawable.type_food_dining
+        } else {
+            IconResolutionUtils.getSafeResId(
+                context,
+                category.iconResId,
+                R.drawable.type_food_dining
+            )
+        }
+    }
+    val containerColor = remember(category.color) { parseColor(category.color) }
+
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start
     ) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val iconResId = if (category.iconName.isNotEmpty()) {
-            IconResolutionUtils.nameToResId(context, category.iconName)
-                .takeIf { it != 0 } ?: R.drawable.type_food_dining
-        } else {
-            com.reddy.vittify.utils.IconResolutionUtils.getSafeResId(
-                context, 
-                category.iconResId, 
-                R.drawable.type_food_dining
-            )
-        }
-
-
         if (onClick != null) {
             IconButton(
                 onClick = onClick,
-                modifier = Modifier.size(44.dp).
-                background(
-                    color = parseColor(category.color),
-                    shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.input
-                )
+                modifier = Modifier
+                    .size(sizes.categoryBadge)
+                    .background(
+                        color = containerColor,
+                        shape = shapes.input
+                    )
             ) {
                 Icon(
                     painter = painterResource(id = iconResId),
                     contentDescription = null,
                     modifier = Modifier
-                        .size(34.dp)
-                        .padding(4.dp)
-                        .animatedIconEntrance()
-                        .animatedIconClick(),
+                        .size(sizes.iconXl)
+                        .padding(spacing.micro),
+                    tint = Color.Unspecified
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(sizes.categoryBadge)
+                    .background(
+                        color = containerColor,
+                        shape = shapes.input
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(id = iconResId),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(sizes.iconXl)
+                        .padding(spacing.micro),
                     tint = Color.Unspecified
                 )
             }
         }
 
-        
-        Spacer(modifier = Modifier.width(16.dp))
-        Spacer(modifier = Modifier.width(com.reddy.vittify.presentation.ui.theme.Spacing.md))
-        
-        // Category name
+        Spacer(modifier = Modifier.width(spacing.comfortable))
+
         if (showText) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(spacing.micro)
             ) {
                 Text(
                     text = category.name,
@@ -83,18 +111,17 @@ fun CategoryChip(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                BlurredAnimatedVisibility(visible = category.description.isNotEmpty()) {
+                if (category.description.isNotEmpty()) {
                     Text(
                         text = category.description,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = MaterialTheme.typography.bodySmall.fontWeight,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-
         }
     }
 }
@@ -108,7 +135,6 @@ private fun parseColor(colorString: String): Color {
         val cleanColor = if (colorString.startsWith("#")) colorString else "#$colorString"
         Color(cleanColor.toColorInt())
     } catch (e: Exception) {
-        // Fallback to grey if color parsing fails
-        Color(0xFF757575)
+        Color.Gray
     }
 }

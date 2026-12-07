@@ -1,22 +1,10 @@
 package com.reddy.vittify.presentation.ui.features.onboarding.steps
 
-import android.content.Intent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,53 +12,105 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CurrencyExchange
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import com.reddy.vittify.R
-import com.reddy.vittify.core.Constants
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+
+/**
+ * Shared responsive shell for onboarding steps: scrollable header + body with anchored bottom actions.
+ */
+@Composable
+internal fun OnboardingStepLayout(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    topIllustration: (@Composable () -> Unit)? = null,
+    footer: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val spacing = VittifyTheme.spacing
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = spacing.standard)
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(top = spacing.tight, bottom = spacing.standard),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
+        ) {
+            topIllustration?.invoke()
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.micro)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            content()
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = spacing.tight, bottom = spacing.standard),
+            verticalArrangement = Arrangement.spacedBy(spacing.tight),
+            content = footer
+        )
+    }
+}
 
 /**
  * Step 1: Terms of Service & Privacy Policy Agreement.
- * Provides a warm brand welcome, privacy manifesto, and requires explicit user agreement before proceeding.
  */
 @Composable
 fun TermsAndPrivacyStep(
@@ -81,74 +121,20 @@ fun TermsAndPrivacyStep(
     onViewPrivacy: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
 
-    // Breathing logo animation
-    val infiniteTransition = rememberInfiniteTransition(label = "logoBreath")
-    val logoScale by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "logoScale"
-    )
-    val rippleScale by infiniteTransition.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 1.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rippleScale"
-    )
-    val rippleAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rippleAlpha"
-    )
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
-    ) {
-        Spacer(modifier = Modifier.height(Spacing.sm))
-
-        // Hero 3D Logo with Ripple Effect
-        Box(
-            modifier = Modifier.size(140.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            // Ripple halo squircle
-            Box(
-                modifier = Modifier
-                    .size(124.dp)
-                    .scale(rippleScale)
-                    .graphicsLayer { alpha = rippleAlpha }
-                    .background(
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(32.dp)
-                    )
-            )
-
-            // Logo surface container
+    OnboardingStepLayout(
+        title = stringResource(R.string.welcome_to_vittify),
+        subtitle = stringResource(R.string.welcome_subtitle_v2),
+        modifier = modifier,
+        topIllustration = {
             Surface(
-                modifier = Modifier
-                    .size(104.dp)
-                    .scale(logoScale),
-                shape = VittifyShapes.hero,
+                modifier = Modifier.size(sizes.emptyIllustration),
+                shape = shapes.hero,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 6.dp
+                tonalElevation = VittifyTheme.elevation.platter
             ) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -157,259 +143,127 @@ fun TermsAndPrivacyStep(
                     Image(
                         painter = painterResource(id = R.drawable.vittify),
                         contentDescription = stringResource(R.string.app_logo),
-                        modifier = Modifier.size(76.dp),
+                        modifier = Modifier.size(sizes.avatarInnerLg),
                         contentScale = ContentScale.Fit
                     )
                 }
             }
-        }
-
-        // Header Title & Subtitle
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            Text(
-                text = stringResource(R.string.welcome_to_vittify),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.welcome_subtitle_v2),
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        footer = {
+            VittifyButton(
+                text = stringResource(R.string.agree_and_get_started),
+                onClick = onContinue,
+                variant = VittifyButtonVariant.Primary,
+                size = VittifyButtonSize.Large,
+                state = if (isAccepted) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                modifier = Modifier.fillMaxWidth()
             )
         }
-
-        // Privacy Manifesto Platter
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.platter,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.surfaceContainerLowColor()
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(Spacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                verticalAlignment = Alignment.Top
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    shape = CircleShape,
-                    modifier = Modifier.size(44.dp)
+    ) {
+        VittifyPlatter {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Shield),
+                        tone = VittifyBadgeTone.BLUE,
+                        badgeShape = VittifyBadgeShape.Circle
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.privacy_manifesto_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.privacy_manifesto_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                ) {
-                    Text(
-                        text = stringResource(R.string.privacy_manifesto_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.privacy_manifesto_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 18.sp
-                    )
-                }
-            }
-        }
+                VittifyHorizontalDivider()
 
-        // Exchange Rates Notice Platter
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.platter,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.surfaceContainerLowColor()
-            )
-        ) {
-            Row(
-                modifier = Modifier.padding(Spacing.lg),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                verticalAlignment = Alignment.Top
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.12f),
-                    shape = CircleShape,
-                    modifier = Modifier.size(44.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.CurrencyExchange,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(24.dp)
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.CurrencyExchange),
+                        tone = VittifyBadgeTone.PURPLE,
+                        badgeShape = VittifyBadgeShape.Circle
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.exchange_rates_notice_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.exchange_rates_disclaimer),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                ) {
-                    Text(
-                        text = stringResource(R.string.exchange_rates_notice_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.exchange_rates_disclaimer),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 18.sp
-                    )
-                }
             }
         }
 
-        // Legal Links & Acceptance Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.platter,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.surfaceContainerLowColor()
-            )
-        ) {
-            Column(
-                modifier = Modifier.padding(Spacing.lg),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                // Link rows
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+            VittifyPlatter {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(VittifyShapes.pill)
-                            .clickable { onViewTerms() }
-                            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.terms_of_service),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(VittifyShapes.pill)
-                            .clickable { onViewPrivacy() }
-                            .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.privacy_policy),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
+                    VittifyChip(
+                        label = stringResource(R.string.terms_of_service),
+                        variant = VittifyChipVariant.Action,
+                        leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        compact = true,
+                        onClick = onViewTerms
+                    )
+                    VittifyChip(
+                        label = stringResource(R.string.privacy_policy),
+                        variant = VittifyChipVariant.Action,
+                        leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        compact = true,
+                        onClick = onViewPrivacy
+                    )
                 }
+            }
 
-                // Interactive squircle checkbox
-                val checkScale by animateFloatAsState(
-                    targetValue = if (isAccepted) 1.0f else 0.95f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "checkScale"
-                )
+            Spacer(modifier = Modifier.height(spacing.tight))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(VittifyShapes.large)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onAcceptToggle(!isAccepted)
-                        }
-                        .padding(vertical = Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .scale(checkScale)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(
-                                if (isAccepted) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainerHighest
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isAccepted) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
+            VittifyListItem(
+                position = ListItemPosition.Single,
+                onClick = { onAcceptToggle(!isAccepted) },
+                leading = {
+                    VittifyCheckbox(
+                        checked = isAccepted,
+                        onCheckedChange = onAcceptToggle
+                    )
+                },
+                headline = {
                     Text(
                         text = stringResource(R.string.terms_agreement_checkbox),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                 }
-            }
+            )
         }
-
-        Spacer(modifier = Modifier.weight(1f, fill = false))
-
-        // Primary Action
-        TactilePrimaryButton(
-            text = stringResource(R.string.agree_and_get_started),
-            onClick = onContinue,
-            enabled = isAccepted
-        )
-
-        Spacer(modifier = Modifier.height(Spacing.sm))
     }
 }
-

@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,18 +55,40 @@ fun VittifyHeroAmountInput(
     expressionText: String? = null,
     tone: FinancialTone = FinancialTone.EXPENSE,
     label: String? = null,
+    onClick: (() -> Unit)? = null,
     onCurrencyClick: (() -> Unit)? = null
 ) {
     val shapes = VittifyTheme.shapes
     val spacing = VittifyTheme.spacing
     val motion = VittifyTheme.motion
     val colors = VittifyTheme.colors
+    val haptic = rememberAppHapticFeedback()
+    val interactionSource = remember { MutableInteractionSource() }
 
     val amountColor = colors.colorForTone(tone, MaterialTheme.colorScheme.onSurface)
     val displayValue = amountText.ifBlank { "0" }
 
+    val surfaceModifier = if (onClick != null) {
+        modifier
+            .fillMaxWidth()
+            .vittifyPressScale(
+                interactionSource = interactionSource,
+                pressedScale = motion.cardPressScale,
+                reducedMotion = motion.reducedMotion
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) {
+                haptic.click()
+                onClick()
+            }
+    } else {
+        modifier.fillMaxWidth()
+    }
+
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = surfaceModifier,
         shape = shapes.large,
         color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
         border = VittifyTheme.platterBorder()

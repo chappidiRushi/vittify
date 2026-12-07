@@ -30,8 +30,7 @@ import com.reddy.vittify.data.database.entity.CategoryType
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.presentation.ui.icons.CloseCircle
 import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.coroutines.delay
 import com.reddy.vittify.domain.catalogue.CategoryItemCatalogue
 import com.reddy.vittify.domain.catalogue.QuickSuggestionMatch
@@ -122,11 +121,14 @@ fun CategorySelectionSheet(
         }
     }
 
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+
     Column(
         modifier = Modifier.fillMaxWidth()
     ) {
         // Search Bar
-        Box(modifier = Modifier.padding(horizontal = Dimensions.Padding.content, vertical = Spacing.sm)) {
+        Box(modifier = Modifier.padding(horizontal = spacing.standard, vertical = spacing.tight)) {
              SearchBarBox(
                 searchQuery = searchQuery,
                 onSearchQueryChange = { searchQuery = it },
@@ -200,19 +202,19 @@ fun CategorySelectionSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = Spacing.xs)
+                    .padding(bottom = spacing.micro)
             ) {
                 Text(
                     text = if (isSearching) "Matching Suggestions" else "Recently Used",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = Dimensions.Padding.content, vertical = Spacing.xs)
+                    modifier = Modifier.padding(horizontal = spacing.standard, vertical = spacing.micro)
                 )
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = Dimensions.Padding.content),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = spacing.standard),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!isSearching) {
@@ -258,35 +260,36 @@ fun CategorySelectionSheet(
             LazyColumn(
                 modifier = Modifier
                     .padding(
-                        start = Dimensions.Padding.content,
-                        end = Dimensions.Padding.content,
-                        top = Spacing.sm,
-                        bottom = 0.dp
+                        start = spacing.standard,
+                        end = spacing.standard,
+                        top = spacing.tight,
+                        bottom = spacing.none
                     )
-                    .clip(com.reddy.vittify.presentation.ui.theme.VittifyShapes.input),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                    .clip(shapes.input),
+                verticalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
                 items(
                     items = filteredCategories,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "category_row" }
                 ) { category ->
                     val subs = subcategoriesMap[category.id] ?: emptyList()
-                    
+
                     val isExpanded = expandedStates[category.id] == true
-                    
+
                     val query = searchQuery.text.trim()
                     val displayedSubcategories = if (query.isNotBlank()) {
                         // When searching, show matching subcategories if any match;
                         // otherwise show all if category matches
                         val matchingSubs = subs.filter { sub ->
                             sub.name.contains(query, ignoreCase = true) ||
-                            CategoryItemCatalogue.matchesSubcategory(category.name, sub.name, query)
+                                CategoryItemCatalogue.matchesSubcategory(category.name, sub.name, query)
                         }
                         if (matchingSubs.isNotEmpty()) {
                             matchingSubs
                         } else {
                             val categoryMatches = category.name.contains(query, ignoreCase = true) ||
-                                    CategoryItemCatalogue.matchesCategory(category.name, query)
+                                CategoryItemCatalogue.matchesCategory(category.name, query)
                             if (categoryMatches) subs else emptyList()
                         }
                     } else if (isExpanded) {
@@ -295,45 +298,36 @@ fun CategorySelectionSheet(
                         emptyList()
                     }
 
-                    AnimatedContent(
-                        targetState = category,
-                        transitionSpec = {
-                            fadeIn(animationSpec = tween(220)) +
-                                    scaleIn(initialScale = 0.95f) togetherWith fadeOut(animationSpec = tween(90))
-                        },
-                        label = "CategoryItemAnimation"
-                    ) { animatedCategory ->
-                         CategoryItem(
-                            category = animatedCategory,
-                            subcategories = displayedSubcategories,
-                            onClick = {
-                                if (query.isNotBlank() && displayedSubcategories.size == 1) {
-                                    onSelectionComplete(animatedCategory, displayedSubcategories.first())
-                                } else if (subs.isNotEmpty()) {
-                                    if (isExpanded) {
-                                        if (query.isBlank()) {
-                                            onSelectionComplete(animatedCategory, null)
-                                        }
-                                    } else {
-                                        // Otherwise, expand to show subcategories
-                                        expandedStates[animatedCategory.id] = true
+                    CategoryItem(
+                        category = category,
+                        subcategories = displayedSubcategories,
+                        onClick = {
+                            if (query.isNotBlank() && displayedSubcategories.size == 1) {
+                                onSelectionComplete(category, displayedSubcategories.first())
+                            } else if (subs.isNotEmpty()) {
+                                if (isExpanded) {
+                                    if (query.isBlank()) {
+                                        onSelectionComplete(category, null)
                                     }
                                 } else {
-                                    onSelectionComplete(animatedCategory, null)
+                                    // Otherwise, expand to show subcategories
+                                    expandedStates[category.id] = true
                                 }
-                            },
-                            onAddSubcategory = {
-                                onAddSubcategory?.invoke(animatedCategory)
-                            },
-                            onEditSubcategory = { sub ->
-                                onSelectionComplete(animatedCategory, sub)
-                            },
-                            showAddSubcategoryButton = onAddSubcategory != null
-                        )
-                    }
+                            } else {
+                                onSelectionComplete(category, null)
+                            }
+                        },
+                        onAddSubcategory = {
+                            onAddSubcategory?.invoke(category)
+                        },
+                        onEditSubcategory = { sub ->
+                            onSelectionComplete(category, sub)
+                        },
+                        showAddSubcategoryButton = onAddSubcategory != null
+                    )
                 }
-                item {
-                    Spacer(modifier = Modifier.height(Spacing.xxl))
+                item(key = "bottom_spacer", contentType = "spacer") {
+                    Spacer(modifier = Modifier.height(spacing.hero))
                 }
             }
         }
@@ -377,7 +371,7 @@ private fun QuickSuggestionChip(
 
     Surface(
         onClick = onClick,
-        shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.pill,
+        shape = VittifyTheme.shapes.pill,
         color = backgroundColor
     ) {
         Row(

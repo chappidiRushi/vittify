@@ -1,15 +1,29 @@
 package com.reddy.vittify.presentation.ui.features.analytics
 
-import com.reddy.vittify.presentation.ui.components.BalancePoint
+import androidx.compose.runtime.Immutable
+import com.reddy.vittify.data.sync.ViewMode
 import com.reddy.vittify.presentation.common.TimePeriod
 import com.reddy.vittify.presentation.common.TransactionTypeFilter
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyDisplay
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartBar
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
+import com.reddy.vittify.presentation.ui.components.financial.TransactionRowUiModel
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
 import java.math.BigDecimal
 import java.time.LocalDate
 
 /**
- * Internal state for combining all filter parameters.
- * Used in reactive Flow to trigger data reload when any filter changes.
+ * Filter state for combining all Analytics query parameters cleanly off the UI thread.
  */
+@Immutable
 data class FilterState(
     val period: TimePeriod,
     val customRange: Pair<LocalDate, LocalDate>?,
@@ -17,25 +31,35 @@ data class FilterState(
     val currency: String?
 )
 
+@Immutable
 data class AnalyticsUiState(
     val totalSpending: BigDecimal = BigDecimal.ZERO,
-    val categoryBreakdown: List<CategoryData> = emptyList(),
-    val topMerchants: List<MerchantData> = emptyList(),
+    val totalDisplay: MoneyDisplay = MoneyFormatter.format(BigDecimal.ZERO, "INR", FinancialTone.NEUTRAL),
+    val summaryStats: ImmutableList<VittifyStatItem> = persistentListOf(),
+    val categoryBreakdown: ImmutableList<CategoryData> = persistentListOf(),
+    val categoryRows: ImmutableList<CategoryBreakdownUiModel> = persistentListOf(),
+    val topMerchants: ImmutableList<MerchantBreakdownUiModel> = persistentListOf(),
     val transactionCount: Int = 0,
     val averageAmount: BigDecimal = BigDecimal.ZERO,
     val topCategory: String? = null,
     val topCategoryPercentage: Float = 0f,
     val currency: String = "INR",
     val baseCurrency: String = "INR",
+    val availableCurrencies: ImmutableList<String> = persistentListOf(),
     val isLoading: Boolean = true,
-    val spendingTrend: List<BalancePoint> = emptyList(),
-    val convertedMerchantAmounts: Map<String, BigDecimal> = emptyMap(),
+    val chartPoints: ImmutableList<VittifyChartPoint> = persistentListOf(),
+    val chartBars: ImmutableList<VittifyChartBar> = persistentListOf(),
+    val heatmapCounts: ImmutableMap<LocalDate, Int> = persistentMapOf(),
+    val heatmapIntensity: ImmutableMap<LocalDate, Float> = persistentMapOf(),
+    val heatmapWeeks: Int = 20,
+    val heatmapEndDate: LocalDate = LocalDate.now(),
     val isCoupleTrackingEnabled: Boolean = false,
-    val activeViewMode: com.reddy.vittify.data.sync.ViewMode = com.reddy.vittify.data.sync.ViewMode.PERSONAL,
+    val activeViewMode: ViewMode = ViewMode.PERSONAL,
     val partnerName: String? = null,
     val myDeviceId: String = ""
 )
 
+@Immutable
 data class CategoryData(
     val name: String,
     val amount: BigDecimal,
@@ -43,6 +67,26 @@ data class CategoryData(
     val transactionCount: Int
 )
 
+@Immutable
+data class CategoryBreakdownUiModel(
+    val name: String,
+    val amount: BigDecimal,
+    val percentage: Float,
+    val percentageText: String,
+    val money: MoneyDisplay,
+    val transactionCount: Int,
+    val iconSpec: VittifyIconSpec,
+    val badgeTone: VittifyBadgeTone,
+    val colorHex: String? = null
+)
+
+@Immutable
+data class MerchantBreakdownUiModel(
+    val name: String,
+    val rowModel: TransactionRowUiModel
+)
+
+@Immutable
 data class MerchantData(
     val name: String,
     val amount: BigDecimal,

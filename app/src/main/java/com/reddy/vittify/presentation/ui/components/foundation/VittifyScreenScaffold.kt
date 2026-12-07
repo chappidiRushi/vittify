@@ -37,6 +37,8 @@ fun VittifyScreenScaffold(
     topBar: (@Composable () -> Unit)? = null,
     scrollBehavior: TopAppBarScrollBehavior? = null,
     floatingActionButton: @Composable () -> Unit = {},
+    snackbarHost: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     containerColor: Color = MaterialTheme.colorScheme.background,
     bottomPadding: Dp = LocalBottomNavPadding.current,
     isLoading: Boolean = false,
@@ -76,6 +78,12 @@ fun VittifyScreenScaffold(
             .fillMaxSize()
             .then(scrollModifier),
         topBar = { topBar?.invoke() },
+        snackbarHost = {
+            Box(modifier = Modifier.padding(bottom = bottomPadding)) {
+                snackbarHost()
+            }
+        },
+        bottomBar = bottomBar,
         floatingActionButton = {
             Box(modifier = Modifier.padding(bottom = bottomPadding)) {
                 floatingActionButton()

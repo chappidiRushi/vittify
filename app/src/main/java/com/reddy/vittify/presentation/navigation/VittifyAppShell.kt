@@ -285,11 +285,14 @@ fun VittifyAppShell(
             .fillMaxSize()
             .background(LocalBaseBackgroundColor.current)
     ) {
-        if (themeUiState.isPlayfulAnimationEnabled) {
+        val showBackdropOnRoute = isHomeScreen || isTransactionsScreen ||
+            isBudgetsScreen || isSubscriptionsScreen || isManageAccountsScreen
+        if (themeUiState.isPlayfulAnimationEnabled && showBackdropOnRoute) {
             PlayfulBackgroundCanvas(
                 modifier = Modifier.fillMaxSize(),
                 style = themeUiState.backgroundStyle,
-                backgroundOpacity = themeUiState.backgroundOpacity
+                backgroundOpacity = themeUiState.backgroundOpacity,
+                isPaused = isAddTransactionScreen
             )
         }
 

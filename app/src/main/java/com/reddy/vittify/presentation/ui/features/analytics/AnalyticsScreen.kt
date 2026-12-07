@@ -1,14 +1,15 @@
 package com.reddy.vittify.presentation.ui.features.analytics
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,36 +18,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -56,50 +48,61 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.graphics.toColorInt
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reddy.vittify.R
 import com.reddy.vittify.presentation.common.TimePeriod
 import com.reddy.vittify.presentation.common.TransactionTypeFilter
-import com.reddy.vittify.presentation.common.icons.CategoryMapping
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.components.VittifyCard
-import com.reddy.vittify.presentation.ui.components.CategoryIcon
-import com.reddy.vittify.presentation.ui.components.CollapsibleFilterRow
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.DateRangePickerDialog
-import com.reddy.vittify.presentation.ui.components.ExpandableList
+import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.SectionHeader
-import com.reddy.vittify.presentation.ui.components.TransactionItem
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.components.TypeFilterIcon
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
+import com.reddy.vittify.presentation.ui.components.charts.VittifyBalanceChart
+import com.reddy.vittify.presentation.ui.components.charts.VittifyBarChart
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartSlice
+import com.reddy.vittify.presentation.ui.components.charts.VittifyDonutChart
+import com.reddy.vittify.presentation.ui.components.charts.VittifyHeatmap
+import com.reddy.vittify.presentation.ui.components.charts.VittifyProgressBar
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyChartCardSkeleton
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyTransactionPlatterSkeleton
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyTransactionTotalsSkeleton
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
+import com.reddy.vittify.presentation.ui.components.financial.VittifySummaryCard
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatStrip
+import com.reddy.vittify.presentation.ui.components.financial.VittifyTransactionRow
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDateRangePickerDialog
 import com.reddy.vittify.presentation.ui.icons.Chart2
 import com.reddy.vittify.presentation.ui.icons.Grid2
 import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.Menu
-import com.reddy.vittify.presentation.ui.icons.Status
 import com.reddy.vittify.presentation.ui.icons.StatusUp
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.utils.CurrencyFormatter
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifySemanticColors
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.DateRangeUtils
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import java.math.BigDecimal
-import androidx.annotation.StringRes
-import androidx.compose.ui.res.stringResource
-import com.reddy.vittify.R
+import kotlin.math.roundToInt
 
 enum class ChartType(val icon: ImageVector, @StringRes val labelRes: Int) {
     LINE(Iconax.StatusUp, R.string.chart_type_line),
@@ -108,705 +111,564 @@ enum class ChartType(val icon: ImageVector, @StringRes val labelRes: Int) {
 }
 
 enum class BreakdownType {
-    PIE, LIST
+    PIE,
+    LIST
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
-fun SharedTransitionScope.AnalyticsScreen(
+fun AnalyticsScreen(
     analyticsViewModel: AnalyticsViewModel = hiltViewModel(),
     onNavigateToTransactions: (category: String?, merchant: String?, period: String?, currency: String?) -> Unit = { _, _, _, _ -> },
     animatedContentScope: AnimatedContentScope? = null,
-    blurEffects: Boolean
+    blurEffects: Boolean = false
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val motion = VittifyTheme.motion
+    val colors = VittifyTheme.colors
+
     val uiState by analyticsViewModel.uiState.collectAsStateWithLifecycle()
     val selectedPeriod by analyticsViewModel.selectedPeriod.collectAsStateWithLifecycle()
     val transactionTypeFilter by analyticsViewModel.transactionTypeFilter.collectAsStateWithLifecycle()
     val selectedCurrency by analyticsViewModel.selectedCurrency.collectAsStateWithLifecycle()
-    val availableCurrencies by analyticsViewModel.availableCurrencies.collectAsStateWithLifecycle()
     val customDateRange by analyticsViewModel.customDateRange.collectAsStateWithLifecycle()
-    val categoriesMap by analyticsViewModel.categoriesMap.collectAsStateWithLifecycle()
-    val subcategoriesMap by analyticsViewModel.subcategoriesMap.collectAsStateWithLifecycle()
-    var showAdvancedFilters by remember { mutableStateOf(false) }
-    var showDateRangePicker by remember { mutableStateOf(false) }
-    
-    // Chart Selection State
-    var selectedChartType by remember { mutableStateOf(ChartType.LINE) }
-    var showChartTypeSelector by remember { mutableStateOf(false) }
-    var selectedBreakdownType by remember { mutableStateOf(BreakdownType.PIE) }
-    
-    // Calculate active filter count
-    val activeFilterCount = if (transactionTypeFilter.contains(TransactionTypeFilter.ALL)) 0 else transactionTypeFilter.size
 
-    // Cache expensive operations
+    var selectedChartType by remember { mutableStateOf(ChartType.LINE) }
+    var breakdownType by remember { mutableStateOf(BreakdownType.LIST) }
+    var showDateRangePicker by remember { mutableStateOf(false) }
+    var showTypeFilters by remember { mutableStateOf(false) }
+    var isSummaryExpanded by remember { mutableStateOf(true) }
+    var showAllMerchants by remember { mutableStateOf(false) }
+
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val lazyListState = rememberLazyListState()
     val timePeriods = remember { TimePeriod.entries }
+    val typeFilters = remember { TransactionTypeFilter.entries }
+
     val customRangeLabel = remember(customDateRange) {
         DateRangeUtils.formatDateRange(customDateRange)
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val lazyListState = rememberLazyListState()
-    val hazeState = remember { HazeState() }
+    val lineLbl = stringResource(R.string.chart_type_line)
+    val barLbl = stringResource(R.string.chart_type_bar)
+    val heatmapLbl = stringResource(R.string.chart_type_heatmap)
+    val chartOptions = remember(lineLbl, barLbl, heatmapLbl) {
+        persistentListOf(
+            VittifySwitcherOption(value = ChartType.LINE, label = lineLbl, icon = ChartType.LINE.icon),
+            VittifySwitcherOption(value = ChartType.BAR, label = barLbl, icon = ChartType.BAR.icon),
+            VittifySwitcherOption(value = ChartType.HEATMAP, label = heatmapLbl, icon = ChartType.HEATMAP.icon)
+        )
+    }
 
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .clipToBounds()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
+    val activeTypeFilterCount = if (transactionTypeFilter.contains(TransactionTypeFilter.ALL)) 0 else transactionTypeFilter.size
+
+    val primaryScheme = MaterialTheme.colorScheme.primary
+    val secondaryScheme = MaterialTheme.colorScheme.secondary
+    val tertiaryScheme = MaterialTheme.colorScheme.tertiary
+    val donutSlices = remember(uiState.categoryRows, colors, primaryScheme, secondaryScheme, tertiaryScheme) {
+        val fallbackColors = listOf(
+            primaryScheme,
+            secondaryScheme,
+            tertiaryScheme,
+            colors.expense,
+            colors.income,
+            colors.investment,
+            colors.transfer,
+            colors.credit
+        )
+        uiState.categoryRows.take(6).mapIndexed { idx, row ->
+            val parsedColor = row.colorHex?.let { hex ->
+                runCatching { Color(hex.toColorInt()) }.getOrNull()
+            } ?: fallbackColors[idx % fallbackColors.size]
+            VittifyChartSlice(
+                id = row.name,
+                label = row.name,
+                formattedAmount = row.money.formattedFull,
+                percentage = row.percentage,
+                color = parsedColor,
+                iconSpec = row.iconSpec
+            )
+        }.toImmutableList()
+    }
+
+    val visibleCategories = remember(uiState.categoryRows) {
+        uiState.categoryRows.take(5).toImmutableList()
+    }
+    val visibleMerchants = remember(uiState.topMerchants, showAllMerchants) {
+        if (showAllMerchants) uiState.topMerchants else uiState.topMerchants.take(3).toImmutableList()
+    }
+
+    VittifyScreenScaffold(
+        scrollBehavior = scrollBehavior,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.analytics),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = false,
+            VittifyTopAppBar(
+                scrollBehavior = scrollBehavior,
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.analytics),
+                    showBackButton = false
+                )
             )
         }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier.fillMaxSize()
+    ) { innerPadding ->
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = innerPadding.calculateTopPadding() + spacing.tight,
+                bottom = LocalBottomNavPadding.current + sizes.bottomBarHeight + spacing.hero
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
+            item(key = "period_filters", contentType = "filter_row") {
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = spacing.standard),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    item(key = "chip_type_toggle") {
+                        VittifyChip(
+                            label = if (activeTypeFilterCount > 0) {
+                                "${stringResource(R.string.filters)} ($activeTypeFilterCount)"
+                            } else {
+                                stringResource(R.string.filters)
+                            },
+                            variant = VittifyChipVariant.Filter,
+                            selected = showTypeFilters || activeTypeFilterCount > 0,
+                            leadingIcon = Icons.Rounded.Tune,
+                            compact = true,
+                            onClick = { showTypeFilters = !showTypeFilters }
+                        )
+                    }
 
-            LazyColumn(
-                state = lazyListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .background(MaterialTheme.colorScheme.background)
-                    .overScrollVertical(),
-                flingBehavior = rememberOverscrollFlingBehavior { lazyListState },
-                contentPadding = PaddingValues(
-                    start = 0.dp,
-                    end = 0.dp,
-                    top = paddingValues.calculateTopPadding() + Dimensions.Padding.content,
-                    bottom = Dimensions.Padding.content + 80.dp
-                ),
-            ) {
-
-                // Filters (Period and Type)
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                        // Time Period Filter
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            item{
-                                Spacer(modifier = Modifier.width(16.dp))
+                    items(timePeriods, key = { it.name }, contentType = { "period_chip" }) { period ->
+                        val isSelected = if (period == TimePeriod.CUSTOM) {
+                            selectedPeriod == period && customDateRange != null
+                        } else {
+                            selectedPeriod == period
+                        }
+                        val label = if (period == TimePeriod.CUSTOM && customRangeLabel != null) {
+                            customRangeLabel
+                        } else {
+                            stringResource(period.labelRes)
+                        }
+                        VittifyChip(
+                            label = label,
+                            variant = VittifyChipVariant.Filter,
+                            selected = isSelected,
+                            compact = true,
+                            onClick = {
+                                if (period == TimePeriod.CUSTOM) {
+                                    showDateRangePicker = true
+                                } else {
+                                    analyticsViewModel.selectPeriod(period)
+                                }
                             }
-                            items(timePeriods) { period ->
-                                FilterChip(
-                                    selected = if (period == TimePeriod.CUSTOM) {
-                                        selectedPeriod == period && customDateRange != null
-                                    } else {
-                                        selectedPeriod == period
-                                    },
-                                    onClick = {
-                                        if (period == TimePeriod.CUSTOM) {
-                                            showDateRangePicker = true
-                                        } else {
-                                            analyticsViewModel.selectPeriod(period)
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            if (period == TimePeriod.CUSTOM && customRangeLabel != null) {
-                                                customRangeLabel
-                                            } else {
-                                                stringResource(period.labelRes)
-                                            }
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(0.7f),
-                                        labelColor = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        borderWidth = 0.dp,
-                                        selected = if (period == TimePeriod.CUSTOM) {
-                                            selectedPeriod == period && customDateRange != null
-                                        } else {
-                                            selectedPeriod == period
-                                        },
-                                        enabled = true
-                                    ),
+                        )
+                    }
+                }
+            }
+
+            if (showTypeFilters) {
+                item(key = "type_filters", contentType = "filter_row") {
+                    AnimatedVisibility(
+                        visible = showTypeFilters,
+                        enter = if (motion.reducedMotion) fadeIn() else expandVertically() + fadeIn(),
+                        exit = if (motion.reducedMotion) fadeOut() else shrinkVertically() + fadeOut()
+                    ) {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = spacing.standard),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            items(typeFilters, key = { it.name }, contentType = { "type_chip" }) { filter ->
+                                VittifyChip(
+                                    label = stringResource(filter.labelRes),
+                                    variant = VittifyChipVariant.Filter,
+                                    selected = transactionTypeFilter.contains(filter),
+                                    leadingIcon = filter.analyticsIcon(),
+                                    accentColor = filter.analyticsAccentColor(colors),
+                                    compact = true,
+                                    onClick = { analyticsViewModel.toggleTransactionTypeFilter(filter) }
                                 )
                             }
-                            item{
-                                Spacer(modifier = Modifier.width(16.dp))
-                            }
                         }
+                    }
+                }
+            }
 
-                        // Collapsible Filter Row for Type
-                        CollapsibleFilterRow(
-                            isExpanded = showAdvancedFilters,
-                            activeFilterCount = activeFilterCount,
-                            onToggle = { showAdvancedFilters = !showAdvancedFilters },
-                            modifier = Modifier.fillMaxWidth()
-
-                        ) {
-                            LazyRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                            ) {
-                                item{
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                }
-                                items(TransactionTypeFilter.entries) { typeFilter ->
-                                    FilterChip(
-                                        selected = transactionTypeFilter.contains(typeFilter),
-                                        onClick = { analyticsViewModel.toggleTransactionTypeFilter(typeFilter) },
-                                        label = { Text(stringResource(typeFilter.labelRes)) },
-                                        leadingIcon = if (transactionTypeFilter.contains(typeFilter)) {
-                                            {
-                                                TypeFilterIcon(typeFilter)
-                                            }
-                                        } else null,
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                            selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(0.7f),
-                                            labelColor = MaterialTheme.colorScheme.onSurface
-                                        ),
-                                        border = FilterChipDefaults.filterChipBorder(
-                                            borderWidth = 0.dp,
-                                            selected = transactionTypeFilter.contains(typeFilter),
-                                            enabled = true
-                                        ),
+            if (uiState.availableCurrencies.size > 1) {
+                item(key = "currency_filters", contentType = "filter_row") {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = spacing.standard),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item(key = "currency_all") {
+                            VittifyChip(
+                                label = stringResource(R.string.all),
+                                variant = VittifyChipVariant.Filter,
+                                selected = selectedCurrency == null,
+                                compact = true,
+                                onClick = { analyticsViewModel.selectCurrency(null) }
+                            )
+                        }
+                        items(uiState.availableCurrencies, key = { it }, contentType = { "currency_chip" }) { currency ->
+                            VittifyChip(
+                                label = currency,
+                                variant = VittifyChipVariant.Filter,
+                                selected = selectedCurrency == currency,
+                                compact = true,
+                                onClick = {
+                                    analyticsViewModel.selectCurrency(
+                                        if (selectedCurrency == currency) null else currency
                                     )
                                 }
-                                item{
-                                    Spacer(modifier = Modifier.width(16.dp))
-                                }
-                            }
+                            )
+                        }
+                    }
+                }
+            }
+
+            when {
+                uiState.isLoading -> {
+                    item(key = "skeleton_summary", contentType = "skeleton") {
+                        VittifyTransactionTotalsSkeleton(
+                            modifier = Modifier.padding(horizontal = spacing.standard)
+                        )
+                    }
+                    item(key = "skeleton_chart", contentType = "skeleton") {
+                        VittifyChartCardSkeleton(
+                            modifier = Modifier.padding(horizontal = spacing.standard)
+                        )
+                    }
+                    item(key = "skeleton_list", contentType = "skeleton") {
+                        VittifyTransactionPlatterSkeleton(
+                            count = 4,
+                            modifier = Modifier.padding(horizontal = spacing.standard)
+                        )
+                    }
+                }
+
+                uiState.totalSpending <= BigDecimal.ZERO &&
+                    uiState.transactionCount == 0 &&
+                    uiState.categoryRows.isEmpty() &&
+                    uiState.topMerchants.isEmpty() -> {
+                    item(key = "empty_analytics", contentType = "empty") {
+                        VittifyPlatter(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spacing.standard)
+                        ) {
+                            VittifyStateView(
+                                mode = VittifyStateMode.Empty,
+                                title = "No analytics yet",
+                                message = "Try switching the period or adding transactions to see trends.",
+                                icon = Icons.Rounded.BarChart
+                            )
                         }
                     }
                 }
 
-                item{
-                    Spacer(Modifier.height(Spacing.md))
-                }
-
-                // Currency Selector (if multiple available)
-                if (availableCurrencies.size > 1) {
-                    item {
-                        CurrencyFilterRow(
-                            selectedCurrency = selectedCurrency,
-                            availableCurrencies = availableCurrencies,
-                            onCurrencySelected = { analyticsViewModel.selectCurrency(it) },
-                            modifier = Modifier.fillMaxWidth()
+                else -> {
+                    item(key = "summary_card", contentType = "summary") {
+                        val txnLabel = stringResource(R.string.transactions_format, uiState.transactionCount)
+                        val subtitle = if (!uiState.topCategory.isNullOrBlank()) {
+                            "$txnLabel • ${uiState.topCategory}"
+                        } else {
+                            txnLabel
+                        }
+                        val deltaLabel = if (uiState.topCategoryPercentage > 0f) {
+                            "${uiState.topCategoryPercentage.roundToInt()}%"
+                        } else {
+                            null
+                        }
+                        VittifySummaryCard(
+                            title = stringResource(R.string.total),
+                            heroAmount = uiState.totalDisplay,
+                            subtitle = subtitle,
+                            deltaLabel = deltaLabel,
+                            isExpanded = isSummaryExpanded,
+                            onToggleExpand = { isSummaryExpanded = !isSummaryExpanded },
+                            expandedContent = {
+                                VittifyStatStrip(stats = uiState.summaryStats)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = spacing.standard)
                         )
                     }
-                }
 
-                item{
-                    Spacer(Modifier.height(Spacing.md))
-                }
-
-                // Analytics Summary
-                item {
-                    if (uiState.totalSpending > BigDecimal.ZERO || uiState.transactionCount > 0) {
-                        AnalyticsSummaryCard(
-                            totalAmount = uiState.totalSpending,
-                            transactionCount = uiState.transactionCount,
-                            averageAmount = uiState.averageAmount,
-                            topCategory = uiState.topCategory,
-                            topCategoryPercentage = uiState.topCategoryPercentage,
-                            currency = uiState.currency,
-                            isLoading = uiState.isLoading,
-                            modifier = Modifier.padding(
-                                start = Dimensions.Padding.content,
-                                end = Dimensions.Padding.content,
-                            )
-                        )
-                    }
-                }
-
-                item{
-                    Spacer(Modifier.height(Spacing.md))
-                }
-
-                // Spending Trend Chart
-                if (uiState.spendingTrend.isNotEmpty()) {
-                    item {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            SectionHeader(
-                                title = stringResource(R.string.trends),
-                                action = {
-                                    Button(
-                                        onClick = {
-                                            showChartTypeSelector = !showChartTypeSelector
-                                        },
-                                        shapes = ButtonDefaults.shapes(),
-                                        contentPadding = PaddingValues(horizontal = Spacing.sm),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                        ),
-                                        modifier = Modifier.height(22.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(
-                                                imageVector = selectedChartType.icon,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(Spacing.sm))
-                                            Text(
-                                                text = stringResource(R.string.chart_format, stringResource(selectedChartType.labelRes)),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.padding(
-                                    start = Spacing.lg,
-                                    end = Spacing.lg,
-                                    top = Dimensions.Padding.content,
-                                    bottom = Spacing.sm
-                                )
-                            )
-                            // Chart Type Selector
+                    if (uiState.chartPoints.isNotEmpty()) {
+                        item(key = "trends_header", contentType = "section_header") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(
-                                        start = Dimensions.Padding.content,
-                                        end = Dimensions.Padding.content,
-                                    )
+                                    .padding(horizontal = spacing.standard),
+                                verticalArrangement = Arrangement.spacedBy(spacing.tight)
                             ) {
-
-                                if (showChartTypeSelector) {
-                                    VittifyCard(
-                                        modifier = Modifier
-                                            .padding(horizontal = Spacing.sm)
-                                            .fillMaxWidth()
-                                    ) {
-                                        Column{
-                                            ChartType.entries.forEach { type ->
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(VittifyShapes.input)
-                                                        .clickable {
-                                                            selectedChartType = type
-                                                            showChartTypeSelector = false
-                                                        }
-                                                        .padding(12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.SpaceBetween
-                                                ) {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Icon(
-                                                            imageVector = type.icon,
-                                                            contentDescription = null,
-                                                            tint = if (selectedChartType == type) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                        Spacer(modifier = Modifier.width(12.dp))
-                                                        Text(
-                                                            text = stringResource(type.labelRes),
-                                                            style = MaterialTheme.typography.bodyMedium,
-                                                            color = if (selectedChartType == type) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            fontWeight = if (selectedChartType == type) FontWeight.Bold else FontWeight.Normal
-                                                        )
-                                                    }
-                                                    if (selectedChartType == type) {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Check,
-                                                            contentDescription = null,
-                                                            tint = MaterialTheme.colorScheme.primary,
-                                                            modifier = Modifier.size(20.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        VittifyCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = Dimensions.Padding.content,
-                                    end = Dimensions.Padding.content,
+                                VittifySectionHeader(
+                                    title = stringResource(R.string.trends)
                                 )
-                        ) {
-                            Column{
+                                VittifySegmentedSwitcher(
+                                    options = chartOptions,
+                                    selected = selectedChartType,
+                                    onSelect = { selectedChartType = it },
+                                    style = VittifySwitcherStyle.Compact,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
 
-                                when (selectedChartType) {
+                        item(key = "trends_chart", contentType = "chart") {
+                            val chartAccent = colors.colorForTone(
+                                uiState.totalDisplay.tone,
+                                MaterialTheme.colorScheme.primary
+                            )
+                            when (selectedChartType) {
+                                ChartType.LINE -> VittifyBalanceChart(
+                                    points = uiState.chartPoints,
+                                    currencyCode = uiState.currency,
+                                    lineColor = chartAccent,
+                                    modifier = Modifier.padding(horizontal = spacing.standard)
+                                )
 
-                                    ChartType.LINE -> {
-                                        SpendingLineChart(
-                                            data = uiState.spendingTrend,
-                                            currency = uiState.currency,
-                                            typeFilters = transactionTypeFilter
-                                        )
-                                    }
-                                    ChartType.BAR -> {
-                                        SpendingBarChart(
-                                            data = uiState.spendingTrend,
-                                            currency = uiState.currency,
-                                            typeFilters = transactionTypeFilter
-                                        )
-                                    }
-                                    ChartType.HEATMAP -> {
-                                        SpendingHeatmap(
-                                            data = uiState.spendingTrend
-                                        )
-                                    }
-                                }
+                                ChartType.BAR -> VittifyBarChart(
+                                    bars = uiState.chartBars,
+                                    currencyCode = uiState.currency,
+                                    defaultBarColor = chartAccent,
+                                    modifier = Modifier.padding(horizontal = spacing.standard)
+                                )
 
+                                ChartType.HEATMAP -> VittifyHeatmap(
+                                    countsByDate = uiState.heatmapCounts,
+                                    intensityByDate = uiState.heatmapIntensity,
+                                    weeksToShow = uiState.heatmapWeeks,
+                                    endDate = uiState.heatmapEndDate,
+                                    baseColor = chartAccent,
+                                    modifier = Modifier.padding(horizontal = spacing.standard)
+                                )
                             }
                         }
                     }
-                }
 
-                item{
-                    Spacer(Modifier.height(Spacing.md))
-                }
-
-                // Category Breakdown
-                if (uiState.categoryBreakdown.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            title = stringResource(R.string.top_categories),
-                            action = {
-                                IconButton(onClick = {
-                                    selectedBreakdownType = if (selectedBreakdownType == BreakdownType.PIE) {
-                                        BreakdownType.LIST
-                                    } else {
-                                        BreakdownType.PIE
-                                    }
-                                }) {
-                                    Icon(
-                                        imageVector = if (selectedBreakdownType == BreakdownType.PIE) {
-                                            Iconax.Menu
+                    if (uiState.categoryRows.isNotEmpty()) {
+                        item(key = "categories_header", contentType = "section_header") {
+                            VittifySectionHeader(
+                                title = stringResource(R.string.top_categories),
+                                trailingContent = {
+                                    VittifyIconButton(
+                                        icon = if (breakdownType == BreakdownType.PIE) {
+                                            Icons.AutoMirrored.Rounded.FormatListBulleted
                                         } else {
-                                            Iconax.Status
+                                            Icons.Rounded.PieChart
                                         },
                                         contentDescription = stringResource(R.string.toggle_view),
-                                        tint = MaterialTheme.colorScheme.primary
+                                        variant = VittifyIconButtonVariant.Tonal,
+                                        onClick = {
+                                            breakdownType = if (breakdownType == BreakdownType.PIE) {
+                                                BreakdownType.LIST
+                                            } else {
+                                                BreakdownType.PIE
+                                            }
+                                        }
                                     )
-                                }
-                            },
-                            modifier = Modifier.padding(
-                                start = Spacing.lg,
-                                end = Spacing.lg,
-                                top = Dimensions.Padding.content,
-                                bottom = 0.dp
+                                },
+                                modifier = Modifier.padding(horizontal = spacing.standard)
                             )
-                        )
+                        }
+
+                        if (breakdownType == BreakdownType.PIE) {
+                            item(key = "categories_donut", contentType = "chart") {
+                                VittifyDonutChart(
+                                    slices = donutSlices,
+                                    totalFormatted = uiState.totalDisplay.formattedFull,
+                                    totalLabel = stringResource(R.string.total),
+                                    onSliceClick = { slice ->
+                                        onNavigateToTransactions(
+                                            slice.id,
+                                            null,
+                                            selectedPeriod.name,
+                                            selectedCurrency
+                                        )
+                                    },
+                                    modifier = Modifier.padding(horizontal = spacing.standard)
+                                )
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = visibleCategories,
+                                key = { _, item -> "category_${item.name}" },
+                                contentType = { _, _ -> "category_row" }
+                            ) { index, category ->
+                                CategoryBreakdownRow(
+                                    item = category,
+                                    position = ListItemPosition.from(index, visibleCategories.size),
+                                    onClick = {
+                                        onNavigateToTransactions(
+                                            category.name,
+                                            null,
+                                            selectedPeriod.name,
+                                            selectedCurrency
+                                        )
+                                    },
+                                    modifier = Modifier.padding(horizontal = spacing.standard)
+                                )
+                            }
+                        }
                     }
 
-                    //Charts
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .padding(
-                                    start = Dimensions.Padding.content,
-                                    end = Dimensions.Padding.content,
-                                )
-                        ) {
-                            // Pie Chart
-                            if (selectedBreakdownType == BreakdownType.PIE) {
-                                VittifyCard(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                ) {
-                                    Column{
-                                        CategoryPieChart(
-                                            categories = uiState.categoryBreakdown,
-                                            currency = uiState.currency
+                    if (uiState.topMerchants.isNotEmpty()) {
+                        item(key = "merchants_header", contentType = "section_header") {
+                            VittifySectionHeader(
+                                title = stringResource(R.string.top_merchants),
+                                trailingContent = if (uiState.topMerchants.size > 3) {
+                                    {
+                                        VittifyChip(
+                                            label = if (showAllMerchants) "Show less" else "Show all (${uiState.topMerchants.size})",
+                                            variant = VittifyChipVariant.Action,
+                                            leadingIcon = if (showAllMerchants) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            compact = true,
+                                            onClick = { showAllMerchants = !showAllMerchants }
                                         )
                                     }
-                                }
-                            }
-                            if (selectedBreakdownType != BreakdownType.PIE) {
-                                uiState.categoryBreakdown.take(5).forEach { category ->
-                                    CategoryProgressItem(
-                                        name = category.name,
-                                        amount = category.amount,
-                                        percentage = category.percentage / 100f,
-                                        currency = uiState.currency,
-                                        onClick = {
-                                         onNavigateToTransactions(
-                                             category.name,
-                                             null,
-                                             selectedPeriod.name,
-                                             uiState.currency
-                                         )
-                                        },
-                                        animatedContentScope = animatedContentScope
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item{
-                    Spacer(Modifier.height(Spacing.md))
-                }
-
-                // Top Merchants
-                if (uiState.topMerchants.isNotEmpty()) {
-                    item {
-                        SectionHeader(
-                            title = stringResource(R.string.top_merchants),
-                            modifier = Modifier.padding(
-                                start = Spacing.lg,
-                                end = Spacing.lg,
-                                top = Dimensions.Padding.content,
-                                bottom = Spacing.sm
-                            )
-                        )
-                    }
-                    item {
-                         ExpandableList(
-                            items = uiState.topMerchants,
-                            visibleItemCount = 3,
-                            modifier = Modifier.fillMaxWidth()
-                        ) { index, size, merchant ->
-                            val position = ListItemPosition.from(index, size)
-                            this@AnalyticsScreen.TransactionItem(
-                                merchantName = merchant.name,
-                                amount = merchant.amount,
-                                amountOverride = CurrencyFormatter.formatCurrency(merchant.amount, uiState.currency),
-                                subtitleOverride = buildString {
-                                    append("${merchant.transactionCount} ")
-                                    append(if (merchant.transactionCount == 1) "transaction" else "transactions")
-                                    if (merchant.isSubscription) {
-                                        append(" • Subscription")
-                                    }
+                                } else {
+                                    null
                                 },
-                                categoryEntity = categoriesMap[merchant.categoryName],
-                                subcategoryEntity = if (merchant.categoryName != null && merchant.subcategoryName != null) {
-                                    subcategoriesMap[merchant.subcategoryName]
-                                } else null,
-                                accountIconName = merchant.accountIconName,
+                                modifier = Modifier.padding(horizontal = spacing.standard)
+                            )
+                        }
+
+                        itemsIndexed(
+                            items = visibleMerchants,
+                            key = { _, item -> "merchant_${item.name}" },
+                            contentType = { _, _ -> "merchant_row" }
+                        ) { index, merchant ->
+                            VittifyTransactionRow(
+                                model = merchant.rowModel,
+                                position = ListItemPosition.from(index, visibleMerchants.size),
                                 onClick = {
-                                     onNavigateToTransactions(
-                                         null,
-                                         merchant.name,
-                                         selectedPeriod.name,
-                                         uiState.currency
-                                     )
+                                    onNavigateToTransactions(
+                                        null,
+                                        merchant.name,
+                                        selectedPeriod.name,
+                                        selectedCurrency
+                                    )
                                 },
-                                shape = position.toShape(),
-                                modifier = Modifier.padding(
-                                    start = Dimensions.Padding.content,
-                                    end = Dimensions.Padding.content,
-                                ),
-                                animatedContentScope = animatedContentScope,
-                                sharedElementKey = "merchant_${merchant.name}",
-                                convertedAmount = uiState.convertedMerchantAmounts[merchant.name],
-                                mainCurrency = uiState.baseCurrency
+                                modifier = Modifier.padding(horizontal = spacing.standard)
                             )
                         }
                     }
-                }
-                item{
-                    Spacer(Modifier.height(Spacing.md))
-                }
-
-                // Empty State
-                if (uiState.topMerchants.isEmpty() && uiState.categoryBreakdown.isEmpty() && !uiState.isLoading) {
-                    item {
-                        EmptyAnalyticsState()
-                    }
-                }
-
-                item{
-                    Spacer(Modifier.height(200.dp))
                 }
             }
-        }
-
-        if (showDateRangePicker) {
-            DateRangePickerDialog(
-                onDismiss = { showDateRangePicker = false },
-                onConfirm = { startDate, endDate ->
-                    analyticsViewModel.setCustomDateRange(startDate, endDate)
-                    showDateRangePicker = false
-                },
-                initialStartDate = customDateRange?.first,
-                initialEndDate = customDateRange?.second,
-                blurEffects = blurEffects,
-                hazeState = hazeState
-            )
         }
     }
-}
 
-
-@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun SharedTransitionScope.CategoryProgressItem(
-    name: String,
-    amount: BigDecimal,
-    percentage: Float,
-    currency: String,
-    onClick: () -> Unit,
-    animatedContentScope: AnimatedContentScope? = null
-) {
-    val categoryInfo = CategoryMapping.categories[name]
-        ?: CategoryMapping.categories["Miscellaneous"]!!
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = Spacing.sm, vertical = Spacing.md)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Category Icon
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(VittifyShapes.scaled(12.dp))
-                        .background(categoryInfo.color.copy(0.2f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CategoryIcon(
-                        category = name,
-                        size = 32.dp,
-                    )
-                }
-                Spacer(modifier = Modifier.width(Spacing.sm))
-                Column {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "${(percentage * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+    if (showDateRangePicker) {
+        VittifyDateRangePickerDialog(
+            initialStartDate = customDateRange?.first,
+            initialEndDate = customDateRange?.second,
+            confirmLabel = stringResource(R.string.apply),
+            dismissLabel = stringResource(R.string.cancel),
+            onDismiss = { showDateRangePicker = false },
+            onConfirm = { startDate, endDate ->
+                analyticsViewModel.setCustomDateRange(startDate, endDate)
+                showDateRangePicker = false
             }
-            Text(
-                text = CurrencyFormatter.formatCurrency(amount, currency),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        Spacer(modifier = Modifier.height(Spacing.sm))
-        LinearWavyProgressIndicator(
-            progress = { percentage },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(CircleShape),
-            trackColor = categoryInfo.color.copy(alpha = 0.2f),
-            color = categoryInfo.color,
         )
     }
 }
 
-
 @Composable
-private fun EmptyAnalyticsState(
+private fun CategoryBreakdownRow(
+    item: CategoryBreakdownUiModel,
+    position: ListItemPosition,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(Dimensions.Padding.content),
-        contentAlignment = Alignment.Center
-    ) {
-        VittifyCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val colors = VittifyTheme.colors
+    val progressFill = colors.colorForTone(item.money.tone, MaterialTheme.colorScheme.primary)
+
+    VittifyListItem(
+        position = position,
+        onClick = onClick,
+        modifier = modifier,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = item.iconSpec,
+                tone = item.badgeTone,
+                badgeShape = VittifyBadgeShape.Squircle,
+                badgeSize = sizes.categoryBadge,
+                iconSize = sizes.iconLg
+            )
+        },
+        headline = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(spacing.tight))
+                VittifyMoneyText(
+                    money = item.money,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    showDirection = false
+                )
+            }
+        },
+        supporting = {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxWidth()
+                    .padding(top = spacing.micro),
+                verticalArrangement = Arrangement.spacedBy(spacing.micro)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.BarChart,
-                    contentDescription = null,
-                    modifier = Modifier.size(48.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                VittifyProgressBar(
+                    progress = (item.percentage / 100f).coerceIn(0f, 1f),
+                    useThresholdColors = false,
+                    fillColorOverride = progressFill
                 )
-                Spacer(modifier = Modifier.height(Spacing.md))
                 Text(
-                    text = "No analytics data",
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Spacer(modifier = Modifier.height(Spacing.xs))
-                Text(
-                    text = "Try changing the filters or add more transactions",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "${item.percentageText} • ${stringResource(R.string.transactions_format, item.transactionCount)}",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
-    }
+    )
 }
 
-@Composable
-private fun CurrencyFilterRow(
-    selectedCurrency: String?,
-    availableCurrencies: List<String>,
-    onCurrencySelected: (String?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    LazyRow(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        item {
-            Spacer(modifier = Modifier.width(16.dp))
-        }
-        items(availableCurrencies) { currency ->
-            FilterChip(
-                selected = selectedCurrency == currency,
-                onClick = { 
-                    if (selectedCurrency == currency) {
-                        onCurrencySelected(null)
-                    } else {
-                        onCurrencySelected(currency) 
-                    }
-                },
-                label = { Text(currency) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(0.7f),
-                    labelColor = MaterialTheme.colorScheme.onSurface
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    borderWidth = 0.dp,
-                    selected = selectedCurrency == currency,
-                    enabled = true
-                ),
-            )
-        }
-        item{
-            Spacer(modifier = Modifier.width(16.dp))
-        }
-    }
+private fun TransactionTypeFilter.analyticsIcon(): ImageVector = when (this) {
+    TransactionTypeFilter.ALL -> Icons.Rounded.AllInclusive
+    TransactionTypeFilter.INCOME -> Icons.AutoMirrored.Rounded.TrendingUp
+    TransactionTypeFilter.EXPENSE -> Icons.AutoMirrored.Rounded.TrendingDown
+    TransactionTypeFilter.CREDIT -> Icons.Rounded.CreditCard
+    TransactionTypeFilter.TRANSFER -> Icons.Rounded.SwapHoriz
+    TransactionTypeFilter.INVESTMENT -> Icons.AutoMirrored.Rounded.ShowChart
+}
+
+private fun TransactionTypeFilter.analyticsAccentColor(colors: VittifySemanticColors): Color? = when (this) {
+    TransactionTypeFilter.ALL -> null
+    TransactionTypeFilter.INCOME -> colors.income
+    TransactionTypeFilter.EXPENSE -> colors.expense
+    TransactionTypeFilter.CREDIT -> colors.credit
+    TransactionTypeFilter.TRANSFER -> colors.transfer
+    TransactionTypeFilter.INVESTMENT -> colors.investment
 }

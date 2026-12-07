@@ -319,3 +319,111 @@ fun VittifyDetailHeroSkeleton(
         VittifyTransactionPlatterSkeleton(count = 4)
     }
 }
+
+@Composable
+fun VittifyChartCardSkeleton(
+    modifier: Modifier = Modifier
+) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val sharedBrush = rememberVittifyShimmerBrush()
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(sizes.chartHeight),
+        shape = shapes.hero,
+        color = VittifyTheme.platterColor(),
+        border = VittifyTheme.platterBorder()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(spacing.standard),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                VittifySkeletonBox(
+                    modifier = Modifier
+                        .width(sizes.skeletonWidthMd)
+                        .height(sizes.skeletonLineSm),
+                    brush = sharedBrush
+                )
+                VittifySkeletonBox(
+                    modifier = Modifier
+                        .width(sizes.skeletonWidthSm)
+                        .height(sizes.skeletonLineSm),
+                    brush = sharedBrush
+                )
+            }
+            VittifySkeletonBox(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(sizes.totalsSkeletonHeight),
+                shape = shapes.input,
+                brush = sharedBrush
+            )
+        }
+    }
+}
+
+@Composable
+fun VittifyReceiptSkeleton(
+    modifier: Modifier = Modifier
+) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val sharedBrush = rememberVittifyShimmerBrush()
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(spacing.standard)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = shapes.hero,
+            color = VittifyTheme.platterColor(),
+            border = VittifyTheme.platterBorder()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(spacing.section),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.compact)
+            ) {
+                VittifySkeletonBox(
+                    modifier = Modifier.size(sizes.settingsBadge),
+                    shape = shapes.badge,
+                    brush = sharedBrush
+                )
+                VittifySkeletonBox(
+                    modifier = Modifier
+                        .width(sizes.skeletonWidthMd)
+                        .height(sizes.skeletonLineMd),
+                    brush = sharedBrush
+                )
+                VittifySkeletonBox(
+                    modifier = Modifier
+                        .width(sizes.skeletonWidthLg)
+                        .height(sizes.skeletonLineLg),
+                    brush = sharedBrush
+                )
+                repeat(4) {
+                    VittifySkeletonBox(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.skeletonLineMd),
+                        shape = shapes.small,
+                        brush = sharedBrush
+                    )
+                }
+            }
+        }
+    }
+}

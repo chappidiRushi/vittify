@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,17 +16,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -34,9 +41,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.ImmutableList
@@ -46,6 +59,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 @Immutable
 data class VittifyChartPoint(
@@ -217,7 +231,7 @@ fun VittifyBalanceChart(
 }
 
 /**
- * Tokenized spending activity heatmap using [VittifyTheme] cell sizes and semantic colors.
+ * Single-Canvas spending activity heatmap using [VittifyTheme] cell sizes and semantic colors.
  */
 @Composable
 fun VittifyHeatmap(
@@ -225,51 +239,75 @@ fun VittifyHeatmap(
     modifier: Modifier = Modifier,
     weeksToShow: Int = 20,
     endDate: LocalDate = LocalDate.now(),
-    baseColor: Color = MaterialTheme.colorScheme.primary
+    baseColor: Color = MaterialTheme.colorScheme.primary,
+    intensityByDate: ImmutableMap<LocalDate, Float>? = null
 ) {
     val sizes = VittifyTheme.sizes
     val spacing = VittifyTheme.spacing
     val shapes = VittifyTheme.shapes
     val alpha = VittifyTheme.alpha
+    val density = LocalDensity.current
 
-    val startDate = remember(endDate, weeksToShow) {
-        endDate.minusWeeks((weeksToShow - 1).toLong()).with(DayOfWeek.MONDAY)
+    val safeWeeks = weeksToShow.coerceIn(1, 53)
+    val startDate = remember(endDate, safeWeeks) {
+        endDate.minusWeeks((safeWeeks - 1).toLong()).with(DayOfWeek.MONDAY)
     }
     val maxCount = remember(countsByDate) {
         (countsByDate.values.maxOrNull() ?: 1).coerceAtLeast(1)
     }
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(weeksToShow) {
+    LaunchedEffect(safeWeeks) {
         scrollState.scrollTo(scrollState.maxValue)
     }
 
+    val emptyCellColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha.disabled)
+    val lowColor = baseColor.copy(alpha = 0.35f)
+    val midColor = baseColor.copy(alpha = 0.65f)
+    val cellStepDp = sizes.heatmapCellSize + sizes.heatmapCellGap
+    val canvasWidthDp = cellStepDp * safeWeeks - sizes.heatmapCellGap
+    val canvasHeightDp = cellStepDp * 7 - sizes.heatmapCellGap
+    val cellCornerRadiusPx = with(density) { spacing.hairline.toPx() * 2f }
+
     VittifyPlatter(modifier = modifier.fillMaxWidth()) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(scrollState),
-            horizontalArrangement = Arrangement.spacedBy(sizes.heatmapCellGap)
+                .horizontalScroll(scrollState)
         ) {
-            for (week in 0 until weeksToShow) {
-                val weekStart = startDate.plusWeeks(week.toLong())
-                Column(verticalArrangement = Arrangement.spacedBy(sizes.heatmapCellGap)) {
+            Canvas(
+                modifier = Modifier
+                    .width(canvasWidthDp)
+                    .height(canvasHeightDp)
+            ) {
+                val cellPx = sizes.heatmapCellSize.toPx()
+                val stepPx = cellStepDp.toPx()
+                val corner = CornerRadius(cellCornerRadiusPx, cellCornerRadiusPx)
+                val cellSize = Size(cellPx, cellPx)
+
+                for (week in 0 until safeWeeks) {
+                    val weekStart = startDate.plusWeeks(week.toLong())
+                    val x = week * stepPx
                     for (dayOffset in 0 until 7) {
                         val date = weekStart.plusDays(dayOffset.toLong())
-                        val count = if (date.isAfter(endDate)) 0 else (countsByDate[date] ?: 0)
-                        val intensity = (count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
-                        val cellColor = when {
-                            date.isAfter(endDate) -> Color.Transparent
-                            count == 0 -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha.disabled)
-                            intensity < 0.34f -> baseColor.copy(alpha = 0.35f)
-                            intensity < 0.67f -> baseColor.copy(alpha = 0.65f)
+                        if (date.isAfter(endDate)) continue
+                        val intensity = if (intensityByDate != null) {
+                            (intensityByDate[date] ?: 0f).coerceIn(0f, 1f)
+                        } else {
+                            val count = countsByDate[date] ?: 0
+                            (count.toFloat() / maxCount.toFloat()).coerceIn(0f, 1f)
+                        }
+                        val color = when {
+                            intensity <= 0f -> emptyCellColor
+                            intensity < 0.34f -> lowColor
+                            intensity < 0.67f -> midColor
                             else -> baseColor
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.heatmapCellSize)
-                                .clip(shapes.micro)
-                                .background(cellColor)
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(x, dayOffset * stepPx),
+                            size = cellSize,
+                            cornerRadius = corner
                         )
                     }
                 }
@@ -289,12 +327,7 @@ fun VittifyHeatmap(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.size(spacing.tight))
-            listOf(
-                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha.disabled),
-                baseColor.copy(alpha = 0.35f),
-                baseColor.copy(alpha = 0.65f),
-                baseColor
-            ).forEach { swatchColor ->
+            listOf(emptyCellColor, lowColor, midColor, baseColor).forEach { swatchColor ->
                 Box(
                     modifier = Modifier
                         .size(sizes.heatmapCellSize)
@@ -308,6 +341,353 @@ fun VittifyHeatmap(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+@Immutable
+data class VittifyChartBar(
+    val label: String,
+    val value: BigDecimal,
+    val color: Color? = null
+)
+
+/**
+ * Single-Canvas bar chart consuming [VittifyTheme] tokens cleanly without heavyweight third-party wrappers.
+ */
+@Composable
+fun VittifyBarChart(
+    bars: ImmutableList<VittifyChartBar>,
+    currencyCode: String,
+    modifier: Modifier = Modifier,
+    defaultBarColor: Color = MaterialTheme.colorScheme.primary
+) {
+    if (bars.isEmpty()) return
+
+    val sizes = VittifyTheme.sizes
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
+    val dividerColor = VittifyTheme.dividerColor()
+    val maxVal = remember(bars) {
+        bars.maxOfOrNull { it.value }?.takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
+    }
+    val maxDisplay = remember(maxVal, currencyCode) {
+        MoneyFormatter.format(maxVal, currencyCode, FinancialTone.NEUTRAL)
+    }
+
+    val progress = remember { Animatable(if (motion.reducedMotion) 1f else 0f) }
+    LaunchedEffect(bars, motion.reducedMotion) {
+        if (motion.reducedMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = motion.slowDurationMs)
+            )
+        }
+    }
+
+    val needsScroll = bars.size > 9
+    val scrollState = rememberScrollState()
+    LaunchedEffect(bars.size) {
+        if (needsScroll) {
+            scrollState.scrollTo(scrollState.maxValue)
+        }
+    }
+
+    val contentWidth = if (needsScroll) {
+        (sizes.barWidth + sizes.barSpacing) * bars.size
+    } else null
+
+    VittifyPlatter(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(sizes.chartHeight)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = maxDisplay.formattedFull,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (bars.size > 1) {
+                Text(
+                    text = "${bars.first().label} – ${bars.last().label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(spacing.tight))
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .then(if (needsScroll) Modifier.horizontalScroll(scrollState) else Modifier)
+        ) {
+            val rowWidthModifier = if (contentWidth != null) {
+                Modifier.width(contentWidth)
+            } else {
+                Modifier.fillMaxWidth()
+            }
+
+            Canvas(
+                modifier = rowWidthModifier
+                    .weight(1f)
+            ) {
+                val dashEffect = PathEffect.dashPathEffect(
+                    floatArrayOf(sizes.dashLength.toPx(), sizes.dashGap.toPx()),
+                    0f
+                )
+                drawLine(
+                    color = dividerColor,
+                    start = Offset(0f, size.height * 0.5f),
+                    end = Offset(size.width, size.height * 0.5f),
+                    strokeWidth = sizes.dividerThickness.toPx(),
+                    pathEffect = dashEffect
+                )
+
+                val slotWidth = size.width / bars.size.coerceAtLeast(1)
+                val barW = minOf(sizes.barWidth.toPx(), slotWidth * 0.65f)
+                val cornerPx = (barW * 0.28f).coerceAtLeast(4f)
+                val corner = CornerRadius(cornerPx, cornerPx)
+                val maxFloat = maxVal.toFloat().coerceAtLeast(1f)
+
+                bars.forEachIndexed { index, bar ->
+                    val ratio = (bar.value.toFloat() / maxFloat).coerceIn(0f, 1f) * progress.value
+                    val barHeight = (size.height * ratio).coerceAtLeast(if (bar.value > BigDecimal.ZERO) cornerPx else 0f)
+                    if (barHeight > 0f) {
+                        val left = index * slotWidth + (slotWidth - barW) / 2f
+                        drawRoundRect(
+                            color = bar.color ?: defaultBarColor,
+                            topLeft = Offset(left, size.height - barHeight),
+                            size = Size(barW, barHeight),
+                            cornerRadius = corner
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(spacing.micro))
+
+            Row(
+                modifier = rowWidthModifier,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val labelStep = if (!needsScroll && bars.size > 7) 2 else 1
+                bars.forEachIndexed { idx, bar ->
+                    val showLabel = idx % labelStep == 0 || idx == bars.lastIndex
+                    Text(
+                        text = if (showLabel) bar.label else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        modifier = if (contentWidth != null) {
+                            Modifier.width(sizes.barWidth + sizes.barSpacing)
+                        } else {
+                            Modifier.weight(1f)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Immutable
+data class VittifyChartSlice(
+    val id: String,
+    val label: String,
+    val formattedAmount: String,
+    val percentage: Float,
+    val color: Color,
+    val iconSpec: VittifyIconSpec? = null
+)
+
+/**
+ * Pure-Canvas Donut breakdown chart with interactive slice highlight and compact legend rows.
+ */
+@Composable
+fun VittifyDonutChart(
+    slices: ImmutableList<VittifyChartSlice>,
+    totalFormatted: String,
+    totalLabel: String,
+    modifier: Modifier = Modifier,
+    onSliceClick: ((VittifyChartSlice) -> Unit)? = null
+) {
+    if (slices.isEmpty()) return
+
+    val sizes = VittifyTheme.sizes
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    var selectedId by remember(slices) { mutableStateOf<String?>(null) }
+
+    val progress = remember { Animatable(if (motion.reducedMotion) 1f else 0f) }
+    LaunchedEffect(slices, motion.reducedMotion) {
+        if (motion.reducedMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = motion.slowDurationMs)
+            )
+        }
+    }
+
+    val activeSlice = remember(slices, selectedId) {
+        slices.firstOrNull { it.id == selectedId }
+    }
+
+    VittifyPlatter(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = spacing.tight),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier.size(sizes.donutChartSize),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = sizes.donutStrokeWidth.toPx()
+                    val selectedExtra = strokePx * 0.2f
+                    val inset = strokePx / 2f + selectedExtra
+                    val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
+                    val topLeft = Offset(inset, inset)
+                    val totalPct = slices.sumOf { it.percentage.toDouble() }.toFloat().coerceAtLeast(1f)
+                    var startAngle = -90f
+                    val sweepScale = progress.value
+
+                    slices.forEach { slice ->
+                        val fullSweep = (slice.percentage / totalPct) * 360f
+                        val gap = if (slices.size > 1 && fullSweep > 6f) 2.5f else 0f
+                        val sweep = (fullSweep - gap).coerceAtLeast(0.5f) * sweepScale
+                        val isSelected = selectedId == slice.id
+                        drawArc(
+                            color = slice.color.copy(alpha = if (selectedId == null || isSelected) 1f else 0.45f),
+                            startAngle = startAngle + gap / 2f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(
+                                width = if (isSelected) strokePx + selectedExtra else strokePx,
+                                cap = StrokeCap.Round
+                            )
+                        )
+                        startAngle += fullSweep
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.hairline),
+                    modifier = Modifier.padding(horizontal = spacing.standard)
+                ) {
+                    Text(
+                        text = activeSlice?.label ?: totalLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = activeSlice?.formattedAmount ?: totalFormatted,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (activeSlice != null) {
+                        Text(
+                            text = "${activeSlice.percentage.roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = activeSlice.color,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        VittifyHorizontalDivider()
+        Spacer(modifier = Modifier.height(spacing.tight))
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.micro)
+        ) {
+            slices.forEach { slice ->
+                val isSelected = selectedId == slice.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.small)
+                        .background(
+                            if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent
+                        )
+                        .clickable {
+                            if (selectedId == slice.id) {
+                                onSliceClick?.invoke(slice)
+                            } else {
+                                selectedId = slice.id
+                            }
+                        }
+                        .padding(horizontal = spacing.tight, vertical = spacing.tight),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    if (slice.iconSpec != null) {
+                        VittifyCategoryBadge(
+                            iconSpec = slice.iconSpec,
+                            containerColorOverride = slice.color.copy(alpha = 0.16f),
+                            badgeSize = sizes.iconXl,
+                            iconSize = sizes.iconSm
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.legendDotSize)
+                                .clip(shapes.pill)
+                                .background(slice.color)
+                        )
+                    }
+                    Text(
+                        text = slice.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${slice.percentage.roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = slice.formattedAmount,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
         }
     }
 }
