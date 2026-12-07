@@ -1689,4 +1689,10 @@
     <string name="unlink_all_action">Unlink All</string>
     <string name="unlink_action">Unlink</string>
     <string name="auto_resolve_merchants_action">Auto-Resolve All</string>
+    <string name="splash_tagline">A tiny, smart financial companion</string>
+    <string name="splash_privacy_badge">100% On-Device Parsing, Optional Cloud AI</string>
+    <string name="profile_default_user">User</string>
+    <string name="profile_customize_identity_hint">Name, avatar &amp; badge tint</string>
+    <string name="profile_preview_subtitle">Profile preview</string>
+    <string name="profile_choose_avatar">Choose an avatar</string>
 </resources>

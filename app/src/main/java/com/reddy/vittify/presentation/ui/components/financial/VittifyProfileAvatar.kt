@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -26,6 +28,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
@@ -48,6 +52,8 @@ fun VittifyProfileAvatar(
     onClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val isInspectionMode = LocalInspectionMode.current
+    val targetPx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(1) }
     val motion = VittifyTheme.motion
     val haptic = rememberAppHapticFeedback()
     val interactionSource = remember { MutableInteractionSource() }
@@ -85,31 +91,46 @@ fun VittifyProfileAvatar(
             .then(clickModifier),
         contentAlignment = Alignment.Center
     ) {
+        val drawableRes = presetRes ?: if (!hasCustomUri) defaultAvatarRes else null
         when {
-            presetRes != null -> {
+            drawableRes != null && isInspectionMode -> {
                 Image(
-                    painter = painterResource(id = presetRes),
+                    painter = painterResource(id = drawableRes),
                     contentDescription = contentDescription,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
             }
-            hasCustomUri -> {
+            drawableRes != null -> {
+                val request = remember(context, drawableRes, targetPx) {
+                    ImageRequest.Builder(context)
+                        .data(drawableRes)
+                        .size(targetPx)
+                        .crossfade(true)
+                        .build()
+                }
                 AsyncImage(
-                    model = profileImageUri,
+                    model = request,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
+            else -> {
+                val request = remember(context, profileImageUri, targetPx) {
+                    ImageRequest.Builder(context)
+                        .data(profileImageUri)
+                        .size(targetPx)
+                        .crossfade(true)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
                     contentDescription = contentDescription,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                     error = painterResource(id = defaultAvatarRes),
                     fallback = painterResource(id = defaultAvatarRes)
-                )
-            }
-            else -> {
-                Image(
-                    painter = painterResource(id = defaultAvatarRes),
-                    contentDescription = contentDescription,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
                 )
             }
         }

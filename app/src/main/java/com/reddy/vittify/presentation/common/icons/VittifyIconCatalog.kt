@@ -1,291 +1,28 @@
-package com.reddy.vittify.presentation.ui.features.categories
+package com.reddy.vittify.presentation.common.icons
 
 import android.content.Context
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColor
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import androidx.annotation.DrawableRes
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.common.icons.BrandIcons
-import com.reddy.vittify.presentation.ui.components.SearchBarBox
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 
-data class IconItem(
-        val name: String,
-        val category: String,
-        val iconName: String,
-        val resourceId: Int
+@Immutable
+data class VittifyIconItem(
+    val name: String,
+    val category: String,
+    val iconName: String,
+    @DrawableRes val resourceId: Int
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun IconSelector(
-    context: Context = LocalContext.current,
-    selectedIconName: String?,
-    onIconSelected: (String) -> Unit,
-) {
-    var searchQuery by remember { mutableStateOf(TextFieldValue("")) }
-
-    val allIcons = remember { getAllIcons(context) }
-
-    val filteredIcons =
-            remember(searchQuery.text) {
-                if (searchQuery.text.isEmpty()) {
-                    allIcons
-                } else {
-                    allIcons.filter {
-                        it.name.contains(searchQuery.text, ignoreCase = true) ||
-                                it.category.contains(searchQuery.text, ignoreCase = true)
-                    }
-                }
-            }
-
-    val labels = listOf(stringResource(R.string.search_fruits), stringResource(R.string.search_shopping), stringResource(R.string.search_fitness), stringResource(R.string.search_sports))
-    var currentLabelIndex by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(3000)
-            currentLabelIndex = (currentLabelIndex + 1) % labels.size
-        }
-    }
-
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        SearchBarBox(
-            searchQuery = searchQuery,
-            onSearchQueryChange = { searchQuery = it },
-            label = {
-                AnimatedContent(
-                    targetState = labels[currentLabelIndex],
-                    transitionSpec = {
-                        (fadeIn(animationSpec = tween(400, delayMillis = 100)) +
-                                slideInVertically(
-                                    initialOffsetY = { it },
-                                    animationSpec = tween(400, delayMillis = 100)
-                                ))
-                            .togetherWith(
-                                fadeOut(animationSpec = tween(400)) +
-                                        slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(400))
-                            )
-                    },
-                    label = "SearchBarLabelAnimation"
-                ) { labelText ->
-                    Text(
-                        text = labelText,
-                        fontSize = 14.sp,
-                        lineHeight = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontStyle = FontStyle.Italic,
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.inverseSurface.copy(0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        AnimatedContent(
-                targetState = filteredIcons,
-                transitionSpec = {
-                    fadeIn(animationSpec = tween(220, delayMillis = 90)) +
-                            scaleIn(
-                                    initialScale = 0.92f,
-                                    animationSpec = tween(220, delayMillis = 90)
-                            ) togetherWith fadeOut(animationSpec = tween(90))
-                },
-                label = "Filtered Icon animated"
-        ) { iconsToDisplay ->
-            IconFlowLayout(
-                    icons = iconsToDisplay,
-                    selectedIconName = selectedIconName,
-                    onIconSelected = onIconSelected,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
-@Composable
-private fun IconFlowLayout(
-    icons: List<IconItem>,
-    selectedIconName: String?,
-    onIconSelected: (String) -> Unit,
-) {
-    val themeColors = MaterialTheme.colorScheme
-    val groupedIcons = icons.groupBy { it.category }
-
-    val configuration = LocalConfiguration.current
-    val screenHeight = configuration.screenHeightDp.dp
-
-    LazyColumn(
-            modifier = Modifier.height(screenHeight),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(bottom = 32.dp)
-    ) {
-        groupedIcons.forEach { (category, iconsInCategory) ->
-            stickyItemHeader(key = "$category header") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    themeColors.surface,
-                                    themeColors.surface.copy(alpha = 0.9f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(vertical = 8.dp)
-                ) {
-                    Text(
-                            text = category.uppercase(),
-                            color = themeColors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                    )
-                }
-            }
-
-            item(key = category) {
-                FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                ) {
-                    iconsInCategory.forEach { icon ->
-                        IconItemView(
-                                icon = icon,
-                                isSelected = icon.iconName == selectedIconName,
-                                onClick = { onIconSelected(icon.iconName) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IconItemView(
-    icon: IconItem,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    val themeColors = MaterialTheme.colorScheme
-    val infiniteTransition = rememberInfiniteTransition(label = "Selected Glow animation")
-
-    val animatedColor by
-            infiniteTransition.animateColor(
-                initialValue = themeColors.primary.copy(alpha = 0.5f),
-                targetValue = themeColors.secondary.copy(alpha = 0.5f),
-                animationSpec =
-                    infiniteRepeatable(
-                        animation = tween(2000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Reverse
-                    ),
-                label = "Selected Glow animation"
-            )
-
-    Box(
-        modifier = Modifier
-            .then(
-                if (isSelected) {
-                    Modifier
-                        .shadow(
-                            8.dp,
-                            VittifyShapes.input,
-                            spotColor = animatedColor
-                        ).border(
-                        2.dp,
-                        animatedColor,
-                        VittifyShapes.input
-                    )
-                } else {
-                    Modifier
-                }
-            )
-            .size(64.dp)
-            .clip(VittifyShapes.input)
-
-            .clickable(onClick = onClick)
-            .background(
-                color = VittifySurface.surfaceContainerLowColor(),
-                shape = VittifyShapes.input
-            )
-
-            .padding(8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-                painter = painterResource(id = icon.resourceId),
-                contentDescription = icon.name,
-                modifier = Modifier.size(40.dp)
-        )
-    }
-}
-
-private fun getAllIcons(context: Context): List<IconItem> {
-    val icons = mutableListOf<IconItem>()
+/**
+ * Shared catalog of all curated category, brand, and account icons.
+ * Deduplicates entries by drawable resource ID so brands listed in [BrandIcons] never appear twice.
+ */
+object VittifyIconCatalog {
+    fun getAllIcons(context: Context): ImmutableList<VittifyIconItem> {
+    val seenResIds = HashSet<Int>(512)
+        val icons = mutableListOf<VittifyIconItem>()
 
     // Helper to add icons
     fun addIcon(name: String, category: String, resId: Int) {
@@ -294,13 +31,14 @@ private fun getAllIcons(context: Context): List<IconItem> {
         } catch (e: Exception) {
             "" // Fallback if resource name cannot be retrieved
         }
-        icons.add(IconItem(name, category, iconName, resId))
+        if (seenResIds.add(resId)) {
+            icons.add(VittifyIconItem(name, category, iconName, resId))
+        }
     }
 
     // Brands (Displayed at top for quick account & brand matching)
-    val seenBrandRes = mutableSetOf<Int>()
-    BrandIcons.brandMappings.forEach { (brandKey, resId) ->
-        if (seenBrandRes.add(resId)) {
+        BrandIcons.brandMappings.forEach { (brandKey, resId) ->
+        if (!seenResIds.contains(resId)) {
             val formattedName = brandKey.split(" ").joinToString(" ") { word ->
                 word.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
             }
@@ -1157,14 +895,7 @@ private fun getAllIcons(context: Context): List<IconItem> {
     addIcon("zemen bank", "Brand", R.drawable.ic_brand_zemen_bank)
     addIcon("zenith bank", "Brand", R.drawable.ic_brand_zenith_bank)
 
-    return icons
+        return icons.toImmutableList()
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.stickyItemHeader(
-    key: Any? = null,
-    contentType: Any? = null,
-    content: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit
-) {
-    stickyHeader(key = key, contentType = contentType, content = content)
 }

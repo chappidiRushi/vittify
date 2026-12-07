@@ -29,6 +29,7 @@ import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.engine.P2pSyncEngine
+import com.reddy.vittify.data.sync.qr.P2pPairingParser
 import com.reddy.vittify.data.sync.qr.QrCodeGenerator
 import com.reddy.vittify.data.sync.qr.QrCodeScanner
 import com.reddy.vittify.data.sync.security.P2pCryptoEngine
@@ -71,8 +72,6 @@ class OnBoardingViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "OnBoardingViewModel"
-        const val URI_SCHEME = "vittify"
-        const val URI_HOST = "sync"
     }
 
     private val sharedPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
@@ -114,13 +113,16 @@ class OnBoardingViewModel @Inject constructor(
                 notificationGranted = notifGranted,
                 nearbyGranted = nearbyGranted,
                 cameraGranted = cameraGranted,
-                hasPermission = smsGranted
+                smsDenied = if (smsGranted) false else it.smsDenied,
+                notificationDenied = if (notifGranted) false else it.notificationDenied,
+                nearbyDenied = if (nearbyGranted) false else it.nearbyDenied,
+                cameraDenied = if (cameraGranted) false else it.cameraDenied
             )
         }
     }
 
     fun onSmsPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(smsGranted = granted, hasPermission = granted) }
+        _uiState.update { it.copy(smsGranted = granted, smsDenied = !granted) }
         if (granted) {
             showToast(context.getString(R.string.perm_status_granted))
             viewModelScope.launch { userPreferencesRepository.updateSkippedSmsPermission(false) }
@@ -128,17 +130,17 @@ class OnBoardingViewModel @Inject constructor(
     }
 
     fun onNotificationPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(notificationGranted = granted) }
+        _uiState.update { it.copy(notificationGranted = granted, notificationDenied = !granted) }
         if (granted) showToast(context.getString(R.string.perm_status_granted))
     }
 
     fun onNearbyPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(nearbyGranted = granted) }
+        _uiState.update { it.copy(nearbyGranted = granted, nearbyDenied = !granted) }
         if (granted) showToast(context.getString(R.string.perm_status_granted))
     }
 
     fun onCameraPermissionResult(granted: Boolean) {
-        _uiState.update { it.copy(cameraGranted = granted) }
+        _uiState.update { it.copy(cameraGranted = granted, cameraDenied = !granted) }
         if (granted) showToast(context.getString(R.string.perm_status_granted))
     }
 
@@ -481,7 +483,7 @@ class OnBoardingViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, accountErrorMessage = null) }
+            _uiState.update { it.copy(accountErrorMessage = null) }
 
             val last4 = if (state.accountType == AccountType.WALLET) "wallet" else state.manualAccountLast4
             val balance = try { BigDecimal(state.manualAccountBalance) } catch (_: Exception) { BigDecimal.ZERO }
@@ -518,7 +520,6 @@ class OnBoardingViewModel @Inject constructor(
             }
 
             showToast("Account saved!")
-            _uiState.update { it.copy(isLoading = false) }
             nextStep()
         }
     }
@@ -531,7 +532,6 @@ class OnBoardingViewModel @Inject constructor(
             .onEach { prefs ->
                 _uiState.update { current ->
                     current.copy(
-                        hasSkippedPermission = prefs.hasSkippedSmsPermission,
                         isSampleDataSeeded = prefs.isSampleDataSeeded,
                         profileState = if (current.profileState.hasChanges) {
                             current.profileState
@@ -573,7 +573,9 @@ class OnBoardingViewModel @Inject constructor(
         viewModelScope.launch {
             val persistentUri = profile.editedProfileImageUri?.let { uri ->
                 if (uri.scheme == "content" || uri.scheme == "file") {
-                    ImageUtils.saveImageToInternalStorage(context, uri, "profile")
+                    withContext(Dispatchers.IO) {
+                        ImageUtils.saveImageToInternalStorage(context, uri, "profile")
+                    }
                 } else {
                     uri
                 }
@@ -589,42 +591,43 @@ class OnBoardingViewModel @Inject constructor(
     // ─── STEP 6: PARTNER SYNC ─────────────────────────────────────────────────
 
     private fun initPartnerState() {
-        var clusterId = p2pPreferences.getClusterId()
-        var keyBase64 = p2pPreferences.getSecretKeyBase64()
+        viewModelScope.launch(Dispatchers.Default) {
+            var clusterId = p2pPreferences.getClusterId()
+            var keyBase64 = p2pPreferences.getSecretKeyBase64()
 
-        if (clusterId.isNullOrBlank() || keyBase64.isNullOrBlank()) {
-            clusterId = "vittify-" + UUID.randomUUID().toString().take(8)
-            val secretKey = cryptoEngine.deriveKey(clusterId)
-            keyBase64 = cryptoEngine.keyToBase64(secretKey)
-            p2pPreferences.savePairingConfig(clusterId, keyBase64)
+            if (clusterId.isNullOrBlank() || keyBase64.isNullOrBlank()) {
+                clusterId = "vittify-" + UUID.randomUUID().toString().take(8)
+                val secretKey = cryptoEngine.deriveKey(clusterId)
+                keyBase64 = cryptoEngine.keyToBase64(secretKey)
+                p2pPreferences.savePairingConfig(clusterId, keyBase64)
+            }
+
+            val partnerId = p2pPreferences.getPartnerUserId()
+            val partnerName = p2pPreferences.getPartnerName()
+            val isPaired = !partnerId.isNullOrBlank()
+
+            _uiState.update {
+                it.copy(
+                    clusterId = clusterId,
+                    pairingCode = clusterId,
+                    isPartnerPaired = isPaired,
+                    partnerName = partnerName,
+                    partnerDeviceId = partnerId
+                )
+            }
+
+            generatePartnerQr(clusterId)
         }
-
-        val partnerId = p2pPreferences.getPartnerUserId()
-        val partnerName = p2pPreferences.getPartnerName()
-        val isPaired = !partnerId.isNullOrBlank()
-
-        _uiState.update {
-            it.copy(
-                clusterId = clusterId,
-                pairingCode = clusterId,
-                isPartnerPaired = isPaired,
-                partnerName = partnerName,
-                partnerDeviceId = partnerId
-            )
-        }
-
-        generatePartnerQr(clusterId, keyBase64)
     }
 
-    private fun generatePartnerQr(clusterId: String, keyBase64: String) {
+    private fun generatePartnerQr(clusterId: String) {
         val myDeviceId = p2pPreferences.getDeviceId()
         val myDeviceName = p2pPreferences.getDeviceName()
         viewModelScope.launch(Dispatchers.Default) {
-            val pairingUri = "$URI_SCHEME://$URI_HOST?cluster=$clusterId&deviceId=${Uri.encode(myDeviceId)}&name=${Uri.encode(myDeviceName)}"
+            _uiState.update { it.copy(isGeneratingQr = true) }
+            val pairingUri = P2pPairingParser.buildPairingUri(clusterId, myDeviceId, myDeviceName)
             val bitmap = QrCodeGenerator.generateQrBitmap(pairingUri, 600)
-            withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(qrBitmap = bitmap) }
-            }
+            _uiState.update { it.copy(qrBitmap = bitmap, isGeneratingQr = false) }
         }
     }
 
@@ -647,53 +650,19 @@ class OnBoardingViewModel @Inject constructor(
     }
 
     fun applyPairingInput(rawInput: String) {
-        val input = rawInput.trim()
         val ownCluster = _uiState.value.clusterId ?: p2pPreferences.getClusterId()
         val ownDeviceId = p2pPreferences.getDeviceId()
 
         p2pPreferences.setIsScannerDevice(true)
-        try {
-            val uri = Uri.parse(input)
-            val cluster = if (input.startsWith("$URI_SCHEME://$URI_HOST")) {
-                uri.getQueryParameter("cluster")
-            } else if (input.startsWith("vittify-")) {
-                input
-            } else {
-                uri.getQueryParameter("cluster") ?: input
-            }
-            val partnerDeviceId = if (input.startsWith("$URI_SCHEME://$URI_HOST")) {
-                uri.getQueryParameter("deviceId")
-            } else null
-            val partnerDeviceName = if (input.startsWith("$URI_SCHEME://$URI_HOST")) {
-                uri.getQueryParameter("name")
-            } else null
-
-            if ((!cluster.isNullOrBlank() && cluster == ownCluster) ||
-                (!partnerDeviceId.isNullOrBlank() && partnerDeviceId == ownDeviceId) ||
-                (input == ownCluster)
-            ) {
-                showToast("Cannot pair with yourself")
-                return
-            }
-
-            if (!cluster.isNullOrBlank()) {
-                val derivedKey = cryptoEngine.deriveKey(cluster)
-                val keyBase64 = cryptoEngine.keyToBase64(derivedKey)
-                pairWithCluster(cluster, keyBase64, partnerDeviceId, partnerDeviceName)
-                return
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error parsing QR/URI", e)
-        }
-
-        if (input == ownCluster) {
-            showToast("Cannot pair with yourself")
-            return
-        }
-
-        if (input.isNotBlank()) {
-            val key = cryptoEngine.deriveKey(input)
-            pairWithCluster(input, cryptoEngine.keyToBase64(key))
+        when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
+            is P2pPairingParser.ParseResult.SelfPairingError -> showToast("Cannot pair with yourself")
+            is P2pPairingParser.ParseResult.BlankInput -> Unit
+            is P2pPairingParser.ParseResult.Valid -> pairWithCluster(
+                clusterId = result.clusterId,
+                secretKeyBase64 = result.secretKeyBase64,
+                partnerDeviceId = result.partnerDeviceId,
+                partnerDeviceName = result.partnerDeviceName
+            )
         }
     }
 

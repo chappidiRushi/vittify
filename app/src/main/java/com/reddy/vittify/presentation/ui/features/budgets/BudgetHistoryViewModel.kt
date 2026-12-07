@@ -6,7 +6,7 @@ import com.reddy.vittify.data.database.entity.BudgetEntity
 import com.reddy.vittify.data.database.entity.BudgetPeriod
 import com.reddy.vittify.data.database.entity.BudgetType
 import com.reddy.vittify.data.repository.BudgetRepository
-import com.reddy.vittify.presentation.ui.components.BalancePoint
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,7 +38,7 @@ data class BudgetHistoryUiState(
     val isLoading: Boolean = false,
     val budget: BudgetEntity? = null,
     val periods: List<BudgetPeriodHistory> = emptyList(),
-    val chartPoints: List<BalancePoint> = emptyList(),
+    val chartPoints: List<VittifyChartPoint> = emptyList(),
     val error: String? = null
 )
 
@@ -70,10 +70,9 @@ class BudgetHistoryViewModel @Inject constructor(
                     }
 
                     val chartPoints = historyWithSpending.reversed().map {
-                        BalancePoint(
+                        VittifyChartPoint(
                             timestamp = it.startDate,
-                            balance = it.spent,
-                            currency = it.currency
+                            value = it.spent
                         )
                     }
 

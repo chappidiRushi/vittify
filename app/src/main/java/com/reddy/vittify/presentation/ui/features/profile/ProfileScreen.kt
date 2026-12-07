@@ -1,412 +1,306 @@
 package com.reddy.vittify.presentation.ui.features.profile
 
-import android.net.Uri
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.TrendingDown
-import androidx.compose.material.icons.automirrored.rounded.TrendingUp
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import coil3.compose.AsyncImage
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ProfileAvatarImage
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.icons.Calendar
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
+import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyDetailHeroSkeleton
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyTransactionPlatterSkeleton
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatStrip
+import com.reddy.vittify.presentation.ui.components.financial.VittifySummaryCard
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.icons.Edit2
 import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.LocalVittifyTokens
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.blue_dark
-import com.reddy.vittify.presentation.ui.theme.blue_light
-import com.reddy.vittify.presentation.ui.theme.green_dark
-import com.reddy.vittify.presentation.ui.theme.green_light
-import com.reddy.vittify.presentation.ui.theme.orange_dark
-import com.reddy.vittify.presentation.ui.theme.orange_light
-import com.reddy.vittify.presentation.ui.theme.red_dark
-import com.reddy.vittify.presentation.ui.theme.red_light
-import com.reddy.vittify.utils.CurrencyFormatter
-import dev.chrisbanes.haze.HazeState
+import com.reddy.vittify.presentation.ui.theme.VittifyTheme as AppVittifyTheme
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import java.math.BigDecimal
-import androidx.compose.ui.res.stringResource
+import kotlinx.collections.immutable.persistentListOf
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     onNavigateBack: () -> Unit,
     profileViewModel: ProfileViewModel = hiltViewModel()
 ) {
-    val state by profileViewModel.state.collectAsState()
-    val listState = rememberLazyListState()
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
+    val state by profileViewModel.state.collectAsStateWithLifecycle()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
-    Scaffold(
+    VittifyScreenScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        scrollBehavior = scrollBehavior,
+        isLoading = state.isLoading,
         topBar = {
-            CustomTitleTopAppBar(
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehaviorSmall,
-                title = stringResource(R.string.profile),
-                hazeState = hazeState,
-                hasBackButton = true,
-                hasActionButton = true,
-                navigationContent = { NavigationContent(onNavigateBack) },
-                actionContent = {
-                    val haptic = com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback()
-                    IconButton(
-                        onClick = {
-                            haptic.click()
-                            profileViewModel.toggleEditSheet()
-                        },
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onBackground
-                        ),
-                        shapes =  IconButtonDefaults.shapes(),
-                        modifier = Modifier.padding(end = 16.dp)
-                    ) {
-                        Icon(
-                            imageVector = Iconax.Edit2,
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.profile),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack,
+                    actions = {
+                        VittifyIconButton(
+                            icon = Iconax.Edit2,
                             contentDescription = stringResource(R.string.edit),
-                            modifier = Modifier.size(18.dp)
+                            variant = VittifyIconButtonVariant.Tonal,
+                            onClick = profileViewModel::toggleEditSheet
                         )
                     }
-                }
+                ),
+                scrollBehavior = scrollBehavior
             )
         },
-        containerColor = MaterialTheme.colorScheme.background
+        loadingContent = { ProfileLoadingSkeleton() }
     ) { innerPadding ->
         ProfileContent(
             state = state,
-            listState = listState,
-            contentPadding = innerPadding
+            onEditProfile = profileViewModel::toggleEditSheet,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
         )
     }
 
     if (state.isEditSheetOpen) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-            onDismissRequest = { profileViewModel.dismissEditSheet() },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = { BottomSheetDefaults.DragHandle() },
-        ) {
-            EditProfileSheet(
-                state = state.editState,
-                onNameChange = profileViewModel::updateEditUserName,
-                onProfileImageChange = profileViewModel::updateEditProfileImage,
-                onBackgroundColorChange = profileViewModel::updateEditProfileBackgroundColor,
-                onSave = profileViewModel::saveProfileChanges,
-                onCancel = profileViewModel::dismissEditSheet
-            )
-        }
+        EditProfileSheet(
+            editState = state.editState,
+            onNameChange = profileViewModel::updateEditUserName,
+            onImageChange = profileViewModel::updateEditProfileImage,
+            onBackgroundColorChange = profileViewModel::updateEditProfileBackgroundColor,
+            onSave = profileViewModel::saveProfileChanges,
+            onDismiss = profileViewModel::dismissEditSheet
+        )
     }
 }
 
 @Composable
-fun ProfileContent(
-    modifier: Modifier = Modifier,
-    state: ProfileScreenState,
-    listState: LazyListState,
-    contentPadding: PaddingValues = PaddingValues(0.dp),
-) {
-    Box(
-        modifier = Modifier.fillMaxSize()
-    ) {
-        LazyColumn(
-            state = listState,
-            modifier = modifier.fillMaxSize().overScrollVertical(),
-            contentPadding = PaddingValues(
-                start = Dimensions.Padding.content,
-                end = Dimensions.Padding.content,
-                top = Dimensions.Padding.content +
-                        contentPadding.calculateTopPadding()
-            ),
-            flingBehavior = rememberOverscrollFlingBehavior { listState },
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            item {
-                DisplayProfileImagesCard(
-                    profileImageUri = state.profileImageUri,
-                    profileBackgroundColor = state.profileBackgroundColor,
-                    state = state
-                )
-            }
-
-            item {
-                FinancialOverviewCard(
-                    netWorth = state.netWorth,
-                    income = state.totalIncome,
-                    expense = state.totalExpense,
-                    activeSubscriptions = state.activeSubscriptions,
-                    baseCurrency = state.baseCurrency
-                )
-            }
-        }
-    }
-
-}
-
-@Composable
-fun DisplayProfileImagesCard(
-    state: ProfileScreenState,
-    profileImageUri: Uri?,
-    profileBackgroundColor: Color,
-) {
-    Box(modifier = Modifier.fillMaxWidth().height(180.dp).clip(VittifyShapes.large)) {
-
-        Column(
-            modifier = Modifier.fillMaxSize().padding(0.dp, bottom = 20.dp).align(Alignment.BottomStart),
-            verticalArrangement = Arrangement.Bottom,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Profile Image
-            Box(
-                modifier = Modifier
-                    .size(90.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                    .background(profileBackgroundColor),
-                contentAlignment = Alignment.Center
-            ) {
-                ProfileAvatarImage(
-                    profileImageUri = profileImageUri,
-                    contentDescription = stringResource(R.string.profile),
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
-            Spacer(modifier = Modifier.height(Spacing.sm))
-            DisplayUserNameAndSubtitles(
-                userName = state.userName,
-                totalTransactions = state.totalTransactions
-            )
-        }
-
-
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun DisplayUserNameAndSubtitles(userName: String, totalTransactions: Int) {
+private fun ProfileLoadingSkeleton() {
+    val spacing = VittifyTheme.spacing
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = spacing.standard, vertical = spacing.standard),
+        verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = userName,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Spacer(modifier = Modifier.width(Spacing.sm))
-            val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-            val rotation by infiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(3000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "rotation"
-            )
-
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(rotation)
-                    .background(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = MaterialShapes.Cookie9Sided.toShape()
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Enabled",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.rotate(-rotation).size(12.dp)
-                )
-            }
-        }
-        Text(
-            text = stringResource(R.string.transactions_count_format, totalTransactions),
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
-        )
+        VittifyDetailHeroSkeleton()
+        VittifyTransactionPlatterSkeleton(count = 2)
     }
 }
 
 @Composable
-fun FinancialOverviewCard(
-    netWorth: BigDecimal,
-    income: BigDecimal,
-    expense: BigDecimal,
-    activeSubscriptions: Int,
-    baseCurrency: String,
+private fun ProfileContent(
+    state: ProfileScreenState,
+    onEditProfile: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = VittifyShapes.hero,
-        border = VittifySurface.platterBorder(),
-        colors = CardDefaults.cardColors(
-            containerColor = VittifySurface.platterContainerColor()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
+    val incomeLabel = stringResource(R.string.income)
+    val expenseLabel = stringResource(R.string.expense)
+    val monthlyFlowStats = remember(state.totalIncomeMoney, state.totalExpenseMoney, incomeLabel, expenseLabel) {
+        persistentListOf(
+            VittifyStatItem(label = incomeLabel, money = state.totalIncomeMoney),
+            VittifyStatItem(label = expenseLabel, money = state.totalExpenseMoney)
         )
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(
+            start = spacing.standard,
+            end = spacing.standard,
+            top = spacing.tight,
+            bottom = sizes.bottomBarHeight
+        ),
+        verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.financial_overview),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
+        item(key = "profile_identity") {
+            VittifyPlatter(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                shape = shapes.hero,
+                containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+                onClick = onEditProfile
             ) {
-                FinancialItem(
-                    label = stringResource(R.string.net_worth),
-                    value = CurrencyFormatter.formatCurrency(netWorth, baseCurrency),
-                    icon = Icons.Rounded.AccountBalance,
-                    color = green_light,
-                    iconColor = green_dark,
-                    modifier = Modifier.weight(1f)
-                )
-                FinancialItem(
-                    label = stringResource(R.string.upcoming),
-                    value =
-                        if (activeSubscriptions == 1) stringResource(R.string.active_subscriptions_singular)
-                        else stringResource(R.string.active_subscriptions_plural, activeSubscriptions),
-                    icon = Iconax.Calendar,
-                    color = orange_light,
-                    iconColor = orange_dark,
-                    modifier = Modifier.weight(1f)
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    VittifyProfileAvatar(
+                        profileImageUri = state.profileImageUri,
+                        backgroundColor = state.profileBackgroundColor,
+                        size = sizes.avatarLg,
+                        shape = shapes.hero,
+                        contentDescription = stringResource(R.string.profile),
+                        onClick = onEditProfile
+                    )
 
+                    Text(
+                        text = state.userName.ifBlank { stringResource(R.string.profile_default_user) },
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    VittifyChip(
+                        label = stringResource(R.string.transactions_count_format, state.totalTransactions),
+                        variant = VittifyChipVariant.StatusTag,
+                        leadingIcon = Icons.AutoMirrored.Rounded.ReceiptLong
+                    )
+                }
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                FinancialItem(
-                    label = stringResource(R.string.expense),
-                    value = CurrencyFormatter.formatCurrency(expense, baseCurrency),
-                    icon = Icons.AutoMirrored.Rounded.TrendingDown,
-                    color = red_light,
-                    iconColor = red_dark,
-                    modifier = Modifier.weight(1f)
-                )
-                FinancialItem(
-                    label = stringResource(R.string.income),
-                    value = CurrencyFormatter.formatCurrency(income, baseCurrency),
-                    icon = Icons.AutoMirrored.Rounded.TrendingUp,
-                    color = blue_light,
-                    iconColor = blue_dark,
-                    modifier = Modifier.weight(1f)
+        item(key = "profile_financial_header") {
+            VittifySectionHeader(title = stringResource(R.string.financial_overview))
+        }
+
+        item(key = "profile_net_worth") {
+            VittifySummaryCard(
+                title = stringResource(R.string.net_worth),
+                heroAmount = state.netWorthMoney,
+                subtitle = state.baseCurrency
+            )
+        }
+
+        item(key = "profile_monthly_flow") {
+            VittifyStatStrip(stats = monthlyFlowStats)
+        }
+
+        item(key = "profile_activity_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+                val subscriptionsLabel = if (state.activeSubscriptions == 1) {
+                    stringResource(R.string.active_subscriptions_singular)
+                } else {
+                    stringResource(R.string.active_subscriptions_plural, state.activeSubscriptions)
+                }
+
+                VittifyListItem(
+                    position = ListItemPosition.Top,
+                    onClick = onEditProfile,
+                    leading = {
+                        VittifyCategoryBadge(
+                            iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Edit),
+                            tone = VittifyBadgeTone.BLUE,
+                            badgeShape = VittifyBadgeShape.Squircle,
+                            badgeSize = sizes.categoryBadge,
+                            iconSize = sizes.iconMd
+                        )
+                    },
+                    headline = {
+                        Text(
+                            text = stringResource(R.string.edit_profile),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    supporting = {
+                        Text(
+                            text = stringResource(R.string.profile_customize_identity_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 )
 
+                VittifyListItem(
+                    position = ListItemPosition.Bottom,
+                    leading = {
+                        VittifyCategoryBadge(
+                            iconSpec = VittifyIconSpec.Vector(Icons.Rounded.CalendarMonth),
+                            tone = VittifyBadgeTone.ORANGE,
+                            badgeShape = VittifyBadgeShape.Squircle,
+                            badgeSize = sizes.categoryBadge,
+                            iconSize = sizes.iconMd
+                        )
+                    },
+                    headline = {
+                        Text(
+                            text = stringResource(R.string.upcoming),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    supporting = {
+                        Text(
+                            text = subscriptionsLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    trailing = {
+                        VittifyChip(
+                            label = state.activeSubscriptions.toString(),
+                            variant = VittifyChipVariant.StatusTag
+                        )
+                    }
+                )
             }
         }
     }
 }
 
+@Preview(showBackground = true)
 @Composable
-fun FinancialItem(
-    label: String,
-    value: String,
-    icon: ImageVector,
-    color: Color,
-    iconColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val tokens = LocalVittifyTokens.current
-    val itemShape = VittifyShapes.input
-    Row(
-        modifier = modifier.fillMaxWidth().background(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f * tokens.surfaceOpacity),
-            shape = itemShape
-        ).padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Box(
-            modifier =
-                Modifier.size(40.dp)
-                    .clip(itemShape)
-                    .background(color),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconColor,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Column {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        }
+private fun ProfileScreenPreview() {
+    AppVittifyTheme {
+        ProfileContent(
+            state = ProfileScreenState(
+                userName = "Rushi",
+                totalTransactions = 148,
+                netWorth = BigDecimal("482500.75"),
+                totalIncome = BigDecimal("85000"),
+                totalExpense = BigDecimal("32450"),
+                netWorthMoney = MoneyFormatter.format(BigDecimal("482500.75"), "INR", FinancialTone.INCOME),
+                totalIncomeMoney = MoneyFormatter.format(BigDecimal("85000"), "INR", FinancialTone.INCOME),
+                totalExpenseMoney = MoneyFormatter.format(BigDecimal("32450"), "INR", FinancialTone.EXPENSE),
+                activeSubscriptions = 4,
+                isLoading = false
+            ),
+            onEditProfile = {}
+        )
     }
 }

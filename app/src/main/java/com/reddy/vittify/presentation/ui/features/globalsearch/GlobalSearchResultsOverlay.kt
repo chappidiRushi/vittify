@@ -15,6 +15,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -22,11 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.R
-import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.data.database.entity.TransactionType
-import com.reddy.vittify.presentation.common.core.FinancialTone
-import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.IconProvider
 import com.reddy.vittify.presentation.ui.components.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
@@ -48,9 +44,6 @@ import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
 import com.reddy.vittify.presentation.ui.icons.Search
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import java.time.format.DateTimeFormatter
-
-private val SEARCH_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 @Composable
 fun GlobalSearchResultsOverlay(
@@ -148,14 +141,15 @@ private fun SearchResultsList(
         contentPadding = PaddingValues(top = spacing.tight, bottom = sizes.bottomBarHeight + spacing.hero)
     ) {
         if (results.accounts.isNotEmpty()) {
-            item(key = "header_accounts") {
+            item(key = "header_accounts", contentType = "header") {
                 VittifySectionHeader(
                     title = "${stringResource(R.string.global_search_accounts)} (${results.accounts.size})"
                 )
             }
             itemsIndexed(
                 items = results.accounts,
-                key = { _, it -> "acc_${it.bankName}_${it.accountLast4}" }
+                key = { _, it -> "acc_${it.bankName}_${it.accountLast4}" },
+                contentType = { _, _ -> "account_row" }
             ) { index, account ->
                 GlobalSearchAccountRow(
                     account = account,
@@ -166,7 +160,7 @@ private fun SearchResultsList(
         }
 
         if (results.transactions.isNotEmpty()) {
-            item(key = "header_transactions") {
+            item(key = "header_transactions", contentType = "header") {
                 VittifySectionHeader(
                     title = "${stringResource(R.string.global_search_transactions)} (${results.transactions.size})",
                     modifier = Modifier.padding(top = spacing.tight)
@@ -174,7 +168,8 @@ private fun SearchResultsList(
             }
             itemsIndexed(
                 items = results.transactions,
-                key = { _, it -> "tx_${it.id}" }
+                key = { _, it -> "tx_${it.id}" },
+                contentType = { _, _ -> "transaction_row" }
             ) { index, transaction ->
                 GlobalSearchTransactionRow(
                     transaction = transaction,
@@ -185,7 +180,7 @@ private fun SearchResultsList(
         }
 
         if (results.settings.isNotEmpty()) {
-            item(key = "header_settings") {
+            item(key = "header_settings", contentType = "header") {
                 VittifySectionHeader(
                     title = "${stringResource(R.string.global_search_settings)} (${results.settings.size})",
                     modifier = Modifier.padding(top = spacing.tight)
@@ -193,7 +188,8 @@ private fun SearchResultsList(
             }
             itemsIndexed(
                 items = results.settings,
-                key = { _, it -> "setting_${it.id}" }
+                key = { _, it -> "setting_${it.id}" },
+                contentType = { _, _ -> "setting_row" }
             ) { index, setting ->
                 GlobalSearchSettingRow(
                     setting = setting,
@@ -204,7 +200,7 @@ private fun SearchResultsList(
         }
 
         if (results.pages.isNotEmpty()) {
-            item(key = "header_pages") {
+            item(key = "header_pages", contentType = "header") {
                 VittifySectionHeader(
                     title = "${stringResource(R.string.global_search_pages)} (${results.pages.size})",
                     modifier = Modifier.padding(top = spacing.tight)
@@ -212,7 +208,8 @@ private fun SearchResultsList(
             }
             itemsIndexed(
                 items = results.pages,
-                key = { _, it -> "page_${it.id}" }
+                key = { _, it -> "page_${it.id}" },
+                contentType = { _, _ -> "page_row" }
             ) { index, page ->
                 GlobalSearchPageRow(
                     page = page,
@@ -226,31 +223,23 @@ private fun SearchResultsList(
 
 @Composable
 private fun GlobalSearchAccountRow(
-    account: AccountBalanceEntity,
+    account: GlobalSearchAccountUiItem,
     position: ListItemPosition,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val sizes = VittifyTheme.sizes
-    val iconSpec = resolveAccountIconSpec(
-        context = context,
-        bankName = account.bankName,
-        accountName = account.accountName,
-        iconResId = account.iconResId,
-        iconName = account.iconName,
-        isCreditCard = account.isCreditCard
-    )
-    val badgeTone = when {
-        account.isCreditCard -> VittifyBadgeTone.ORANGE
-        account.isWallet -> VittifyBadgeTone.PURPLE
-        else -> VittifyBadgeTone.BLUE
+    val iconSpec = remember(account.bankName, account.accountName, account.iconResId, account.iconName, account.isCreditCard) {
+        resolveAccountIconSpec(
+            context = context,
+            bankName = account.bankName,
+            accountName = account.accountName,
+            iconResId = account.iconResId,
+            iconName = account.iconName,
+            isCreditCard = account.isCreditCard
+        )
     }
-    val money = MoneyFormatter.format(
-        amount = account.balance,
-        currencyCode = account.currency,
-        tone = if (account.isCreditCard) FinancialTone.CREDIT else FinancialTone.NEUTRAL
-    )
 
     VittifyListItem(
         modifier = modifier,
@@ -259,7 +248,7 @@ private fun GlobalSearchAccountRow(
         leading = {
             VittifyCategoryBadge(
                 iconSpec = iconSpec,
-                tone = badgeTone,
+                tone = account.badgeTone,
                 badgeShape = VittifyBadgeShape.Squircle,
                 badgeSize = sizes.avatarSm,
                 iconSize = sizes.iconMd
@@ -290,7 +279,7 @@ private fun GlobalSearchAccountRow(
         },
         trailing = {
             VittifyMoneyText(
-                money = money,
+                money = account.money,
                 showDirection = false,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold
@@ -301,34 +290,22 @@ private fun GlobalSearchAccountRow(
 
 @Composable
 private fun GlobalSearchTransactionRow(
-    transaction: TransactionEntity,
+    transaction: GlobalSearchTransactionUiItem,
     position: ListItemPosition,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val sizes = VittifyTheme.sizes
-    val iconSpec = IconProvider.getIconForTransaction(
-        context = context,
-        merchantName = transaction.merchantName,
-        category = transaction.category,
-        subcategory = transaction.subcategory
-    ).toVittifyIconSpec()
-    val badgeTone = when (transaction.transactionType) {
-        TransactionType.INCOME -> VittifyBadgeTone.GREEN
-        TransactionType.EXPENSE -> VittifyBadgeTone.RED
-        TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
-        TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
-        TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
-        TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
+    val iconSpec = remember(transaction.merchantName, transaction.category, transaction.subcategory) {
+        IconProvider.getIconForTransaction(
+            context = context,
+            merchantName = transaction.merchantName,
+            category = transaction.category,
+            subcategory = transaction.subcategory
+        ).toVittifyIconSpec()
     }
-    val dateStr = transaction.dateTime.format(SEARCH_DATE_FORMATTER)
-    val categoryPart = transaction.category.ifEmpty { transaction.transactionType.name }
-    val money = MoneyFormatter.forTransaction(
-        amount = transaction.amount,
-        currencyCode = transaction.currency,
-        transactionType = transaction.transactionType
-    )
+    val categoryPart = transaction.category.ifEmpty { transaction.transactionTypeName }
 
     VittifyListItem(
         modifier = modifier,
@@ -337,7 +314,7 @@ private fun GlobalSearchTransactionRow(
         leading = {
             VittifyCategoryBadge(
                 iconSpec = iconSpec,
-                tone = badgeTone,
+                tone = transaction.badgeTone,
                 badgeShape = VittifyBadgeShape.Squircle,
                 badgeSize = sizes.avatarSm,
                 iconSize = sizes.iconMd
@@ -354,7 +331,7 @@ private fun GlobalSearchTransactionRow(
         },
         supporting = {
             Text(
-                text = "$categoryPart • $dateStr",
+                text = "$categoryPart • ${transaction.formattedDate}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -363,7 +340,7 @@ private fun GlobalSearchTransactionRow(
         },
         trailing = {
             VittifyMoneyText(
-                money = money,
+                money = transaction.money,
                 showDirection = true,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold
@@ -380,7 +357,6 @@ private fun GlobalSearchSettingRow(
     modifier: Modifier = Modifier
 ) {
     val sizes = VittifyTheme.sizes
-    val alpha = VittifyTheme.alpha
 
     VittifyListItem(
         modifier = modifier,
@@ -389,11 +365,10 @@ private fun GlobalSearchSettingRow(
         leading = {
             VittifyCategoryBadge(
                 iconSpec = VittifyIconSpec.Vector(setting.iconVector),
-                badgeShape = VittifyBadgeShape.Circle,
+                tone = setting.badgeTone,
+                badgeShape = VittifyBadgeShape.Squircle,
                 badgeSize = sizes.avatarSm,
-                iconSize = sizes.iconMd,
-                containerColorOverride = setting.iconBg.copy(alpha = alpha.divider),
-                contentColorOverride = setting.iconTint
+                iconSize = sizes.iconMd
             )
         },
         headline = {
@@ -446,11 +421,9 @@ private fun GlobalSearchPageRow(
             VittifyCategoryBadge(
                 iconSpec = VittifyIconSpec.Vector(page.iconVector),
                 tone = VittifyBadgeTone.BLUE,
-                badgeShape = VittifyBadgeShape.Circle,
+                badgeShape = VittifyBadgeShape.Squircle,
                 badgeSize = sizes.avatarSm,
-                iconSize = sizes.iconMd,
-                containerColorOverride = MaterialTheme.colorScheme.secondaryContainer,
-                contentColorOverride = MaterialTheme.colorScheme.secondary
+                iconSize = sizes.iconMd
             )
         },
         headline = {

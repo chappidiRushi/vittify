@@ -10,7 +10,7 @@ import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
-import com.reddy.vittify.presentation.ui.components.BalancePoint
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import com.reddy.vittify.utils.CurrencyFormatter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -254,10 +254,9 @@ class AccountDetailViewModel @Inject constructor(
                         ) ?: balance
                     } else balance
 
-                    BalancePoint(
+                    VittifyChartPoint(
                         timestamp = date.atStartOfDay(),
-                        balance = convertedBalance,
-                        currency = effectiveCurrency
+                        value = convertedBalance
                     )
                 }
             }.collectLatest { chartData ->

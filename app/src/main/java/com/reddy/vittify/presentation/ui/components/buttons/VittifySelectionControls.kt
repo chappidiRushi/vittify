@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -45,6 +46,7 @@ fun VittifyCheckbox(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    indeterminate: Boolean = false,
     checkedColor: Color = MaterialTheme.colorScheme.primary,
     uncheckedBorderColor: Color = MaterialTheme.colorScheme.outline,
     checkmarkColor: Color = MaterialTheme.colorScheme.onPrimary
@@ -56,7 +58,9 @@ fun VittifyCheckbox(
     val haptic = rememberAppHapticFeedback()
     val interactionSource = remember { MutableInteractionSource() }
 
+    val isActive = checked || indeterminate
     val effectiveCheckedColor = if (enabled) checkedColor else checkedColor.copy(alpha = alpha.disabled)
+    val effectiveIndeterminateColor = effectiveCheckedColor.copy(alpha = alpha.divider)
     val effectiveUncheckedBorder = if (enabled) {
         uncheckedBorderColor.copy(alpha = alpha.focusedBorder)
     } else {
@@ -64,17 +68,21 @@ fun VittifyCheckbox(
     }
 
     val backgroundColor by animateColorAsState(
-        targetValue = if (checked) effectiveCheckedColor else Color.Transparent,
+        targetValue = when {
+            checked -> effectiveCheckedColor
+            indeterminate -> effectiveIndeterminateColor
+            else -> Color.Transparent
+        },
         animationSpec = motion.snappyColorSpec,
         label = "checkbox_bg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (checked) effectiveCheckedColor else effectiveUncheckedBorder,
+        targetValue = if (isActive) effectiveCheckedColor else effectiveUncheckedBorder,
         animationSpec = motion.snappyColorSpec,
         label = "checkbox_border"
     )
     val checkScale by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
+        targetValue = if (isActive) 1f else 0f,
         animationSpec = motion.snappyFloatSpec,
         label = "checkbox_scale"
     )
@@ -88,7 +96,11 @@ fun VittifyCheckbox(
             )
             .semantics {
                 role = Role.Checkbox
-                toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
+                toggleableState = when {
+                    checked -> ToggleableState.On
+                    indeterminate -> ToggleableState.Indeterminate
+                    else -> ToggleableState.Off
+                }
             }
             .clickable(
                 enabled = enabled,
@@ -117,9 +129,9 @@ fun VittifyCheckbox(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = if (!checked && indeterminate) Icons.Rounded.Remove else Icons.Rounded.Check,
                 contentDescription = null,
-                tint = checkmarkColor,
+                tint = if (!checked && indeterminate) effectiveCheckedColor else checkmarkColor,
                 modifier = Modifier
                     .size(sizes.iconXs)
                     .scale(checkScale)

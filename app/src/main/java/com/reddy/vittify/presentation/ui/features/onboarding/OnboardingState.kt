@@ -1,12 +1,14 @@
 package com.reddy.vittify.presentation.ui.features.onboarding
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.R
 import com.reddy.vittify.data.cloud.CloudFileInfo
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.presentation.ui.features.accounts.AccountType
 import com.reddy.vittify.presentation.ui.features.profile.EditProfileState
 
+@Immutable
 data class OnBoardingUiState(
     val currentStep: Int = 1,
     val totalSteps: Int = 6,
@@ -23,8 +25,6 @@ data class OnBoardingUiState(
     val notificationDenied: Boolean = false,
     val nearbyDenied: Boolean = false,
     val cameraDenied: Boolean = false,
-    val hasPermission: Boolean = false,
-    val hasSkippedPermission: Boolean = false,
 
     // Step 3: Data Recovery (Cloud & Local)
     val isGoogleDriveSignedIn: Boolean = false,
@@ -56,8 +56,6 @@ data class OnBoardingUiState(
     val accountErrorMessage: String? = null,
     val accounts: List<AccountBalanceEntity> = emptyList(),
     val mainAccountKey: String? = null,
-    val selectedAccountsForMerge: Set<String> = emptySet(),
-    val isScanning: Boolean = false,
 
     // Step 5: Profile Customization
     val profileState: EditProfileState = EditProfileState(),
@@ -71,9 +69,7 @@ data class OnBoardingUiState(
     val partnerName: String? = null,
     val partnerDeviceId: String? = null,
     val pairingInput: String = "",
-    val partnerSyncStatusMessage: String? = null,
 
     // Global UI Feedback
-    val isLoading: Boolean = false,
     val onboardingFinished: Boolean = false
 )

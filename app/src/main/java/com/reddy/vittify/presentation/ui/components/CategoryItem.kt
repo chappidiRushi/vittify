@@ -5,21 +5,35 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.core.graphics.toColorInt
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
-import com.reddy.vittify.presentation.ui.features.categories.SubcategoryRow
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun CategoryItem(
     category: CategoryEntity,
@@ -31,62 +45,65 @@ fun CategoryItem(
     shape: CornerBasedShape? = null,
     modifier: Modifier = Modifier
 ) {
-    val showAddButton = showAddSubcategoryButton
     val spacing = VittifyTheme.spacing
-    val sizes = VittifyTheme.sizes
 
-    VittifyCard(
+    VittifyPlatter(
         modifier = modifier.fillMaxWidth(),
         onClick = onClick,
-        shape = shape,
-        contentPadding = spacing.none
+        shape = shape ?: VittifyTheme.shapes.platter,
+        contentPadding = PaddingValues(spacing.none)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(spacing.standard),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(spacing.standard),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Category with Icon
                 CategoryChip(
                     category = category,
                     onClick = onClick,
                     showText = true,
                     modifier = Modifier.weight(1f)
                 )
-
-                // Subcategory Add Button
-                if (showAddButton) {
-                    FilledTonalIconButton(
+                if (showAddSubcategoryButton) {
+                    VittifyIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Add Subcategory",
                         onClick = onAddSubcategory,
-                        modifier = Modifier.size(sizes.minTouchTarget),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "Add Subcategory",
-                            modifier = Modifier.size(sizes.iconMd)
-                        )
-                    }
+                        variant = VittifyIconButtonVariant.Tonal,
+                        tintOverride = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 
-            // Subcategory Row (horizontal chips)
             AnimatedVisibility(
                 visible = subcategories.isNotEmpty(),
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
-                SubcategoryRow(
-                    subcategories = subcategories,
-                    onSubcategoryClick = onEditSubcategory,
-                    onAddClick = onAddSubcategory,
-                    modifier = Modifier.padding(bottom = spacing.micro),
-                    showAddButton = false
-                )
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = spacing.tight),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                    contentPadding = PaddingValues(horizontal = spacing.standard)
+                ) {
+                    items(subcategories, key = { it.id }) { sub ->
+                        val subColor = remember(sub.color) {
+                            runCatching { Color(sub.color.toColorInt()) }.getOrNull()
+                        }
+                        VittifyChip(
+                            label = sub.name,
+                            variant = VittifyChipVariant.Action,
+                            accentColor = subColor,
+                            compact = true,
+                            onClick = { onEditSubcategory(sub) }
+                        )
+                    }
+                }
             }
+
             if (subcategories.isEmpty() && showAddSubcategoryButton) {
                 Spacer(modifier = Modifier.height(spacing.micro))
             }

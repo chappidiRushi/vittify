@@ -1,7 +1,9 @@
 package com.reddy.vittify.presentation.ui.features.sync
 
+import androidx.compose.runtime.Immutable
 import com.reddy.parser.core.ParsedTransaction
 
+@Immutable
 data class SyncMessageItem(
     val id: String,
     val parsedTransaction: ParsedTransaction,
@@ -10,4 +12,3 @@ data class SyncMessageItem(
     val timestamp: Long,
     val isSelected: Boolean = true
 )
-

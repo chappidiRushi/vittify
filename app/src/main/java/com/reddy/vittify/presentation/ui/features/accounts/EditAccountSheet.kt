@@ -1,53 +1,29 @@
 package com.reddy.vittify.presentation.ui.features.accounts
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pin
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,41 +31,53 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.core.graphics.toColorInt
 import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.presentation.effects.BlurredAnimatedVisibility
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.ColorPickerContent
-import com.reddy.vittify.presentation.ui.components.CurrencyBottomSheet
-import com.reddy.vittify.presentation.ui.components.DeleteAccountDialog
-import com.reddy.vittify.presentation.ui.features.categories.IconSelector
-import com.reddy.vittify.presentation.ui.icons.Bag
-import com.reddy.vittify.presentation.ui.icons.Card
-import com.reddy.vittify.presentation.ui.icons.DollarCircle
-import com.reddy.vittify.presentation.ui.icons.Edit2
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.Information
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import com.reddy.vittify.presentation.ui.icons.Wallet3
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.BrandIcons
+import com.reddy.vittify.presentation.common.mappers.mapAccountToCardModel
+import com.reddy.vittify.presentation.ui.components.CurrencyBottomSheet
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.financial.VittifyAccountCard
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.resolveAccountIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyConfirmDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyIconPickerSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyNumberPadSheet
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 import com.reddy.vittify.utils.IconResolutionUtils
+import kotlinx.collections.immutable.persistentListOf
 import java.math.BigDecimal
+import java.time.LocalDateTime
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+private enum class AccountEditorKind {
+    BANK,
+    CREDIT_CARD,
+    WALLET
+}
+
 @Composable
 fun EditAccountSheet(
     account: AccountBalanceEntity? = null,
@@ -97,7 +85,42 @@ fun EditAccountSheet(
     defaultCurrency: String = "INR",
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
-    onSave: (bankName: String,
+    onSave: (
+        bankName: String,
+        balance: BigDecimal,
+        accountLast4: String,
+        iconResId: Int,
+        iconName: String,
+        colorHex: String,
+        isCreditCard: Boolean,
+        isWallet: Boolean,
+        creditLimit: BigDecimal?,
+        currency: String,
+        customId: String?
+    ) -> Unit
+) {
+    AccountEditorContent(
+        account = account,
+        defaultCurrency = defaultCurrency,
+        onDelete = onDelete,
+        onSave = onSave
+    )
+}
+
+/**
+ * Shared tokenized account add/edit form used by both [EditAccountSheet] and [AddAccountScreen].
+ */
+@Composable
+fun AccountEditorContent(
+    modifier: Modifier = Modifier,
+    account: AccountBalanceEntity? = null,
+    defaultCurrency: String = "INR",
+    showHeaderTitle: Boolean = true,
+    errorBanner: String? = null,
+    infoBanner: String? = null,
+    onDelete: (() -> Unit)? = null,
+    onSave: (
+        bankName: String,
         balance: BigDecimal,
         accountLast4: String,
         iconResId: Int,
@@ -111,24 +134,29 @@ fun EditAccountSheet(
     ) -> Unit
 ) {
     val context = LocalContext.current
-    var bankName by remember { mutableStateOf(account?.bankName ?: "") }
-    var balance by remember { mutableStateOf(account?.balance ?: BigDecimal.ZERO) }
-    var creditLimit by remember { mutableStateOf(account?.creditLimit ?: BigDecimal.ZERO) }
-    var isCreditCard by remember { mutableStateOf(account?.isCreditCard ?: false) }
-    var isWallet by remember { mutableStateOf(account?.isWallet ?: false) }
-    var accountLast4 by remember { mutableStateOf(account?.accountLast4 ?: "") }
-    var customId by remember { mutableStateOf(account?.customId ?: "") }
-    var selectedCurrency by remember { mutableStateOf(account?.currency ?: defaultCurrency) }
-    var iconResId by remember {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+
+    var bankName by remember(account) { mutableStateOf(account?.bankName ?: "") }
+    var balance by remember(account) { mutableStateOf(account?.balance ?: BigDecimal.ZERO) }
+    var creditLimit by remember(account) { mutableStateOf(account?.creditLimit ?: BigDecimal.ZERO) }
+    var isCreditCard by remember(account) { mutableStateOf(account?.isCreditCard ?: false) }
+    var isWallet by remember(account) { mutableStateOf(account?.isWallet ?: false) }
+    var accountLast4 by remember(account) { mutableStateOf(account?.accountLast4 ?: "") }
+    var customId by remember(account) { mutableStateOf(account?.customId ?: "") }
+    var selectedCurrency by remember(account, defaultCurrency) {
+        mutableStateOf(account?.currency ?: defaultCurrency)
+    }
+    var iconResId by remember(account) {
         mutableStateOf(
-            if (account?.iconResId != 0 && account?.iconResId != null) account.iconResId
+            if (account?.iconResId != null && account.iconResId != 0) account.iconResId
             else R.drawable.type_finance_bank
         )
     }
-    var iconName by remember {
+    var iconName by remember(account) {
         mutableStateOf(account?.iconName ?: IconResolutionUtils.resIdToName(context, iconResId))
     }
-    var colorHex by remember { mutableStateOf(account?.color ?: "#33B5E5") }
+    var colorHex by remember(account) { mutableStateOf(account?.color ?: "#33B5E5") }
 
     var showNumberPad by remember { mutableStateOf(false) }
     var editingCreditLimit by remember { mutableStateOf(false) }
@@ -136,48 +164,77 @@ fun EditAccountSheet(
     var showCurrencySheet by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
 
+    val selectedKind = when {
+        isWallet -> AccountEditorKind.WALLET
+        isCreditCard -> AccountEditorKind.CREDIT_CARD
+        else -> AccountEditorKind.BANK
+    }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val previewEntity = remember(
+        bankName,
+        balance,
+        creditLimit,
+        isCreditCard,
+        isWallet,
+        accountLast4,
+        selectedCurrency,
+        iconResId,
+        iconName,
+        colorHex,
+        context
+    ) {
+        AccountBalanceEntity(
+            bankName = bankName.ifBlank { context.getString(R.string.preview_bank_name) },
+            accountLast4 = accountLast4.ifBlank { "0000" },
+            balance = balance,
+            timestamp = LocalDateTime.now(),
+            isCreditCard = isCreditCard,
+            isWallet = isWallet,
+            creditLimit = if (isCreditCard) creditLimit else null,
+            currency = selectedCurrency,
+            iconResId = iconResId,
+            iconName = iconName,
+            color = colorHex
+        )
+    }
+    val previewCardModel = remember(previewEntity, context) {
+        mapAccountToCardModel(context, previewEntity)
+    }
+
+    val currencySymbol = remember(selectedCurrency) {
+        CurrencyFormatter.getCurrencySymbol(selectedCurrency)
+    }
 
     if (showNumberPad) {
-        com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-            onDismissRequest = { showNumberPad = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
-        ) {
-            NumberPad(
-                initialValue = if (editingCreditLimit) creditLimit.toString() else balance.toString(),
-                onDone = {
-                    if (editingCreditLimit) {
-                        creditLimit = it.toBigDecimalOrNull() ?: BigDecimal.ZERO
-                    } else {
-                        balance = it.toBigDecimalOrNull() ?: BigDecimal.ZERO
-                    }
-                    showNumberPad = false
-                    },
-                title = if (editingCreditLimit) stringResource(R.string.enter_credit_limit) 
-                        else if (account == null) stringResource(R.string.enter_amount) 
-                        else stringResource(R.string.update_amount)
-            )
-        }
+        VittifyNumberPadSheet(
+            title = if (editingCreditLimit) {
+                stringResource(R.string.enter_credit_limit)
+            } else if (account == null) {
+                stringResource(R.string.enter_amount)
+            } else {
+                stringResource(R.string.update_amount)
+            },
+            initialValue = if (editingCreditLimit) creditLimit.toPlainString() else balance.toPlainString(),
+            currencyCode = selectedCurrency,
+            currencySymbol = currencySymbol,
+            tone = if (isCreditCard && !editingCreditLimit) FinancialTone.CREDIT else FinancialTone.NEUTRAL,
+            onDone = { value ->
+                val parsed = value.toBigDecimalOrNull() ?: BigDecimal.ZERO
+                if (editingCreditLimit) creditLimit = parsed else balance = parsed
+            },
+            onDismissRequest = { showNumberPad = false }
+        )
     }
 
     if (showIconSelector) {
-        com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-            onDismissRequest = { showIconSelector = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            dragHandle = { BottomSheetDefaults.DragHandle() }
-        ) {
-            IconSelector(
-                selectedIconName = iconName,
-                onIconSelected = { name ->
-                    iconName = name
-                    iconResId = IconResolutionUtils.nameToResId(context, name)
-                    showIconSelector = false
-                }
-            )
-        }
+        VittifyIconPickerSheet(
+            selectedIconName = iconName,
+            onIconSelected = { name ->
+                iconName = name
+                iconResId = IconResolutionUtils.nameToResId(context, name)
+            },
+            onDismissRequest = { showIconSelector = false }
+        )
     }
 
     if (showCurrencySheet) {
@@ -191,97 +248,81 @@ fun EditAccountSheet(
         )
     }
 
-
     if (showDeleteConfirmation) {
-        DeleteAccountDialog(
-            bankName = bankName,
-            accountLast4 = accountLast4,
-            accountIcon = iconResId,
-            accountColor = colorHex,
-            isCreditCard = isCreditCard,
-            isWallet = isWallet,
-            onDismiss = { showDeleteConfirmation = false },
-            onDelete = {
-                onDelete?.invoke()
+        VittifyConfirmDialog(
+            title = stringResource(R.string.delete_account_desc),
+            message = "Delete ${bankName.ifBlank { "this account" }} (${accountLast4.ifBlank { "account" }})?",
+            confirmLabel = stringResource(R.string.delete),
+            dismissLabel = stringResource(R.string.cancel),
+            tone = VittifyDialogTone.Destructive,
+            onConfirm = {
                 showDeleteConfirmation = false
-            }
+                onDelete?.invoke()
+            },
+            onDismiss = { showDeleteConfirmation = false }
         )
     }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .imePadding()
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.md, vertical = Spacing.md),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = spacing.standard, vertical = spacing.standard),
+        verticalArrangement = Arrangement.spacedBy(spacing.section)
+    ) {
+        if (showHeaderTitle) {
             Text(
                 text = if (account == null) stringResource(R.string.add_account_title) else stringResource(R.string.edit_account_title),
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
             )
+        }
 
-            // Account Type Selection
-            if (account == null) {
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    SegmentedButton(
-                        selected = !isCreditCard && !isWallet,
-                        onClick = { 
+        if (!infoBanner.isNullOrBlank()) {
+            VittifyInlineBanner(
+                message = infoBanner,
+                tone = VittifyBannerTone.Info
+            )
+        }
+        if (!errorBanner.isNullOrBlank()) {
+            VittifyInlineBanner(
+                message = errorBanner,
+                tone = VittifyBannerTone.Error
+            )
+        }
+
+        if (account == null) {
+            VittifySegmentedSwitcher(
+                options = persistentListOf(
+                    VittifySwitcherOption(AccountEditorKind.BANK, stringResource(R.string.type_bank), Icons.Rounded.AccountBalance),
+                    VittifySwitcherOption(AccountEditorKind.CREDIT_CARD, stringResource(R.string.type_card), Icons.Rounded.CreditCard),
+                    VittifySwitcherOption(AccountEditorKind.WALLET, stringResource(R.string.type_wallet), Icons.Rounded.Wallet)
+                ),
+                selected = selectedKind,
+                onSelect = { kind ->
+                    when (kind) {
+                        AccountEditorKind.BANK -> {
                             if (isWallet) {
-                                // Clear fields if coming from Wallet
                                 bankName = ""
                                 accountLast4 = ""
                                 iconResId = R.drawable.type_finance_bank
+                                iconName = IconResolutionUtils.resIdToName(context, iconResId)
                                 colorHex = "#33B5E5"
                             }
                             isCreditCard = false
-                            isWallet = false 
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        colors = SegmentedButtonDefaults.colors(
-                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                            inactiveBorderColor = Color.Transparent,
-                            activeBorderColor = Color.Transparent
-                        ),
-                        icon = {}
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AccountBalance, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.type_bank))
+                            isWallet = false
                         }
-                    }
-                    SegmentedButton(
-                        selected = isCreditCard,
-                        onClick = { 
+                        AccountEditorKind.CREDIT_CARD -> {
+                            if (isWallet) {
+                                bankName = ""
+                                accountLast4 = ""
+                            }
                             isCreditCard = true
-                            isWallet = false 
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        colors = SegmentedButtonDefaults.colors(
-                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                            inactiveBorderColor = Color.Transparent,
-                            activeBorderColor = Color.Transparent
-                        ),
-                        icon = {}
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Iconax.Card, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.type_card))
+                            isWallet = false
                         }
-                    }
-                    SegmentedButton(
-                        selected = isWallet,
-                        onClick = { 
+                        AccountEditorKind.WALLET -> {
                             isWallet = true
                             isCreditCard = false
                             accountLast4 = "wallet"
@@ -289,575 +330,180 @@ fun EditAccountSheet(
                             iconName = "type_finance_dollar_banknote"
                             iconResId = R.drawable.type_finance_dollar_banknote
                             colorHex = "#8BC34A"
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        colors = SegmentedButtonDefaults.colors(
-                            inactiveContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            inactiveContentColor = MaterialTheme.colorScheme.onSurface,
-                            inactiveBorderColor = Color.Transparent,
-                            activeBorderColor = Color.Transparent
-                        ),
-                        icon = {}
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Iconax.Wallet3, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.type_wallet))
                         }
                     }
                 }
-            }
-
-            // Preview Section
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                PreviewAccountCard(
-                    bankName = bankName.ifEmpty { stringResource(R.string.preview_bank_name) },
-                    balance = balance,
-                    accountLast4 = accountLast4.ifEmpty { "0000" },
-                    iconResId = iconResId,
-                    iconName = iconName,
-                    colorHex = colorHex,
-                    currency = selectedCurrency,
-                    isCreditCard = isCreditCard,
-                    isWallet = isWallet,
-                    creditLimit = creditLimit
-                )
-                Text(
-                    text = stringResource(R.string.preview_label),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                )
-            }
-
-            // Input Fields
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Icon Button
-                    Box(
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clickable { showIconSelector = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        BrandIcon(
-                            merchantName = bankName,
-                            size = 56.dp,
-                            accountIconResId = iconResId,
-                            accountIconName = iconName,
-                            accountColorHex = colorHex
-                        )
-                        // Edit badge
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .size(24.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.primary,
-                                    CircleShape
-                                )
-                                .border(
-                                    2.dp,
-                                    MaterialTheme.colorScheme.surface,
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Iconax.Edit2,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp),
-                                tint = MaterialTheme.colorScheme.onPrimary
-                            )
-                        }
-                    }
-                    // Balance/Outstanding Input
-                    Surface(
-                        onClick = { 
-                            editingCreditLimit = false
-                            showNumberPad = true 
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Leading Icon
-                            Icon(
-                                imageVector = Iconax.Wallet3,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            // Label and Value
-                            Column(verticalArrangement = Arrangement.Center) {
-                                Text(
-                                    text = if (isCreditCard) stringResource(R.string.outstanding_label) else stringResource(R.string.balance_label),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = CurrencyFormatter.formatCurrency(
-                                        balance,
-                                        selectedCurrency
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (isCreditCard) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    
-                    // Credit Limit Input
-                    Surface(
-                        onClick = { 
-                            editingCreditLimit = true
-                            showNumberPad = true 
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Iconax.Card,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-
-                            Spacer(modifier = Modifier.width(16.dp))
-
-                            Column(verticalArrangement = Arrangement.Center) {
-                                Text(
-                                    text = stringResource(R.string.credit_limit_label),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = CurrencyFormatter.formatCurrency(
-                                        creditLimit,
-                                        selectedCurrency
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-
-                    // Available Credit Tip
-                    val availableCredit = creditLimit - balance
-                    val utilization = if (creditLimit > BigDecimal.ZERO) {
-                        ((balance.toDouble() / creditLimit.toDouble()) * 100).toInt()
-                    } else 0
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
-                        ),
-                        shape = MaterialTheme.shapes.medium
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(Spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                        ) {
-                            Icon(
-                                Iconax.Information,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.available_credit_label, CurrencyFormatter.formatCurrency(availableCredit, selectedCurrency)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                                Text(
-                                    text = stringResource(R.string.utilization_label, utilization),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Bank Name Row
-                TextField(
-                    value = bankName,
-                    onValueChange = { newName ->
-                        bankName = newName
-                        val matchedIcon = BrandIcons.getIconResource(newName)
-                        if (matchedIcon != null) {
-                            iconResId = matchedIcon
-                            iconName = IconResolutionUtils.resIdToName(context, matchedIcon)
-                            val matchedColor = BrandIcons.getBrandColor(newName)
-                            if (matchedColor != null) {
-                                colorHex = matchedColor
-                            }
-                        }
-                    },
-                    label = { Text(if (isWallet) stringResource(R.string.wallet_name_label) else stringResource(R.string.bank_name_label), fontWeight = FontWeight.SemiBold) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = VittifyShapes.scaled(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = 4.dp,
-                        bottomEnd = 4.dp
-                    ),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                        unfocusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                            0.7f
-                        )
-                    ),
-                    leadingIcon = { Icon(Iconax.Edit2, contentDescription = null)
-                    }
-                )
- 
-                if (!isWallet) {
-                    TextField(
-                        value = accountLast4,
-                        onValueChange = { if (it.length <= 4 && it.all { char -> char.isDigit() })
-                            accountLast4 = it },
-                        label = { Text(stringResource(R.string.account_number_last_4_label), fontWeight = FontWeight.SemiBold) },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text(stringResource(R.string.placeholder_last_4_digits)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = VittifyShapes.scaled(4.dp),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                            unfocusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                0.7f
-                            )
-                        ),
-                        leadingIcon = { Icon(Icons.Rounded.Pin, contentDescription = null) }
-                )
-            }
-
-            // Custom Account Identifier (Alias)
-            TextField(
-                value = customId,
-                onValueChange = { customId = it },
-                label = { Text(stringResource(R.string.custom_account_id_label), fontWeight = FontWeight.SemiBold) },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.custom_account_id_placeholder)) },
-                singleLine = true,
-                shape = VittifyShapes.scaled(4.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                    unfocusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    focusedLabelColor = MaterialTheme.colorScheme.primary,
-                    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(0.7f)
-                ),
-                leadingIcon = { Icon(Iconax.Information, contentDescription = null) }
             )
-
-            // Currency Selection
-                val currencyInteractionSource = remember { MutableInteractionSource() }
-                TextField(
-                    value = "$selectedCurrency (${CurrencyFormatter.getCurrencySymbol(selectedCurrency)})",
-                    onValueChange = {},
-                    label = { Text(stringResource(R.string.currency_label), fontWeight = FontWeight.SemiBold) },
-                    readOnly = true,
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = currencyInteractionSource,
-                            indication = null
-                        ) {
-                            showCurrencySheet = true
-                        },
-                    shape = VittifyShapes.scaled(
-                        topStart = 4.dp,
-                        topEnd = 4.dp,
-                        bottomStart = 16.dp,
-                        bottomEnd = 16.dp
-                    ),
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                        unfocusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(0.7f),
-                        disabledContainerColor = VittifySurface.surfaceContainerLowColor(),
-                        disabledIndicatorColor = Color.Transparent,
-                        disabledLabelColor = MaterialTheme.colorScheme.primary,
-                        disabledTextColor = MaterialTheme.colorScheme.onSurface,
-                        disabledTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ),
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Iconax.DollarCircle,
-                            contentDescription = null
-                        )
-                    },
-                    trailingIcon = {
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.select_currency))
-                    },
-                    enabled = false
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Color Picker Section
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = VittifyShapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = VittifySurface.surfaceContainerLowColor()
-                    ),
-                    border = VittifySurface.platterBorder()
-                ) {
-                    Column{
-                        ColorPickerContent(
-                            initialColor = colorHex.toColorInt(),
-                            onColorChanged = { colorInt ->
-                                colorHex = String.format("#%06X", 0xFFFFFF and colorInt)
-                            }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(80.dp))
         }
 
-        // Action Buttons at Bottom
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            MaterialTheme.colorScheme.surface,
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                )
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            contentAlignment = Alignment.BottomCenter
-        ) {
+        VittifyAccountCard(
+            model = previewCardModel,
+            isCompactCarouselTile = false
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                // Delete button (only for existing accounts)
-                if (onDelete != null && account != null) {
-                    OutlinedButton(
-                        onClick = { showDeleteConfirmation = true },
-                        modifier = Modifier.height(56.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = MaterialTheme.colorScheme.error
+                val badgeBg = runCatching { Color(colorHex.toColorInt()) }
+                    .getOrElse { MaterialTheme.colorScheme.primaryContainer }
+                Box(
+                    modifier = Modifier.clickable { showIconSelector = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    VittifyCategoryBadge(
+                        iconSpec = resolveAccountIconSpec(
+                            context = context,
+                            bankName = bankName,
+                            iconResId = iconResId,
+                            iconName = iconName,
+                            isCreditCard = isCreditCard
                         ),
-                        border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    MaterialTheme.colorScheme.error,
-                                    MaterialTheme.colorScheme.error
-                                )
-                            )
-                        ),
-                        shape = MaterialTheme.shapes.extraExtraLarge
-                    ) {
-                        Icon(
-                            imageVector = Iconax.Bag,
-                            contentDescription = stringResource(R.string.delete_account_desc)
-                        )
-                    }
+                        tone = VittifyBadgeTone.BLUE,
+                        badgeShape = VittifyBadgeShape.Squircle,
+                        badgeSize = sizes.fabSize,
+                        iconSize = sizes.iconXl,
+                        containerColorOverride = badgeBg.copy(alpha = VittifyTheme.alpha.badgeContainer)
+                    )
                 }
- 
-                // Save button
-                Button(
+
+                VittifyPickerField(
+                    label = if (isCreditCard) stringResource(R.string.outstanding_label) else stringResource(R.string.balance_label),
+                    value = MoneyFormatter.format(balance, selectedCurrency).formattedFull,
+                    placeholder = stringResource(R.string.enter_amount),
+                    leadingIcon = Icons.Rounded.Wallet,
                     onClick = {
-                        onSave(
-                            bankName,
-                            balance,
-                            accountLast4,
-                            iconResId,
-                            iconName,
-                            colorHex,
-                            isCreditCard,
-                            isWallet,
-                            if (isCreditCard) creditLimit else null,
-                            selectedCurrency,
-                            customId.ifBlank { null }
-                        )
+                        editingCreditLimit = false
+                        showNumberPad = true
                     },
-                    enabled = bankName.isNotBlank() && (isWallet || accountLast4.length == 4),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp),
-                    shape = MaterialTheme.shapes.extraExtraLarge
-                ) {
-                    Text(
-                        text = if (account == null) stringResource(R.string.add_account_title) else stringResource(R.string.save_changes),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (isCreditCard) {
+                VittifyPickerField(
+                    label = stringResource(R.string.credit_limit_label),
+                    value = CurrencyFormatter.formatCurrency(creditLimit, selectedCurrency),
+                    placeholder = stringResource(R.string.credit_limit_label),
+                    leadingIcon = Icons.Rounded.CreditCard,
+                    onClick = {
+                        editingCreditLimit = true
+                        showNumberPad = true
+                    }
+                )
+                if (creditLimit > BigDecimal.ZERO) {
+                    val available = creditLimit - balance
+                    val utilization = ((balance.toDouble() / creditLimit.toDouble()) * 100).toInt()
+                    VittifyInlineBanner(
+                        title = "${stringResource(R.string.label_available)}: ${CurrencyFormatter.formatCurrency(available, selectedCurrency)}",
+                        message = stringResource(R.string.utilization_label, utilization),
+                        tone = if (utilization > 70) VittifyBannerTone.Warning else VittifyBannerTone.Info
                     )
                 }
             }
-        }
-    }
-}
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun PreviewAccountCard(
-    bankName: String,
-    balance: BigDecimal,
-    accountLast4: String,
-    iconResId: Int,
-    iconName: String,
-    colorHex: String,
-    currency: String,
-    isCreditCard: Boolean = false,
-    isWallet: Boolean = false,
-    creditLimit: BigDecimal = BigDecimal.ZERO
-) {
-    Card(
-        modifier = Modifier.padding(bottom = Spacing.sm).fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = VittifySurface.platterContainerColor()
-        ),
-        border = VittifySurface.platterBorder(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        shape = VittifyShapes.large
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().animateContentSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            VittifyTextField(
+                value = bankName,
+                onValueChange = { newName ->
+                    bankName = newName
+                    BrandIcons.getIconResource(newName)?.let { matchedIcon ->
+                        iconResId = matchedIcon
+                        iconName = IconResolutionUtils.resIdToName(context, matchedIcon)
+                        BrandIcons.getBrandColor(newName)?.let { colorHex = it }
+                    }
+                },
+                label = if (isWallet) stringResource(R.string.wallet_name_label) else stringResource(R.string.bank_name_label),
+                placeholder = stringResource(R.string.preview_bank_name),
+                leadingIcon = Icons.Rounded.Edit,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+            )
+
+            if (!isWallet) {
+                VittifyTextField(
+                    value = accountLast4,
+                    onValueChange = { input ->
+                        if (input.length <= 4 && input.all { it.isDigit() }) {
+                            accountLast4 = input
+                        }
+                    },
+                    label = stringResource(R.string.account_number_last_4_label),
+                    placeholder = stringResource(R.string.placeholder_last_4_digits),
+                    leadingIcon = Icons.Rounded.Pin,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+
+            VittifyTextField(
+                value = customId,
+                onValueChange = { customId = it },
+                label = stringResource(R.string.custom_account_id_label),
+                placeholder = stringResource(R.string.custom_account_id_placeholder),
+                leadingIcon = Icons.Rounded.Tag
+            )
+
+            VittifyPickerField(
+                label = stringResource(R.string.currency_label),
+                value = "$selectedCurrency ($currencySymbol)",
+                placeholder = stringResource(R.string.select_currency),
+                leadingIcon = Icons.Rounded.Language,
+                onClick = { showCurrencySheet = true }
+            )
+        }
+
+        VittifyPlatter {
+            val initialColorInt = remember(colorHex) {
+                runCatching { colorHex.toColorInt() }.getOrElse { 0xFF33B5E5.toInt() }
+            }
+            VittifyColorPicker(
+                initialColor = initialColorInt,
+                onColorChanged = { colorInt ->
+                    colorHex = String.format("#%06X", 0xFFFFFF and colorInt)
+                }
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            // Balance/Outstanding Section
-            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) {
-                Text(
-                    text = if (isCreditCard) stringResource(R.string.outstanding_label) else stringResource(R.string.balance_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = CurrencyFormatter.formatCurrency(balance, currency),
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface
+            if (onDelete != null && account != null) {
+                VittifyButton(
+                    text = stringResource(R.string.delete),
+                    onClick = { showDeleteConfirmation = true },
+                    variant = VittifyButtonVariant.Destructive,
+                    leadingIcon = Icons.Rounded.DeleteOutline
                 )
             }
 
-            BlurredAnimatedVisibility(
-                visible = isCreditCard,
-                enter = fadeIn() + slideInVertically(MaterialTheme.motionScheme.fastEffectsSpec()),
-                exit = fadeOut() + slideOutVertically(MaterialTheme.motionScheme.fastEffectsSpec())
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = stringResource(R.string.credit_limit_label),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = CurrencyFormatter.formatCurrency(creditLimit, currency),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-
-            // Bottom Bank Info Section
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = bankName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (isWallet) stringResource(R.string.type_wallet_lowercase) else "**** **** **** $accountLast4",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(0.6f)
-                        )
-                    }
-
-                    BrandIcon(
-                        merchantName = bankName,
-                        size = 48.dp,
-                        showBackground = true,
-                        accountIconResId = iconResId,
-                        accountIconName = iconName,
-                        accountColorHex = colorHex
+            VittifyButton(
+                text = if (account == null) stringResource(R.string.add_account_title) else stringResource(R.string.save_changes),
+                onClick = {
+                    onSave(
+                        bankName.trim(),
+                        balance,
+                        accountLast4.trim(),
+                        iconResId,
+                        iconName,
+                        colorHex,
+                        isCreditCard,
+                        isWallet,
+                        if (isCreditCard) creditLimit else null,
+                        selectedCurrency,
+                        customId.trim().ifBlank { null }
                     )
-                }
-            }
+                },
+                state = if (bankName.isNotBlank() && (isWallet || accountLast4.length == 4)) {
+                    VittifyButtonState.Default
+                } else {
+                    VittifyButtonState.Disabled
+                },
+                variant = VittifyButtonVariant.Primary,
+                modifier = Modifier.weight(1f)
+            )
         }
+
+        Spacer(modifier = Modifier.height(spacing.standard))
     }
 }

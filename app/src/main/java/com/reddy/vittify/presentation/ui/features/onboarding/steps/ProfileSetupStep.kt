@@ -25,13 +25,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.ColorPickerContent
-import com.reddy.vittify.presentation.ui.components.ProfileAvatarImage
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.features.profile.EditProfileState
 import com.reddy.vittify.presentation.ui.features.profile.PresetAvatarSelection
@@ -109,11 +109,11 @@ fun ProfileSetupStep(
                         contentAlignment = Alignment.Center
                     ) {
                         if (profileState.editedProfileImageUri != null) {
-                            ProfileAvatarImage(
+                            VittifyProfileAvatar(
                                 profileImageUri = profileState.editedProfileImageUri,
                                 contentDescription = stringResource(R.string.profile_picture),
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
+                                size = sizes.avatarInnerLg,
+                                shape = shapes.pill,
                                 defaultAvatarRes = R.drawable.vittify
                             )
                         } else {
@@ -191,18 +191,11 @@ fun ProfileSetupStep(
 
         // 4. Avatar Background Color Palette
         VittifyPlatter {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                Text(
-                    text = stringResource(R.string.profile_color),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                ColorPickerContent(
-                    initialColor = profileState.editedProfileBackgroundColor.toArgb(),
-                    onColorChanged = { onBackgroundColorChange(Color(it)) }
-                )
-            }
+            VittifyColorPicker(
+                initialColor = profileState.editedProfileBackgroundColor.toArgb(),
+                onColorChanged = { onBackgroundColorChange(Color(it)) },
+                title = stringResource(R.string.profile_color)
+            )
         }
     }
 }

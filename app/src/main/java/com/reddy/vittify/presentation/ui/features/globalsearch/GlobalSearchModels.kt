@@ -1,6 +1,7 @@
 package com.reddy.vittify.presentation.ui.features.globalsearch
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
@@ -10,7 +11,6 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Gavel
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -23,29 +23,113 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Webhook
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.preferences.GlobalSearchPreferences
 import com.reddy.vittify.presentation.navigation.*
 import com.reddy.vittify.presentation.ui.icons.*
-import com.reddy.vittify.presentation.ui.theme.*
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyDisplay
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import java.time.format.DateTimeFormatter
 
+private val SEARCH_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
+
+@Immutable
+data class GlobalSearchAccountUiItem(
+    val bankName: String,
+    val accountName: String?,
+    val accountLast4: String,
+    val iconResId: Int,
+    val iconName: String,
+    val isCreditCard: Boolean,
+    val isWallet: Boolean,
+    val money: MoneyDisplay
+) {
+    val badgeTone: VittifyBadgeTone
+        get() = when {
+            isCreditCard -> VittifyBadgeTone.ORANGE
+            isWallet -> VittifyBadgeTone.PURPLE
+            else -> VittifyBadgeTone.BLUE
+        }
+
+    companion object {
+        fun fromEntity(account: AccountBalanceEntity): GlobalSearchAccountUiItem = GlobalSearchAccountUiItem(
+            bankName = account.bankName,
+            accountName = account.accountName,
+            accountLast4 = account.accountLast4,
+            iconResId = account.iconResId,
+            iconName = account.iconName,
+            isCreditCard = account.isCreditCard,
+            isWallet = account.isWallet,
+            money = MoneyFormatter.format(
+                amount = account.balance,
+                currencyCode = account.currency,
+                tone = if (account.isCreditCard) FinancialTone.CREDIT else FinancialTone.NEUTRAL
+            )
+        )
+    }
+}
+
+@Immutable
+data class GlobalSearchTransactionUiItem(
+    val id: Long,
+    val merchantName: String,
+    val category: String,
+    val subcategory: String?,
+    val transactionTypeName: String,
+    val badgeTone: VittifyBadgeTone,
+    val formattedDate: String,
+    val money: MoneyDisplay
+) {
+    companion object {
+        fun fromEntity(transaction: TransactionEntity): GlobalSearchTransactionUiItem {
+            val badgeTone = when (transaction.transactionType) {
+                com.reddy.vittify.data.database.entity.TransactionType.INCOME -> VittifyBadgeTone.GREEN
+                com.reddy.vittify.data.database.entity.TransactionType.EXPENSE -> VittifyBadgeTone.RED
+                com.reddy.vittify.data.database.entity.TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
+                com.reddy.vittify.data.database.entity.TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
+                com.reddy.vittify.data.database.entity.TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
+                com.reddy.vittify.data.database.entity.TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
+            }
+            return GlobalSearchTransactionUiItem(
+                id = transaction.id,
+                merchantName = transaction.merchantName,
+                category = transaction.category,
+                subcategory = transaction.subcategory,
+                transactionTypeName = transaction.transactionType.name,
+                badgeTone = badgeTone,
+                formattedDate = transaction.dateTime.format(SEARCH_DATE_FORMATTER),
+                money = MoneyFormatter.forTransaction(
+                    amount = transaction.amount,
+                    currencyCode = transaction.currency,
+                    transactionType = transaction.transactionType
+                )
+            )
+        }
+    }
+}
+
+@Immutable
 data class GlobalSearchSettingItem(
     val id: String,
     val title: String,
     val subtitle: String,
     val keywords: List<String>,
     val iconVector: ImageVector,
-    val iconTint: Color,
-    val iconBg: Color,
+    val badgeTone: VittifyBadgeTone,
     val targetSettingId: String = id,
     val parentSection: String? = null,
     val destination: Any? = null,
     val deepLinkUri: String? = null
 )
 
+@Immutable
 data class GlobalSearchPageItem(
     val id: String,
     val title: String,
@@ -55,19 +139,18 @@ data class GlobalSearchPageItem(
     val destination: Any
 )
 
+@Immutable
 data class GlobalSearchGroupedResults(
-    val accounts: List<AccountBalanceEntity> = emptyList(),
-    val settings: List<GlobalSearchSettingItem> = emptyList(),
-    val transactions: List<TransactionEntity> = emptyList(),
-    val pages: List<GlobalSearchPageItem> = emptyList()
+    val accounts: ImmutableList<GlobalSearchAccountUiItem> = persistentListOf(),
+    val settings: ImmutableList<GlobalSearchSettingItem> = persistentListOf(),
+    val transactions: ImmutableList<GlobalSearchTransactionUiItem> = persistentListOf(),
+    val pages: ImmutableList<GlobalSearchPageItem> = persistentListOf()
 ) {
     val isEmpty: Boolean
         get() = accounts.isEmpty() && settings.isEmpty() && transactions.isEmpty() && pages.isEmpty()
-
-    val totalCount: Int
-        get() = accounts.size + settings.size + transactions.size + pages.size
 }
 
+@Immutable
 data class GlobalSearchUiState(
     val query: String = "",
     val isSearching: Boolean = false,
@@ -84,8 +167,7 @@ object GlobalSearchIndex {
             subtitle = "User account, profile photo, and name",
             keywords = listOf("profile", "user", "name", "avatar", "photo", "picture", "account", "display name", "personal info"),
             iconVector = Icons.Rounded.Person,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             destination = Profile,
             deepLinkUri = "settings/profile"
         ),
@@ -95,8 +177,7 @@ object GlobalSearchIndex {
             subtitle = "Theme, color scheme, amoled mode, typography",
             keywords = listOf("appearance", "theme", "dark", "light", "amoled", "font", "accent", "color", "style", "nav", "monet", "custom font", "pure black"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             destination = Appearance(),
             deepLinkUri = "settings/appearance"
         ),
@@ -106,8 +187,7 @@ object GlobalSearchIndex {
             subtitle = "App language and display translation",
             keywords = listOf("language", "locale", "translate", "translation", "english", "hindi", "spanish", "french", "german", "display language"),
             iconVector = Icons.Rounded.Translate,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             deepLinkUri = "settings/language"
         ),
         GlobalSearchSettingItem(
@@ -116,8 +196,7 @@ object GlobalSearchIndex {
             subtitle = "Base currency, default currency, unified currency",
             keywords = listOf("currency", "rates", "inr", "usd", "eur", "gbp", "base currency", "exchange", "money", "foreign exchange", "forex"),
             iconVector = Iconax.DollarCircle,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             destination = CurrencySettings(),
             deepLinkUri = "settings/currency"
         ),
@@ -127,8 +206,7 @@ object GlobalSearchIndex {
             subtitle = "Transaction alerts and daily summary reminders",
             keywords = listOf("notification", "notifications", "alerts", "reminder", "daily summary", "push", "scheduled notifications", "sound"),
             iconVector = Iconax.NotificationBing,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             destination = NotificationSettings(),
             deepLinkUri = "settings/notifications"
         ),
@@ -138,8 +216,7 @@ object GlobalSearchIndex {
             subtitle = "Manage bank accounts and credit cards",
             keywords = listOf("accounts", "bank", "credit card", "cards", "wallet", "balances", "manage accounts", "savings", "cash", "bank balance"),
             iconVector = Icons.Rounded.AccountBalance,
-            iconTint = red_dark,
-            iconBg = red_light,
+            badgeTone = VittifyBadgeTone.RED,
             destination = ManageAccounts,
             deepLinkUri = "settings/accounts"
         ),
@@ -149,8 +226,7 @@ object GlobalSearchIndex {
             subtitle = "Manage expense and income categories",
             keywords = listOf("categories", "category", "subcategory", "icon", "food", "travel", "shopping", "bills", "custom category", "tag"),
             iconVector = Iconax.Box2,
-            iconTint = purple_dark,
-            iconBg = purple_light,
+            badgeTone = VittifyBadgeTone.PURPLE,
             destination = Categories,
             deepLinkUri = "settings/categories"
         ),
@@ -160,8 +236,7 @@ object GlobalSearchIndex {
             subtitle = "Spending limits and monthly budget tracking",
             keywords = listOf("budget", "budgets", "spending limit", "limit", "target", "monthly", "burn rate", "cap", "monthly budget"),
             iconVector = Iconax.Status,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             destination = Budgets(),
             deepLinkUri = "settings/budgets"
         ),
@@ -171,8 +246,7 @@ object GlobalSearchIndex {
             subtitle = "Auto-categorize transactions with rules",
             keywords = listOf("rules", "smart rules", "auto categorize", "conditions", "filter", "automation", "triggers", "keywords", "rule"),
             iconVector = Iconax.Fireworks7,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             destination = Rules,
             deepLinkUri = "settings/rules"
         ),
@@ -182,8 +256,7 @@ object GlobalSearchIndex {
             subtitle = "Default transaction type, clear notes, default account",
             keywords = listOf("transaction settings", "preferences", "default type", "default account", "clear notes", "auto keypad", "expense behavior", "transaction options"),
             iconVector = Iconax.ReceiptItem,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             destination = TransactionSettings(),
             deepLinkUri = "settings/transactions"
         ),
@@ -193,8 +266,7 @@ object GlobalSearchIndex {
             subtitle = "SMS sync, parser options, and permissions",
             keywords = listOf("sms", "messages", "sync sms", "scanner", "parser", "unrecognized", "sms range", "auto scan", "text messages", "bank sms"),
             iconVector = Iconax.Clock,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             destination = SmsSettings(),
             deepLinkUri = "settings/sms"
         ),
@@ -204,8 +276,7 @@ object GlobalSearchIndex {
             subtitle = "Track joint spending and pair with your partner",
             keywords = listOf("couple", "couple tracker", "partner", "wife", "husband", "pair", "qr pair", "household", "shared finances", "joint budget"),
             iconVector = Icons.Rounded.People,
-            iconTint = red_dark,
-            iconBg = red_light,
+            badgeTone = VittifyBadgeTone.RED,
             destination = CoupleTracker,
             deepLinkUri = "settings/couple-tracker"
         ),
@@ -215,8 +286,7 @@ object GlobalSearchIndex {
             subtitle = "Configure automated webhook sync endpoints",
             keywords = listOf("webhook", "webhooks", "api", "endpoint", "automated sync", "post", "payload", "home assistant", "n8n", "byoapi"),
             iconVector = Icons.Rounded.Webhook,
-            iconTint = purple_dark,
-            iconBg = purple_light,
+            badgeTone = VittifyBadgeTone.PURPLE,
             destination = Webhooks,
             deepLinkUri = "settings/webhooks"
         ),
@@ -226,8 +296,7 @@ object GlobalSearchIndex {
             subtitle = "Generate and export PDF transaction statements",
             keywords = listOf("pdf", "report", "statement", "export pdf", "document", "print", "monthly statement", "financial report", "download statement"),
             iconVector = Iconax.ImportArrow01,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             destination = PdfReport,
             deepLinkUri = "settings/pdf-report"
         ),
@@ -237,8 +306,7 @@ object GlobalSearchIndex {
             subtitle = "Google Drive and WebDAV cloud backups",
             keywords = listOf("backup", "cloud", "sync", "drive", "google drive", "webdav", "restore", "encrypted backup", "passphrase", "snapshot"),
             iconVector = Icons.Rounded.CloudSync,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             destination = CloudBackup(),
             deepLinkUri = "settings/backup"
         ),
@@ -248,8 +316,7 @@ object GlobalSearchIndex {
             subtitle = "View, restore, or permanently remove deleted transactions",
             keywords = listOf("archive", "archived", "trash", "restore", "deleted", "bin", "recycle bin", "unarchive", "recover"),
             iconVector = Iconax.Bag,
-            iconTint = red_dark,
-            iconBg = red_light,
+            badgeTone = VittifyBadgeTone.RED,
             destination = ManageArchivedTransactions,
             deepLinkUri = "settings/archived-transactions"
         ),
@@ -259,8 +326,7 @@ object GlobalSearchIndex {
             subtitle = "Security, app lock, and data export",
             keywords = listOf("privacy", "security", "app lock", "biometric", "fingerprint", "face unlock", "export", "import", "data", "delete all data", "clear data"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             destination = DataPrivacy(),
             deepLinkUri = "settings/data-privacy"
         ),
@@ -270,8 +336,7 @@ object GlobalSearchIndex {
             subtitle = "Gemini API key, custom models, and tokens",
             keywords = listOf("ai", "gemini", "model", "api", "key", "token", "artificial intelligence", "prompt", "llm", "generative"),
             iconVector = Icons.Filled.AutoAwesome,
-            iconTint = purple_dark,
-            iconBg = purple_light,
+            badgeTone = VittifyBadgeTone.PURPLE,
             destination = AiSettings(),
             deepLinkUri = "settings/ai"
         ),
@@ -281,8 +346,7 @@ object GlobalSearchIndex {
             subtitle = "Global search toggles and result limits",
             keywords = listOf("customization", "customize", "search", "global search", "toggles", "limits", "footer nav", "floating nav", "widgets order"),
             iconVector = Icons.Rounded.Tune,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             destination = Customization(),
             deepLinkUri = "settings/customization"
         ),
@@ -292,8 +356,7 @@ object GlobalSearchIndex {
             subtitle = "App version, licenses, and credits",
             keywords = listOf("about", "version", "licenses", "source", "credits", "vittify", "app info", "faq", "guides"),
             iconVector = Icons.Rounded.Info,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             destination = About,
             deepLinkUri = "settings/about"
         ),
@@ -303,8 +366,7 @@ object GlobalSearchIndex {
             subtitle = "Tests and experimental developer features",
             keywords = listOf("developer", "developer options", "debug", "sample data", "simulate sms", "experimental"),
             iconVector = Iconax.CodeCircle,
-            iconTint = grey_dark,
-            iconBg = grey_light,
+            badgeTone = VittifyBadgeTone.NEUTRAL,
             destination = DeveloperOptions,
             deepLinkUri = "settings/developer"
         ),
@@ -316,8 +378,7 @@ object GlobalSearchIndex {
             subtitle = "Derive color palette from device wallpaper",
             keywords = listOf("dynamic theme", "monet", "material you", "wallpaper colors", "system theme", "palette", "dynamic"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "dynamic-theme"),
@@ -329,8 +390,7 @@ object GlobalSearchIndex {
             subtitle = "Switch between Light, Dark, or System mode",
             keywords = listOf("theme mode", "dark mode", "light mode", "system mode", "night mode", "dark theme"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "theme-mode"),
@@ -342,8 +402,7 @@ object GlobalSearchIndex {
             subtitle = "True pitch black background for OLED screens",
             keywords = listOf("amoled", "pure black", "pitch black", "oled", "true black", "battery saver"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "amoled-black"),
@@ -355,8 +414,7 @@ object GlobalSearchIndex {
             subtitle = "Select curated color themes like Latte, Macchiato, or Rose Pine",
             keywords = listOf("curated themes", "palettes", "latte", "macchiato", "rose pine", "accent color", "curated palette"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "curated-palette"),
@@ -368,8 +426,7 @@ object GlobalSearchIndex {
             subtitle = "Pick a custom primary accent color seed",
             keywords = listOf("custom color", "seed color", "color picker", "hex color", "primary accent"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "custom-seed"),
@@ -381,8 +438,7 @@ object GlobalSearchIndex {
             subtitle = "Toggle between docked bar and floating navigation footer",
             keywords = listOf("navigation style", "floating nav", "docked nav", "navigation bar", "footer nav", "bottom bar"),
             iconVector = Icons.Rounded.Tune,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "navigation-style"),
@@ -394,8 +450,7 @@ object GlobalSearchIndex {
             subtitle = "Show only icons in navigation bar for a cleaner look",
             keywords = listOf("hide nav labels", "hide labels", "icon only", "clean nav", "nav bar text"),
             iconVector = Icons.Rounded.Tune,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "hide-nav-labels"),
@@ -407,8 +462,7 @@ object GlobalSearchIndex {
             subtitle = "Hide the active pill indicator behind nav icons",
             keywords = listOf("hide pill indicator", "nav pill", "indicator", "pill shape"),
             iconVector = Icons.Rounded.Tune,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "hide-pill-indicator"),
@@ -420,8 +474,7 @@ object GlobalSearchIndex {
             subtitle = "Show quick profile/couple switcher directly in footer",
             keywords = listOf("profile switcher footer", "couple switcher", "footer profile", "avatar footer"),
             iconVector = Icons.Rounded.Person,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "profile-switcher-footer"),
@@ -433,8 +486,7 @@ object GlobalSearchIndex {
             subtitle = "Choose custom launcher icon and app logo styling",
             keywords = listOf("app logo", "launcher icon", "app icon", "logo style", "homescreen icon"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "app-logo"),
@@ -446,8 +498,7 @@ object GlobalSearchIndex {
             subtitle = "Enable haze and glassmorphic translucent effects",
             keywords = listOf("blur effects", "glassmorphism", "haze", "translucent", "glass", "blur"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "blur-effects"),
@@ -459,8 +510,7 @@ object GlobalSearchIndex {
             subtitle = "Enable bouncy physical spring motion and expressive interactions",
             keywords = listOf("playful animations", "spring physics", "motion", "bouncy", "reduced motion", "expressive"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "playful-animation"),
@@ -472,8 +522,7 @@ object GlobalSearchIndex {
             subtitle = "Subtle organic particle motion on canvas surfaces",
             keywords = listOf("background effects", "canvas effects", "particles", "ambient background"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "background-effects"),
@@ -485,8 +534,7 @@ object GlobalSearchIndex {
             subtitle = "Customize typography with SN Pro, Inter, or System font",
             keywords = listOf("app font", "typography", "sn pro", "font family", "custom font", "inter", "system font"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "app-font"),
@@ -498,8 +546,7 @@ object GlobalSearchIndex {
             subtitle = "Material 3 Expressive squircle curvature and border radius",
             keywords = listOf("surface geometry", "squircle", "corner radius", "shapes", "geometry tokens"),
             iconVector = Icons.Rounded.Palette,
-            iconTint = orange_dark,
-            iconBg = orange_light,
+            badgeTone = VittifyBadgeTone.ORANGE,
             targetSettingId = "appearance",
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "surface-geometry"),
@@ -513,8 +560,7 @@ object GlobalSearchIndex {
             subtitle = "Default merchant name to category if unspecified",
             keywords = listOf("category as merchant", "default merchant", "fallback merchant"),
             iconVector = Iconax.ReceiptItem,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "transaction_settings",
             parentSection = "Transaction Preferences",
             destination = TransactionSettings(targetOptionId = "use-category-as-merchant"),
@@ -526,8 +572,7 @@ object GlobalSearchIndex {
             subtitle = "Use parsed category as merchant for SMS transactions",
             keywords = listOf("sms merchant", "category as merchant sms", "bank sms name"),
             iconVector = Iconax.ReceiptItem,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "transaction_settings",
             parentSection = "Transaction Preferences",
             destination = TransactionSettings(targetOptionId = "use-category-as-merchant-sms"),
@@ -539,8 +584,7 @@ object GlobalSearchIndex {
             subtitle = "Keep manual drag-and-drop order for accounts in selectors",
             keywords = listOf("preserve account order", "account order", "sort accounts", "reorder accounts"),
             iconVector = Iconax.ReceiptItem,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "transaction_settings",
             parentSection = "Transaction Preferences",
             destination = TransactionSettings(targetOptionId = "preserve-account-order"),
@@ -552,8 +596,7 @@ object GlobalSearchIndex {
             subtitle = "Quick edit transaction fields directly without opening full form",
             keywords = listOf("direct field editing", "inline edit", "quick edit", "field editing"),
             iconVector = Iconax.ReceiptItem,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "transaction_settings",
             parentSection = "Transaction Preferences",
             destination = TransactionSettings(targetOptionId = "direct-field-editing"),
@@ -567,8 +610,7 @@ object GlobalSearchIndex {
             subtitle = "Detect and parse transactions from incoming notification listener",
             keywords = listOf("bank push notifications", "push notification listener", "notification service", "instant alert detection"),
             iconVector = Iconax.NotificationBing,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             targetSettingId = "notifications",
             parentSection = "Notifications",
             destination = NotificationSettings(targetOptionId = "bank-push-notifications"),
@@ -580,8 +622,7 @@ object GlobalSearchIndex {
             subtitle = "Daily reminders to review unverified or pending transactions",
             keywords = listOf("remind transactions", "daily reminder", "unprocessed", "pending review", "daily alerts"),
             iconVector = Iconax.NotificationBing,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             targetSettingId = "notifications",
             parentSection = "Notifications",
             destination = NotificationSettings(targetOptionId = "remind-transactions"),
@@ -593,8 +634,7 @@ object GlobalSearchIndex {
             subtitle = "Time of day to receive transaction reminders",
             keywords = listOf("reminder time", "alert time", "daily schedule", "notification time"),
             iconVector = Iconax.NotificationBing,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             targetSettingId = "notifications",
             parentSection = "Notifications",
             destination = NotificationSettings(targetOptionId = "alert-time"),
@@ -606,8 +646,7 @@ object GlobalSearchIndex {
             subtitle = "Notify before recurring bills and subscriptions renew",
             keywords = listOf("upcoming subscription alerts", "bill reminders", "renewal alerts", "subscription notifications"),
             iconVector = Iconax.NotificationBing,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             targetSettingId = "notifications",
             parentSection = "Notifications",
             destination = NotificationSettings(targetOptionId = "upcoming-alerts"),
@@ -621,8 +660,7 @@ object GlobalSearchIndex {
             subtitle = "Secure Vittify with fingerprint, face unlock, or device PIN",
             keywords = listOf("app lock", "biometric", "fingerprint", "face unlock", "pin", "screen lock", "security"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "app-lock"),
@@ -634,8 +672,7 @@ object GlobalSearchIndex {
             subtitle = "Require authentication immediately or after background delay",
             keywords = listOf("lock timeout", "timeout", "grace period", "auto lock delay"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "lock-timeout"),
@@ -647,8 +684,7 @@ object GlobalSearchIndex {
             subtitle = "Audit database integrity, orphan accounts, and claim unowned data",
             keywords = listOf("data sanitization", "health audit", "clean data", "orphan records", "fix database"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "data-sanitization"),
@@ -660,8 +696,7 @@ object GlobalSearchIndex {
             subtitle = "Export encrypted JSON database backup to device storage",
             keywords = listOf("export backup", "backup to file", "save backup", "export database", "download backup"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "export-backup"),
@@ -673,8 +708,7 @@ object GlobalSearchIndex {
             subtitle = "Restore Vittify data from local backup file",
             keywords = listOf("import backup", "restore backup", "upload backup", "import database"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "import-backup"),
@@ -686,8 +720,7 @@ object GlobalSearchIndex {
             subtitle = "Import and parse PDF statements directly into timeline",
             keywords = listOf("import pdf", "statement import", "pdf parser", "bank statement pdf"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "import-pdf"),
@@ -699,8 +732,7 @@ object GlobalSearchIndex {
             subtitle = "Permanently erase all accounts, transactions, and settings",
             keywords = listOf("delete all data", "clear data", "reset app", "wipe data", "factory reset"),
             iconVector = Iconax.SecuritySafe,
-            iconTint = blue_dark,
-            iconBg = blue_light,
+            badgeTone = VittifyBadgeTone.BLUE,
             targetSettingId = "data_privacy",
             parentSection = "Data Privacy",
             destination = DataPrivacy(targetOptionId = "delete-all-data"),
@@ -714,8 +746,7 @@ object GlobalSearchIndex {
             subtitle = "Automated cloud backup to personal Google Drive app data",
             keywords = listOf("google drive", "gdrive", "drive backup", "cloud sync"),
             iconVector = Icons.Rounded.CloudSync,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "cloud_backup",
             parentSection = "Backup & Sync",
             destination = CloudBackup(targetOptionId = "google-drive"),
@@ -727,8 +758,7 @@ object GlobalSearchIndex {
             subtitle = "Self-hosted Nextcloud, ownCloud, or custom WebDAV backup",
             keywords = listOf("webdav", "nextcloud", "owncloud", "self hosted", "webdav backup"),
             iconVector = Icons.Rounded.CloudSync,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "cloud_backup",
             parentSection = "Backup & Sync",
             destination = CloudBackup(targetOptionId = "webdav"),
@@ -740,8 +770,7 @@ object GlobalSearchIndex {
             subtitle = "Daily, weekly, or manual background backup cadence",
             keywords = listOf("auto backup schedule", "backup frequency", "daily backup", "scheduled backup"),
             iconVector = Icons.Rounded.CloudSync,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "cloud_backup",
             parentSection = "Backup & Sync",
             destination = CloudBackup(targetOptionId = "auto-backup-schedule"),
@@ -753,8 +782,7 @@ object GlobalSearchIndex {
             subtitle = "End-to-end encryption passphrase for cloud backups",
             keywords = listOf("backup passphrase", "encryption key", "cloud security", "e2ee", "password"),
             iconVector = Icons.Rounded.CloudSync,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "cloud_backup",
             parentSection = "Backup & Sync",
             destination = CloudBackup(targetOptionId = "backup-passphrase"),
@@ -768,8 +796,7 @@ object GlobalSearchIndex {
             subtitle = "Convert all foreign accounts and transactions to base currency",
             keywords = listOf("unified currency", "base currency", "convert currency", "single currency"),
             iconVector = Iconax.DollarCircle,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "currency",
             parentSection = "Currency",
             destination = CurrencySettings(targetOptionId = "unified-currency"),
@@ -781,8 +808,7 @@ object GlobalSearchIndex {
             subtitle = "Select default currency symbol and code (e.g. INR, USD, EUR)",
             keywords = listOf("select currency", "currency picker", "inr", "usd", "eur", "gbp", "default currency"),
             iconVector = Iconax.DollarCircle,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "currency",
             parentSection = "Currency",
             destination = CurrencySettings(targetOptionId = "currency-picker"),
@@ -794,8 +820,7 @@ object GlobalSearchIndex {
             subtitle = "Fetch and update live foreign exchange rates",
             keywords = listOf("exchange rates", "forex", "fx rates", "conversion rates", "live rates"),
             iconVector = Iconax.DollarCircle,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "currency",
             parentSection = "Currency",
             destination = CurrencySettings(targetOptionId = "exchange-rates"),
@@ -809,8 +834,7 @@ object GlobalSearchIndex {
             subtitle = "Enable Google Gemini natural language processing & auto-categorization",
             keywords = listOf("enable ai", "gemini ai", "artificial intelligence", "smart parsing"),
             iconVector = Icons.Filled.AutoAwesome,
-            iconTint = purple_dark,
-            iconBg = purple_light,
+            badgeTone = VittifyBadgeTone.PURPLE,
             targetSettingId = "ai",
             parentSection = "AI Integration",
             destination = AiSettings(targetOptionId = "enable-ai"),
@@ -822,8 +846,7 @@ object GlobalSearchIndex {
             subtitle = "Provide your custom Google Gemini API key",
             keywords = listOf("gemini api key", "byok", "api token", "ai key"),
             iconVector = Icons.Filled.AutoAwesome,
-            iconTint = purple_dark,
-            iconBg = purple_light,
+            badgeTone = VittifyBadgeTone.PURPLE,
             targetSettingId = "ai",
             parentSection = "AI Integration",
             destination = AiSettings(targetOptionId = "api-key"),
@@ -835,8 +858,7 @@ object GlobalSearchIndex {
             subtitle = "Select Gemini model (e.g. Gemini 2.0 Flash, 1.5 Flash)",
             keywords = listOf("ai model", "gemini flash", "gemini pro", "model selection", "llm"),
             iconVector = Icons.Filled.AutoAwesome,
-            iconTint = purple_dark,
-            iconBg = purple_light,
+            badgeTone = VittifyBadgeTone.PURPLE,
             targetSettingId = "ai",
             parentSection = "AI Integration",
             destination = AiSettings(targetOptionId = "ai-model"),
@@ -850,8 +872,7 @@ object GlobalSearchIndex {
             subtitle = "Configure how many months of SMS history to scan",
             keywords = listOf("sms range", "scan months", "history range", "sms scan duration"),
             iconVector = Iconax.Clock,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "sms",
             parentSection = "SMS Settings",
             destination = SmsSettings(targetOptionId = "scan-range"),
@@ -863,8 +884,7 @@ object GlobalSearchIndex {
             subtitle = "Scan all SMS messages without time cutoff",
             keywords = listOf("scan all time", "full scan", "scan all messages"),
             iconVector = Iconax.Clock,
-            iconTint = cyan_dark,
-            iconBg = cyan_light,
+            badgeTone = VittifyBadgeTone.CYAN,
             targetSettingId = "sms",
             parentSection = "SMS Settings",
             destination = SmsSettings(targetOptionId = "scan-all-time"),
@@ -878,8 +898,7 @@ object GlobalSearchIndex {
             subtitle = "Configure categories, result counts, and search sources",
             keywords = listOf("global search settings", "search toggles", "results limit", "search config"),
             iconVector = Icons.Rounded.Tune,
-            iconTint = green_dark,
-            iconBg = green_light,
+            badgeTone = VittifyBadgeTone.GREEN,
             targetSettingId = "customization",
             parentSection = "Customization",
             destination = Customization(targetOptionId = "global-search"),
@@ -1141,7 +1160,7 @@ object GlobalSearchIndex {
             title = "Frequently Asked Questions (FAQ)",
             subtitle = "Answers to common questions about tracking and privacy",
             keywords = listOf("faq", "help", "questions", "answers", "how does it work", "troubleshooting", "support", "banks supported", "privacy faq"),
-            iconVector = Icons.Rounded.HelpOutline,
+            iconVector = Icons.AutoMirrored.Rounded.HelpOutline,
             destination = Faq
         ),
         GlobalSearchPageItem(

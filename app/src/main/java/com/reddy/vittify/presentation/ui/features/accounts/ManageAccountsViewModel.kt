@@ -51,20 +51,6 @@ data class ManageAccountsUiState(
     val isDeletingAccount: Boolean = false
 )
 
-data class AccountFormState(
-    val bankName: String = "",
-    val accountLast4: String = "",
-    val balance: String = "",
-    val creditLimit: String = "",
-    val accountType: AccountType = AccountType.SAVINGS,
-    val iconResId: Int = 0,
-    val iconName: String = "",
-    val currency: String = "INR",
-    val customId: String = "",
-    val isValid: Boolean = false,
-    val errorMessage: String? = null
-)
-
 enum class AccountType {
     SAVINGS,
     CURRENT,
@@ -90,9 +76,6 @@ constructor(
     private val _uiState = MutableStateFlow(ManageAccountsUiState())
     val uiState: StateFlow<ManageAccountsUiState> = _uiState.asStateFlow()
 
-    private val _formState = MutableStateFlow(AccountFormState())
-    val formState: StateFlow<AccountFormState> = _formState.asStateFlow()
-
     val defaultCurrencyForNewAccounts: StateFlow<String> = combine(
         userPreferencesRepository.defaultCurrencyEnabled,
         userPreferencesRepository.defaultCurrencyCode
@@ -106,30 +89,6 @@ constructor(
         loadMainAccount()
         loadCards()
         initializeDefaultWallet()
-        initFormCurrency()
-    }
-
-    private fun initFormCurrency() {
-        viewModelScope.launch {
-            userPreferencesRepository.defaultCurrencyEnabled.first().let { enabled ->
-                if (enabled) {
-                    userPreferencesRepository.defaultCurrencyCode.first()?.let { code ->
-                        if (code.isNotBlank()) {
-                            _formState.update { it.copy(currency = code) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private suspend fun resolveDefaultCurrency(): String {
-        if (userPreferencesRepository.defaultCurrencyEnabled.first()) {
-            userPreferencesRepository.defaultCurrencyCode.first()?.let { code ->
-                if (code.isNotBlank()) return code
-            }
-        }
-        return "INR"
     }
 
     private fun initializeDefaultWallet() {
@@ -308,78 +267,6 @@ constructor(
         }
     }
 
-    fun updateBankName(name: String) {
-        _formState.update {
-            it.copy(bankName = name, isValid = validateForm(name, it.accountLast4, it.balance))
-        }
-    }
-
-    fun updateAccountLast4(last4: String) {
-        // Only allow 4 characters
-        if (last4.length <= 4) {
-            val duplicate = if (last4.length == 4) {
-                _uiState.value.accounts.find {
-                    it.accountLast4.trim().equals(last4.trim(), ignoreCase = true)
-                }
-            } else null
-
-            val errorMsg = duplicate?.let {
-                "Account number ending in '$last4' already exists (${it.bankName})"
-            }
-
-            _formState.update {
-                it.copy(
-                    accountLast4 = last4,
-                    errorMessage = errorMsg,
-                    isValid = validateForm(it.bankName, last4, it.balance) && duplicate == null
-                )
-            }
-        }
-    }
-
-    fun updateBalance(balance: String) {
-        // Only allow valid numeric input
-        if (balance.isEmpty() || balance.matches(Regex("^\\d*\\.?\\d*$"))) {
-            _formState.update {
-                it.copy(
-                    balance = balance,
-                    isValid = validateForm(it.bankName, it.accountLast4, balance) && it.errorMessage == null
-                )
-            }
-        }
-    }
-
-    fun updateCreditLimit(limit: String) {
-        // Only allow valid numeric input
-        if (limit.isEmpty() || limit.matches(Regex("^\\d*\\.?\\d*$"))) {
-            _formState.update { it.copy(creditLimit = limit) }
-        }
-    }
-
-    fun updateAccountType(type: AccountType) {
-        _formState.update { it.copy(accountType = type) }
-    }
-
-    fun updateIcon(iconName: String) {
-        val iconResId = IconResolutionUtils.nameToResId(context, iconName)
-        _formState.update { it.copy(iconResId = iconResId, iconName = iconName) }
-    }
-
-    fun updateCurrency(currency: String) {
-        _formState.update { it.copy(currency = currency) }
-    }
-
-    fun updateCustomId(customId: String) {
-        _formState.update { it.copy(customId = customId) }
-    }
-
-    private fun validateForm(bankName: String, last4: String, balance: String): Boolean {
-        return bankName.isNotBlank() &&
-                last4.length == 4 &&
-                balance.isNotBlank() &&
-                balance.toDoubleOrNull() != null
-    }
-
     fun addAccount(
         bankName: String,
         balance: BigDecimal,
@@ -443,35 +330,6 @@ constructor(
             _uiState.update { it.copy(successMessage = "Account added successfully") }
             delay(3000)
             _uiState.update { it.copy(successMessage = null) }
-        }
-    }
-
-    fun addAccount() {
-        val state = _formState.value
-        if (!state.isValid) return
-
-        val creditLimit =
-                if (state.accountType == AccountType.CREDIT && state.creditLimit.isNotBlank()) {
-                    BigDecimal(state.creditLimit)
-                } else null
-
-        addAccount(
-            bankName = state.bankName,
-            balance = BigDecimal(state.balance),
-            accountLast4 = state.accountLast4,
-            iconResId = state.iconResId,
-            iconName = state.iconName,
-            colorHex = "#33B5E5", // Default or handle color
-            isCreditCard = (state.accountType == AccountType.CREDIT),
-            isWallet = (state.accountType == AccountType.WALLET),
-            creditLimit = creditLimit,
-            currency = state.currency,
-            customId = state.customId.takeIf { it.isNotBlank() }
-        )
-
-        // Clear form
-        viewModelScope.launch {
-            _formState.value = AccountFormState(currency = resolveDefaultCurrency())
         }
     }
 
@@ -568,7 +426,6 @@ constructor(
     }
 
     fun clearError() {
-        _formState.update { it.copy(errorMessage = null) }
         _uiState.update { it.copy(errorMessage = null) }
     }
 
