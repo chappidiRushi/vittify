@@ -1,5 +1,7 @@
 package com.reddy.vittify.presentation.ui.features.settings.rules
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,9 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Block
@@ -22,9 +26,11 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -35,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -60,32 +67,37 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
-import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
-import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
-import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyFoldableSection
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
-import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuItem
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionBottomSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionOption
 import com.reddy.vittify.presentation.ui.features.categories.EditSubcategorySheet
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.IconResolutionUtils
 import java.util.UUID
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 
 private data class RulePreset(
     val label: String,
     val ruleName: String,
+    val description: String,
     val conditions: List<RuleCondition>,
     val actionType: ActionType,
     val actionField: TransactionField,
@@ -117,8 +129,8 @@ fun CreateRuleScreen(
         mutableStateOf(
             existingRule?.conditions ?: listOf(
                 RuleCondition(
-                    field = TransactionField.AMOUNT,
-                    operator = ConditionOperator.LESS_THAN,
+                    field = TransactionField.MERCHANT,
+                    operator = ConditionOperator.CONTAINS,
                     value = "",
                     logicalOperator = LogicalOperator.AND
                 )
@@ -135,6 +147,7 @@ fun CreateRuleScreen(
         mutableStateOf(existingRule?.actions?.firstOrNull()?.value ?: "")
     }
 
+    var templatesExpanded by remember { mutableStateOf(existingRule == null) }
     var showCategorySheet by remember { mutableStateOf(false) }
     var showAddSubcategorySheet by remember { mutableStateOf(false) }
     var targetCategoryForSubcategory by remember { mutableStateOf<CategoryEntity?>(null) }
@@ -155,40 +168,45 @@ fun CreateRuleScreen(
     val presets = remember {
         listOf(
             RulePreset(
-                label = "Block OTP Messages",
+                label = "Block OTPs",
                 ruleName = "Block OTP Messages",
+                description = "Ignore SMS messages containing OTP codes",
                 conditions = listOf(RuleCondition(TransactionField.SMS_TEXT, ConditionOperator.CONTAINS, "OTP")),
                 actionType = ActionType.BLOCK,
                 actionField = TransactionField.CATEGORY,
                 actionValue = ""
             ),
             RulePreset(
-                label = "Block Small Transactions",
-                ruleName = "Block Small Transactions",
+                label = "Skip < ₹10",
+                ruleName = "Block Tiny Amounts",
+                description = "Ignore test or tiny charges under 10",
                 conditions = listOf(RuleCondition(TransactionField.AMOUNT, ConditionOperator.LESS_THAN, "10")),
                 actionType = ActionType.BLOCK,
                 actionField = TransactionField.CATEGORY,
                 actionValue = ""
             ),
             RulePreset(
-                label = "Small Food Payments",
+                label = "Small Food",
                 ruleName = "Small Food Payments",
+                description = "Auto-categorize small transactions as Food & Drinks",
                 conditions = listOf(RuleCondition(TransactionField.AMOUNT, ConditionOperator.LESS_THAN, "200")),
                 actionType = ActionType.SET,
                 actionField = TransactionField.CATEGORY,
                 actionValue = "Food & Drinks"
             ),
             RulePreset(
-                label = "Standardize Merchant",
-                ruleName = "Standardize Merchant Name",
+                label = "Rename AMZN",
+                ruleName = "Standardize Amazon",
+                description = "Clean up AMZN merchant labels to Amazon",
                 conditions = listOf(RuleCondition(TransactionField.MERCHANT, ConditionOperator.CONTAINS, "AMZN")),
                 actionType = ActionType.SET,
                 actionField = TransactionField.MERCHANT,
                 actionValue = "Amazon"
             ),
             RulePreset(
-                label = "Mark Credits as Income",
+                label = "Salary Credits",
                 ruleName = "Mark Credits as Income",
+                description = "Tag credited SMS alerts as Income",
                 conditions = listOf(RuleCondition(TransactionField.SMS_TEXT, ConditionOperator.CONTAINS, "credited")),
                 actionType = ActionType.SET,
                 actionField = TransactionField.TYPE,
@@ -226,41 +244,70 @@ fun CreateRuleScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
+            // Live plain-English rule preview card at top
+            item(key = "live_sentence_preview") {
+                LiveRuleSentenceCard(
+                    conditions = conditions,
+                    actionType = actionType,
+                    actionField = actionField,
+                    actionValue = actionValue,
+                    accounts = accounts,
+                    isReady = isValid
+                )
+            }
+
+            // Optional collapsible starter examples
             item(key = "presets") {
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                    VittifySectionHeader(title = stringResource(R.string.quick_templates))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                        verticalArrangement = Arrangement.spacedBy(spacing.tight),
-                        modifier = Modifier.fillMaxWidth()
+                VittifyPlatter {
+                    VittifyFoldableSection(
+                        title = stringResource(R.string.quick_templates),
+                        subtitle = "Tap an example to fill conditions & action automatically",
+                        leadingIcon = Icons.Rounded.AutoAwesome,
+                        expanded = templatesExpanded,
+                        onToggle = { templatesExpanded = !templatesExpanded }
                     ) {
-                        presets.forEach { preset ->
-                            VittifyChip(
-                                label = preset.label,
-                                variant = VittifyChipVariant.Action,
-                                compact = true,
-                                onClick = {
-                                    ruleName = preset.ruleName
-                                    conditions = preset.conditions
-                                    actionType = preset.actionType
-                                    actionField = preset.actionField
-                                    actionValue = preset.actionValue
-                                }
-                            )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            presets.forEach { preset ->
+                                VittifyChip(
+                                    label = preset.label,
+                                    variant = VittifyChipVariant.Action,
+                                    compact = true,
+                                    onClick = {
+                                        ruleName = preset.ruleName
+                                        description = preset.description
+                                        conditions = preset.conditions
+                                        actionType = preset.actionType
+                                        actionField = preset.actionField
+                                        actionValue = preset.actionValue
+                                        templatesExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            // Step 1: Rule Identity
             item(key = "basic_info") {
                 VittifyPlatter {
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                        StepSectionHeader(
+                            stepNumber = "1",
+                            title = "Name your rule",
+                            subtitle = "Give it a short, recognizable label"
+                        )
                         VittifyTextField(
                             value = ruleName,
                             onValueChange = { ruleName = it },
                             label = stringResource(R.string.rule_name_label),
                             placeholder = stringResource(R.string.rule_name_placeholder),
                             leadingIcon = Icons.Rounded.Edit,
+                            isRequired = true,
                             singleLine = true
                         )
                         VittifyTextField(
@@ -270,12 +317,13 @@ fun CreateRuleScreen(
                             placeholder = stringResource(R.string.description_placeholder),
                             leadingIcon = Icons.Rounded.Description,
                             singleLine = false,
-                            maxLines = 3
+                            maxLines = 2
                         )
                     }
                 }
             }
 
+            // Step 2: IF Conditions
             item(key = "conditions") {
                 ConditionsSection(
                     conditions = conditions,
@@ -284,6 +332,7 @@ fun CreateRuleScreen(
                 )
             }
 
+            // Step 3: THEN Action
             item(key = "action") {
                 ActionSection(
                     actionType = actionType,
@@ -303,20 +352,9 @@ fun CreateRuleScreen(
                 )
             }
 
-            if (isValid) {
-                item(key = "preview") {
-                    RulePreviewBanner(
-                        conditions = conditions,
-                        actionType = actionType,
-                        actionField = actionField,
-                        actionValue = actionValue
-                    )
-                }
-            }
-
             item(key = "save_button") {
                 VittifyButton(
-                    text = stringResource(R.string.save),
+                    text = if (existingRule != null) stringResource(R.string.save_changes) else stringResource(R.string.save),
                     onClick = {
                         val rule = TransactionRule(
                             id = existingRule?.id ?: UUID.randomUUID().toString(),
@@ -392,6 +430,184 @@ fun CreateRuleScreen(
     }
 }
 
+@Composable
+private fun StepSectionHeader(
+    stepNumber: String,
+    title: String,
+    subtitle: String
+) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(sizes.toastBadge)
+                .clip(shapes.pill)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stepNumber,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveRuleSentenceCard(
+    conditions: List<RuleCondition>,
+    actionType: ActionType,
+    actionField: TransactionField,
+    actionValue: String,
+    accounts: ImmutableList<AccountBalanceEntity>,
+    isReady: Boolean
+) {
+    val spacing = VittifyTheme.spacing
+    val colors = VittifyTheme.colors
+
+    val whenSummary = remember(conditions, accounts) {
+        conditions.joinToString(" and ") { cond ->
+            val fieldLabel = cond.field.humanLabel()
+            val opLabel = cond.operator.humanLabel(cond.field)
+            val valText = when {
+                cond.value.isBlank() -> "…"
+                cond.field == TransactionField.ACCOUNT -> accounts.firstOrNull {
+                    "${it.bankName}|${it.accountLast4}" == cond.value
+                }?.let { "${it.bankName} ••${it.accountLast4}" } ?: cond.value
+                cond.field == TransactionField.TYPE -> cond.value.lowercase().replaceFirstChar { it.uppercase() }
+                else -> "\"${cond.value}\""
+            }
+            "$fieldLabel $opLabel $valText"
+        }
+    }
+
+    val thenSummary = remember(actionType, actionField, actionValue, accounts) {
+        if (actionType == ActionType.BLOCK) {
+            "ignore and block the SMS"
+        } else {
+            val verb = when (actionType) {
+                ActionType.APPEND -> "append to"
+                ActionType.PREPEND -> "prepend to"
+                else -> "set"
+            }
+            val fieldLabel = actionField.humanLabel().lowercase()
+            val valText = when {
+                actionValue.isBlank() -> "…"
+                actionField == TransactionField.ACCOUNT -> accounts.firstOrNull {
+                    "${it.bankName}|${it.accountLast4}" == actionValue
+                }?.let { "${it.bankName} ••${it.accountLast4}" } ?: actionValue
+                else -> "\"$actionValue\""
+            }
+            "$verb $fieldLabel to $valText"
+        }
+    }
+
+    VittifyPlatter(
+        containerColor = if (isReady) {
+            colors.successContainer.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                Icon(
+                    imageVector = if (isReady) Icons.Rounded.CheckCircle else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isReady) colors.success else MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = if (isReady) "Rule is ready" else "How this rule will read",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                Surface(
+                    shape = VittifyTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Text(
+                        text = "IF",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = spacing.tight, vertical = spacing.hairline)
+                    )
+                }
+                Text(
+                    text = whenSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                Surface(
+                    shape = VittifyTheme.shapes.small,
+                    color = if (actionType == ActionType.BLOCK) {
+                        MaterialTheme.colorScheme.errorContainer
+                    } else {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    }
+                ) {
+                    Text(
+                        text = "THEN",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (actionType == ActionType.BLOCK) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        },
+                        modifier = Modifier.padding(horizontal = spacing.tight, vertical = spacing.hairline)
+                    )
+                }
+                Text(
+                    text = thenSummary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConditionsSection(
@@ -403,14 +619,14 @@ private fun ConditionsSection(
     val semanticColors = VittifyTheme.colors
 
     val conditionFieldOptions = listOf(
-        TransactionField.AMOUNT to stringResource(R.string.field_amount),
-        TransactionField.TYPE to stringResource(R.string.field_transaction_type),
-        TransactionField.CATEGORY to stringResource(R.string.field_category),
-        TransactionField.SUBCATEGORY to stringResource(R.string.field_subcategory),
         TransactionField.MERCHANT to stringResource(R.string.field_merchant),
         TransactionField.SMS_TEXT to stringResource(R.string.field_sms_text),
+        TransactionField.AMOUNT to stringResource(R.string.field_amount),
+        TransactionField.TYPE to stringResource(R.string.field_transaction_type),
         TransactionField.BANK_NAME to stringResource(R.string.field_bank_name),
-        TransactionField.ACCOUNT to stringResource(R.string.account)
+        TransactionField.ACCOUNT to stringResource(R.string.account),
+        TransactionField.CATEGORY to stringResource(R.string.field_category),
+        TransactionField.SUBCATEGORY to stringResource(R.string.field_subcategory)
     )
 
     VittifyPlatter {
@@ -420,19 +636,11 @@ private fun ConditionsSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FilterList,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = stringResource(R.string.conditions_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                Box(modifier = Modifier.weight(1f)) {
+                    StepSectionHeader(
+                        stepNumber = "2",
+                        title = "When this happens (IF)",
+                        subtitle = "All conditions below must match"
                     )
                 }
                 VittifyButton(
@@ -454,201 +662,243 @@ private fun ConditionsSection(
             }
 
             conditions.forEachIndexed { index, condition ->
+                if (index > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        VittifyChip(
+                            label = "AND",
+                            variant = VittifyChipVariant.StatusTag,
+                            accentColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
                 var fieldMenuExpanded by remember { mutableStateOf(false) }
                 var showAccountSheet by remember { mutableStateOf(false) }
 
-                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = VittifyTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(spacing.compact),
+                        verticalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        Text(
-                            text = stringResource(R.string.condition_n_format, index + 1),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        if (conditions.size > 1) {
-                            VittifyIconButton(
-                                icon = Icons.Rounded.Delete,
-                                contentDescription = stringResource(R.string.delete),
-                                onClick = {
-                                    onConditionsChange(conditions.filterIndexed { i, _ -> i != index })
-                                },
-                                tintOverride = semanticColors.expense,
-                                compactWidth = true
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FilterList,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(VittifyTheme.sizes.iconSm)
+                                )
+                                Text(
+                                    text = stringResource(R.string.condition_n_format, index + 1),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (conditions.size > 1) {
+                                VittifyIconButton(
+                                    icon = Icons.Rounded.Delete,
+                                    contentDescription = stringResource(R.string.delete),
+                                    onClick = {
+                                        onConditionsChange(conditions.filterIndexed { i, _ -> i != index })
+                                    },
+                                    tintOverride = semanticColors.expense,
+                                    compactWidth = true
+                                )
+                            }
+                        }
+
+                        Box {
+                            VittifyPickerField(
+                                label = "Check this detail",
+                                value = conditionFieldOptions.firstOrNull { it.first == condition.field }?.second
+                                    ?: condition.field.name,
+                                placeholder = stringResource(R.string.field_label),
+                                isRequired = true,
+                                onClick = { fieldMenuExpanded = true }
+                            )
+                            VittifyDropdownMenu(
+                                expanded = fieldMenuExpanded,
+                                onDismissRequest = { fieldMenuExpanded = false }
+                            ) {
+                                conditionFieldOptions.forEachIndexed { menuIndex, (field, label) ->
+                                    VittifyDropdownMenuItem(
+                                        text = label,
+                                        position = ListItemPosition.from(menuIndex, conditionFieldOptions.size),
+                                        onClick = {
+                                            val nextOp = if (field == TransactionField.AMOUNT) {
+                                                ConditionOperator.LESS_THAN
+                                            } else {
+                                                ConditionOperator.CONTAINS
+                                            }
+                                            val nextVal = if (field == TransactionField.TYPE) "EXPENSE" else ""
+                                            onConditionsChange(
+                                                conditions.mapIndexed { i, item ->
+                                                    if (i == index) {
+                                                        item.copy(field = field, operator = nextOp, value = nextVal)
+                                                    } else {
+                                                        item
+                                                    }
+                                                }
+                                            )
+                                            fieldMenuExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        val operators = if (condition.field == TransactionField.AMOUNT) {
+                            listOf(
+                                ConditionOperator.LESS_THAN to "Less than (<)",
+                                ConditionOperator.GREATER_THAN to "Greater than (>)",
+                                ConditionOperator.EQUALS to "Equals (=)"
+                            )
+                        } else {
+                            listOf(
+                                ConditionOperator.CONTAINS to "Contains",
+                                ConditionOperator.EQUALS to "Exactly equals",
+                                ConditionOperator.STARTS_WITH to "Starts with"
                             )
                         }
-                    }
 
-                    Box {
-                        VittifyPickerField(
-                            label = stringResource(R.string.field_label),
-                            value = conditionFieldOptions.firstOrNull { it.first == condition.field }?.second
-                                ?: condition.field.name,
-                            placeholder = stringResource(R.string.field_label),
-                            onClick = { fieldMenuExpanded = true }
-                        )
-                        VittifyDropdownMenu(
-                            expanded = fieldMenuExpanded,
-                            onDismissRequest = { fieldMenuExpanded = false }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            conditionFieldOptions.forEachIndexed { menuIndex, (field, label) ->
-                                VittifyDropdownMenuItem(
-                                    text = label,
-                                    position = ListItemPosition.from(menuIndex, conditionFieldOptions.size),
+                            operators.forEach { (op, label) ->
+                                VittifyChip(
+                                    label = label,
+                                    selected = condition.operator == op,
+                                    variant = VittifyChipVariant.Filter,
+                                    compact = true,
                                     onClick = {
-                                        val nextOp = if (field == TransactionField.AMOUNT) {
-                                            ConditionOperator.LESS_THAN
-                                        } else {
-                                            ConditionOperator.CONTAINS
-                                        }
-                                        val nextVal = if (field == TransactionField.TYPE) "EXPENSE" else ""
                                         onConditionsChange(
                                             conditions.mapIndexed { i, item ->
-                                                if (i == index) {
-                                                    item.copy(field = field, operator = nextOp, value = nextVal)
-                                                } else {
-                                                    item
-                                                }
+                                                if (i == index) item.copy(operator = op) else item
                                             }
                                         )
-                                        fieldMenuExpanded = false
                                     }
                                 )
                             }
                         }
-                    }
 
-                    val operators = if (condition.field == TransactionField.AMOUNT) {
-                        listOf(
-                            ConditionOperator.LESS_THAN to "<",
-                            ConditionOperator.GREATER_THAN to ">",
-                            ConditionOperator.EQUALS to "="
-                        )
-                    } else {
-                        listOf(
-                            ConditionOperator.CONTAINS to "contains",
-                            ConditionOperator.EQUALS to "equals",
-                            ConditionOperator.STARTS_WITH to "starts with"
-                        )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                        verticalArrangement = Arrangement.spacedBy(spacing.tight),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        operators.forEach { (op, label) ->
-                            VittifyChip(
-                                label = label,
-                                selected = condition.operator == op,
-                                variant = VittifyChipVariant.Filter,
-                                compact = true,
-                                onClick = {
-                                    onConditionsChange(
-                                        conditions.mapIndexed { i, item ->
-                                            if (i == index) item.copy(operator = op) else item
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                    }
-
-                    when (condition.field) {
-                        TransactionField.TYPE -> {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                                verticalArrangement = Arrangement.spacedBy(spacing.tight),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                TRANSACTION_TYPE_OPTIONS.forEach { type ->
-                                    VittifyChip(
-                                        label = type.lowercase().replaceFirstChar { it.uppercase() },
-                                        selected = condition.value == type,
-                                        variant = VittifyChipVariant.Filter,
-                                        compact = true,
-                                        onClick = {
-                                            onConditionsChange(
-                                                conditions.mapIndexed { i, item ->
-                                                    if (i == index) item.copy(value = type) else item
-                                                }
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-
-                        TransactionField.ACCOUNT -> {
-                            val selectedAccount = accounts.firstOrNull {
-                                "${it.bankName}|${it.accountLast4}" == condition.value
-                            }
-                            VittifyPickerField(
-                                label = stringResource(R.string.account),
-                                value = selectedAccount?.let { "${it.bankName} (${it.accountLast4})" },
-                                placeholder = stringResource(R.string.account),
-                                onClick = { showAccountSheet = true }
-                            )
-                            if (showAccountSheet) {
-                                val options = accounts.map { account ->
-                                    val key = "${account.bankName}|${account.accountLast4}"
-                                    VittifySelectionOption(
-                                        key = key,
-                                        title = "${account.bankName} (${account.accountLast4})"
-                                    )
-                                }.toImmutableList()
-                                VittifySelectionBottomSheet(
-                                    title = stringResource(R.string.account),
-                                    options = options,
-                                    selectedKeys = persistentSetOf(condition.value),
-                                    onSingleSelect = { picked ->
-                                        onConditionsChange(
-                                            conditions.mapIndexed { i, item ->
-                                                if (i == index) item.copy(value = picked) else item
+                        when (condition.field) {
+                            TransactionField.TYPE -> {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                                    verticalArrangement = Arrangement.spacedBy(spacing.tight),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    TRANSACTION_TYPE_OPTIONS.forEach { type ->
+                                        VittifyChip(
+                                            label = type.lowercase().replaceFirstChar { it.uppercase() },
+                                            selected = condition.value == type,
+                                            variant = VittifyChipVariant.Filter,
+                                            compact = true,
+                                            onClick = {
+                                                onConditionsChange(
+                                                    conditions.mapIndexed { i, item ->
+                                                        if (i == index) item.copy(value = type) else item
+                                                    }
+                                                )
                                             }
                                         )
-                                        showAccountSheet = false
+                                    }
+                                }
+                            }
+
+                            TransactionField.ACCOUNT -> {
+                                val selectedAccount = accounts.firstOrNull {
+                                    "${it.bankName}|${it.accountLast4}" == condition.value
+                                }
+                                VittifyPickerField(
+                                    label = stringResource(R.string.account),
+                                    value = selectedAccount?.let { "${it.bankName} (${it.accountLast4})" },
+                                    placeholder = stringResource(R.string.account),
+                                    isRequired = true,
+                                    onClick = { showAccountSheet = true }
+                                )
+                                if (showAccountSheet) {
+                                    val options = accounts.map { account ->
+                                        val key = "${account.bankName}|${account.accountLast4}"
+                                        VittifySelectionOption(
+                                            key = key,
+                                            title = "${account.bankName} (${account.accountLast4})"
+                                        )
+                                    }.toImmutableList()
+                                    VittifySelectionBottomSheet(
+                                        title = stringResource(R.string.account),
+                                        options = options,
+                                        selectedKeys = persistentSetOf(condition.value),
+                                        onSingleSelect = { picked ->
+                                            onConditionsChange(
+                                                conditions.mapIndexed { i, item ->
+                                                    if (i == index) item.copy(value = picked) else item
+                                                }
+                                            )
+                                            showAccountSheet = false
+                                        },
+                                        onDismiss = { showAccountSheet = false }
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                VittifyTextField(
+                                    value = condition.value,
+                                    onValueChange = { newValue ->
+                                        onConditionsChange(
+                                            conditions.mapIndexed { i, item ->
+                                                if (i == index) item.copy(value = newValue) else item
+                                            }
+                                        )
                                     },
-                                    onDismiss = { showAccountSheet = false }
+                                    label = "Match text or value",
+                                    isRequired = true,
+                                    placeholder = when (condition.field) {
+                                        TransactionField.AMOUNT -> "e.g., 200"
+                                        TransactionField.MERCHANT -> "e.g., Swiggy"
+                                        TransactionField.SMS_TEXT -> "e.g., salary or OTP"
+                                        TransactionField.SUBCATEGORY -> "e.g., Rent"
+                                        TransactionField.CATEGORY -> "e.g., Food"
+                                        TransactionField.BANK_NAME -> "e.g., HDFC Bank"
+                                        else -> "Enter value"
+                                    },
+                                    keyboardOptions = if (condition.field == TransactionField.AMOUNT) {
+                                        KeyboardOptions(keyboardType = KeyboardType.Number)
+                                    } else {
+                                        KeyboardOptions.Default
+                                    },
+                                    singleLine = true
                                 )
                             }
-                        }
-
-                        else -> {
-                            VittifyTextField(
-                                value = condition.value,
-                                onValueChange = { newValue ->
-                                    onConditionsChange(
-                                        conditions.mapIndexed { i, item ->
-                                            if (i == index) item.copy(value = newValue) else item
-                                        }
-                                    )
-                                },
-                                label = stringResource(R.string.value_label),
-                                placeholder = when (condition.field) {
-                                    TransactionField.AMOUNT -> "e.g., 200"
-                                    TransactionField.MERCHANT -> "e.g., Swiggy"
-                                    TransactionField.SMS_TEXT -> "e.g., salary"
-                                    TransactionField.SUBCATEGORY -> "e.g., Rent"
-                                    TransactionField.CATEGORY -> "e.g., Food"
-                                    TransactionField.BANK_NAME -> "e.g., HDFC Bank"
-                                    else -> "Enter value"
-                                },
-                                keyboardOptions = if (condition.field == TransactionField.AMOUNT) {
-                                    KeyboardOptions(keyboardType = KeyboardType.Number)
-                                } else {
-                                    KeyboardOptions.Default
-                                },
-                                singleLine = true
-                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+private enum class RuleActionMode {
+    MODIFY,
+    BLOCK
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -664,16 +914,25 @@ private fun ActionSection(
     onOpenCategorySheet: () -> Unit
 ) {
     val spacing = VittifyTheme.spacing
-    var actionTypeMenuExpanded by remember { mutableStateOf(false) }
     var actionFieldMenuExpanded by remember { mutableStateOf(false) }
     var showAccountSheet by remember { mutableStateOf(false) }
 
-    val actionTypeOptions = listOf(
-        ActionType.BLOCK to stringResource(R.string.action_block_transaction),
-        ActionType.SET to stringResource(R.string.action_set_field),
-        ActionType.APPEND to "Append to Field",
-        ActionType.PREPEND to "Prepend to Field"
-    )
+    val selectedMode = if (actionType == ActionType.BLOCK) RuleActionMode.BLOCK else RuleActionMode.MODIFY
+    val modeOptions = remember {
+        persistentListOf(
+            VittifySwitcherOption(RuleActionMode.MODIFY, "Update Field", Icons.AutoMirrored.Rounded.ArrowForward),
+            VittifySwitcherOption(RuleActionMode.BLOCK, "Block SMS", Icons.Rounded.Block)
+        )
+    }
+
+    val modifyModes = remember {
+        listOf(
+            ActionType.SET to "Set to",
+            ActionType.APPEND to "Add at end",
+            ActionType.PREPEND to "Add at start"
+        )
+    }
+
     val actionFieldOptions = listOf(
         TransactionField.CATEGORY to stringResource(R.string.action_set_category),
         TransactionField.SUBCATEGORY to stringResource(R.string.action_set_subcategory),
@@ -684,180 +943,187 @@ private fun ActionSection(
 
     VittifyPlatter {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stringResource(R.string.then_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            StepSectionHeader(
+                stepNumber = "3",
+                title = "Do this automatically (THEN)",
+                subtitle = "Choose whether to update details or ignore the message"
+            )
 
-            Box {
-                VittifyPickerField(
-                    label = stringResource(R.string.then_title),
-                    value = actionTypeOptions.firstOrNull { it.first == actionType }?.second ?: actionType.name,
-                    placeholder = stringResource(R.string.then_title),
-                    onClick = { actionTypeMenuExpanded = true }
-                )
-                VittifyDropdownMenu(
-                    expanded = actionTypeMenuExpanded,
-                    onDismissRequest = { actionTypeMenuExpanded = false }
-                ) {
-                    actionTypeOptions.forEachIndexed { idx, (type, label) ->
-                        VittifyDropdownMenuItem(
-                            text = label,
-                            position = ListItemPosition.from(idx, actionTypeOptions.size),
-                            onClick = {
-                                onActionTypeChange(type)
-                                actionTypeMenuExpanded = false
-                            }
-                        )
+            VittifySegmentedSwitcher(
+                options = modeOptions,
+                selected = selectedMode,
+                onSelect = { mode ->
+                    if (mode == RuleActionMode.BLOCK) {
+                        onActionTypeChange(ActionType.BLOCK)
+                    } else if (actionType == ActionType.BLOCK) {
+                        onActionTypeChange(ActionType.SET)
                     }
-                }
-            }
+                },
+                style = VittifySwitcherStyle.Standard
+            )
 
-            if (actionType == ActionType.BLOCK) {
+            AnimatedVisibility(visible = selectedMode == RuleActionMode.BLOCK) {
                 VittifyInlineBanner(
-                    message = stringResource(R.string.action_block_transaction),
+                    title = "Ignore matching SMS",
+                    message = "When a message matches your conditions, Vittify will skip importing it.",
                     tone = VittifyBannerTone.Warning,
                     icon = Icons.Rounded.Block
                 )
-            } else {
-                Box {
-                    VittifyPickerField(
-                        label = stringResource(R.string.field_label),
-                        value = actionFieldOptions.firstOrNull { it.first == actionField }?.second
-                            ?: actionField.name,
-                        placeholder = stringResource(R.string.field_label),
-                        onClick = { actionFieldMenuExpanded = true }
-                    )
-                    VittifyDropdownMenu(
-                        expanded = actionFieldMenuExpanded,
-                        onDismissRequest = { actionFieldMenuExpanded = false }
-                    ) {
-                        actionFieldOptions.forEachIndexed { idx, (field, label) ->
-                            VittifyDropdownMenuItem(
-                                text = label,
-                                position = ListItemPosition.from(idx, actionFieldOptions.size),
-                                onClick = {
-                                    onActionFieldChange(field)
-                                    actionFieldMenuExpanded = false
-                                }
-                            )
+            }
+
+            AnimatedVisibility(visible = selectedMode == RuleActionMode.MODIFY) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                    Box {
+                        VittifyPickerField(
+                            label = "Which detail to update",
+                            value = actionFieldOptions.firstOrNull { it.first == actionField }?.second
+                                ?: actionField.name,
+                            placeholder = stringResource(R.string.field_label),
+                            isRequired = true,
+                            onClick = { actionFieldMenuExpanded = true }
+                        )
+                        VittifyDropdownMenu(
+                            expanded = actionFieldMenuExpanded,
+                            onDismissRequest = { actionFieldMenuExpanded = false }
+                        ) {
+                            actionFieldOptions.forEachIndexed { idx, (field, label) ->
+                                VittifyDropdownMenuItem(
+                                    text = label,
+                                    position = ListItemPosition.from(idx, actionFieldOptions.size),
+                                    onClick = {
+                                        onActionFieldChange(field)
+                                        actionFieldMenuExpanded = false
+                                    }
+                                )
+                            }
                         }
                     }
-                }
 
-                when (actionField) {
-                    TransactionField.CATEGORY -> {
-                        VittifyPickerField(
-                            label = stringResource(R.string.field_category),
-                            value = actionValue.takeIf { it.isNotBlank() },
-                            placeholder = stringResource(R.string.choose_category),
-                            leadingIcon = Icons.Rounded.Category,
-                            onClick = onOpenCategorySheet
-                        )
-                    }
-
-                    TransactionField.SUBCATEGORY -> {
-                        VittifyPickerField(
-                            label = stringResource(R.string.field_subcategory),
-                            value = actionValue.takeIf { it.isNotBlank() },
-                            placeholder = stringResource(R.string.choose_category),
-                            leadingIcon = Icons.Rounded.Category,
-                            onClick = onOpenCategorySheet
-                        )
-                    }
-
-                    TransactionField.TYPE -> {
+                    if (actionField == TransactionField.MERCHANT) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                            verticalArrangement = Arrangement.spacedBy(spacing.tight),
-                            modifier = Modifier.fillMaxWidth()
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight)
                         ) {
-                            TRANSACTION_TYPE_OPTIONS.forEach { type ->
+                            modifyModes.forEach { (type, label) ->
                                 VittifyChip(
-                                    label = type.lowercase().replaceFirstChar { it.uppercase() },
-                                    selected = actionValue.equals(type, ignoreCase = true),
+                                    label = label,
+                                    selected = actionType == type,
                                     variant = VittifyChipVariant.Filter,
                                     compact = true,
-                                    onClick = { onActionValueChange(type) }
+                                    onClick = { onActionTypeChange(type) }
                                 )
                             }
                         }
                     }
 
-                    TransactionField.ACCOUNT -> {
-                        val selectedAccount = accounts.firstOrNull {
-                            "${it.bankName}|${it.accountLast4}" == actionValue
-                        }
-                        VittifyPickerField(
-                            label = stringResource(R.string.account),
-                            value = selectedAccount?.let { "${it.bankName} (${it.accountLast4})" },
-                            placeholder = stringResource(R.string.account),
-                            onClick = { showAccountSheet = true }
-                        )
-                        if (showAccountSheet) {
-                            val options = accounts.map { account ->
-                                VittifySelectionOption(
-                                    key = "${account.bankName}|${account.accountLast4}",
-                                    title = "${account.bankName} (${account.accountLast4})"
-                                )
-                            }.toImmutableList()
-                            VittifySelectionBottomSheet(
-                                title = stringResource(R.string.account),
-                                options = options,
-                                selectedKeys = persistentSetOf(actionValue),
-                                onSingleSelect = { picked ->
-                                    onActionValueChange(picked)
-                                    showAccountSheet = false
-                                },
-                                onDismiss = { showAccountSheet = false }
+                    when (actionField) {
+                        TransactionField.CATEGORY -> {
+                            VittifyPickerField(
+                                label = stringResource(R.string.field_category),
+                                value = actionValue.takeIf { it.isNotBlank() },
+                                placeholder = stringResource(R.string.choose_category),
+                                leadingIcon = Icons.Rounded.Category,
+                                isRequired = true,
+                                onClick = onOpenCategorySheet
                             )
                         }
-                    }
 
-                    TransactionField.MERCHANT -> {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                            verticalArrangement = Arrangement.spacedBy(spacing.tight),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            SUGGESTED_MERCHANTS.forEach { merchant ->
-                                VittifyChip(
-                                    label = merchant,
-                                    selected = actionValue == merchant,
-                                    variant = VittifyChipVariant.Action,
-                                    compact = true,
-                                    onClick = { onActionValueChange(merchant) }
+                        TransactionField.SUBCATEGORY -> {
+                            VittifyPickerField(
+                                label = stringResource(R.string.field_subcategory),
+                                value = actionValue.takeIf { it.isNotBlank() },
+                                placeholder = stringResource(R.string.choose_category),
+                                leadingIcon = Icons.Rounded.Category,
+                                isRequired = true,
+                                onClick = onOpenCategorySheet
+                            )
+                        }
+
+                        TransactionField.TYPE -> {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                                verticalArrangement = Arrangement.spacedBy(spacing.tight),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                TRANSACTION_TYPE_OPTIONS.forEach { type ->
+                                    VittifyChip(
+                                        label = type.lowercase().replaceFirstChar { it.uppercase() },
+                                        selected = actionValue.equals(type, ignoreCase = true),
+                                        variant = VittifyChipVariant.Filter,
+                                        compact = true,
+                                        onClick = { onActionValueChange(type) }
+                                    )
+                                }
+                            }
+                        }
+
+                        TransactionField.ACCOUNT -> {
+                            val selectedAccount = accounts.firstOrNull {
+                                "${it.bankName}|${it.accountLast4}" == actionValue
+                            }
+                            VittifyPickerField(
+                                label = stringResource(R.string.account),
+                                value = selectedAccount?.let { "${it.bankName} (${it.accountLast4})" },
+                                placeholder = stringResource(R.string.account),
+                                isRequired = true,
+                                onClick = { showAccountSheet = true }
+                            )
+                            if (showAccountSheet) {
+                                val options = accounts.map { account ->
+                                    VittifySelectionOption(
+                                        key = "${account.bankName}|${account.accountLast4}",
+                                        title = "${account.bankName} (${account.accountLast4})"
+                                    )
+                                }.toImmutableList()
+                                VittifySelectionBottomSheet(
+                                    title = stringResource(R.string.account),
+                                    options = options,
+                                    selectedKeys = persistentSetOf(actionValue),
+                                    onSingleSelect = { picked ->
+                                        onActionValueChange(picked)
+                                        showAccountSheet = false
+                                    },
+                                    onDismiss = { showAccountSheet = false }
                                 )
                             }
                         }
-                        VittifyTextField(
-                            value = actionValue,
-                            onValueChange = onActionValueChange,
-                            label = stringResource(R.string.field_merchant),
-                            placeholder = "e.g., Amazon",
-                            singleLine = true
-                        )
-                    }
 
-                    else -> {
-                        VittifyTextField(
-                            value = actionValue,
-                            onValueChange = onActionValueChange,
-                            label = stringResource(R.string.value_label),
-                            placeholder = "Enter value",
-                            singleLine = true
-                        )
+                        TransactionField.MERCHANT -> {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                                verticalArrangement = Arrangement.spacedBy(spacing.tight),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                SUGGESTED_MERCHANTS.forEach { merchant ->
+                                    VittifyChip(
+                                        label = merchant,
+                                        selected = actionValue == merchant,
+                                        variant = VittifyChipVariant.Action,
+                                        compact = true,
+                                        onClick = { onActionValueChange(merchant) }
+                                    )
+                                }
+                            }
+                            VittifyTextField(
+                                value = actionValue,
+                                onValueChange = onActionValueChange,
+                                label = stringResource(R.string.field_merchant),
+                                placeholder = "e.g., Amazon",
+                                isRequired = true,
+                                singleLine = true
+                            )
+                        }
+
+                        else -> {
+                            VittifyTextField(
+                                value = actionValue,
+                                onValueChange = onActionValueChange,
+                                label = stringResource(R.string.value_label),
+                                placeholder = "Enter value",
+                                isRequired = true,
+                                singleLine = true
+                            )
+                        }
                     }
                 }
             }
@@ -865,39 +1131,25 @@ private fun ActionSection(
     }
 }
 
-@Composable
-private fun RulePreviewBanner(
-    conditions: List<RuleCondition>,
-    actionType: ActionType,
-    actionField: TransactionField,
-    actionValue: String
-) {
-    val conditionSummary = remember(conditions) {
-        conditions.joinToString(" AND ") { cond ->
-            val opText = when (cond.operator) {
-                ConditionOperator.LESS_THAN -> "<"
-                ConditionOperator.GREATER_THAN -> ">"
-                ConditionOperator.EQUALS -> "="
-                ConditionOperator.CONTAINS -> "contains"
-                ConditionOperator.STARTS_WITH -> "starts with"
-                ConditionOperator.ENDS_WITH -> "ends with"
-                ConditionOperator.REGEX_MATCHES -> "matches"
-                else -> cond.operator.name.lowercase().replace('_', ' ')
-            }
-            "${cond.field.name.lowercase()} $opText \"${cond.value}\""
-        }
-    }
-    val actionSummary = remember(actionType, actionField, actionValue) {
-        if (actionType == ActionType.BLOCK) {
-            "block matching transaction"
-        } else {
-            "set ${actionField.name.lowercase()} to \"$actionValue\""
-        }
-    }
-    VittifyInlineBanner(
-        title = "Rule Preview",
-        message = "If $conditionSummary, then $actionSummary.",
-        tone = VittifyBannerTone.Success,
-        icon = Icons.Rounded.CheckCircle
-    )
+private fun TransactionField.humanLabel(): String = when (this) {
+    TransactionField.AMOUNT -> "Amount"
+    TransactionField.TYPE -> "Type"
+    TransactionField.CATEGORY -> "Category"
+    TransactionField.SUBCATEGORY -> "Subcategory"
+    TransactionField.MERCHANT -> "Merchant"
+    TransactionField.SMS_TEXT -> "SMS text"
+    TransactionField.BANK_NAME -> "Bank"
+    TransactionField.ACCOUNT -> "Account"
+    TransactionField.NARRATION -> "Narration"
+}
+
+private fun ConditionOperator.humanLabel(field: TransactionField): String = when (this) {
+    ConditionOperator.LESS_THAN -> "is less than"
+    ConditionOperator.GREATER_THAN -> "is greater than"
+    ConditionOperator.EQUALS -> if (field == TransactionField.AMOUNT) "equals" else "is"
+    ConditionOperator.CONTAINS -> "contains"
+    ConditionOperator.STARTS_WITH -> "starts with"
+    ConditionOperator.ENDS_WITH -> "ends with"
+    ConditionOperator.REGEX_MATCHES -> "matches"
+    else -> name.lowercase().replace('_', ' ')
 }

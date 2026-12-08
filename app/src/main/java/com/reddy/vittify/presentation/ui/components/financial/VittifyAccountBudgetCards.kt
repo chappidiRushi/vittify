@@ -1,27 +1,38 @@
 package com.reddy.vittify.presentation.ui.components.financial
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.common.core.MoneyDisplay
@@ -48,6 +59,8 @@ data class AccountCardUiModel(
     val utilizationProgress: Float? = null,
     val isPrimary: Boolean = false,
     val isHidden: Boolean = false,
+    val isCreditCard: Boolean = false,
+    val isWallet: Boolean = false,
     val accentColor: Color? = null
 )
 
@@ -106,138 +119,231 @@ fun VittifyAccountCard(
             if (model.isHidden) MaterialTheme.colorScheme.surfaceContainerLow
             else MaterialTheme.colorScheme.surfaceContainer
         ),
+        contentPadding = PaddingValues(spacing.none),
         onClick = if (onLongClick == null) onClick else null
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            VittifyCategoryBadge(
+        Box(modifier = Modifier.fillMaxWidth()) {
+            VittifyTiledIconBackground(
                 iconSpec = model.iconSpec,
-                tone = model.badgeTone,
-                badgeShape = VittifyBadgeShape.Squircle,
-                badgeSize = sizes.avatarSm,
-                iconSize = sizes.iconMd,
-                containerColorOverride = model.accentColor?.copy(alpha = VittifyTheme.alpha.badgeContainer)
+                modifier = Modifier.matchParentSize(),
+                opacity = 0.055f,
+                iconSize = if (isCompactCarouselTile) sizes.avatarMd else sizes.fabSize
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(spacing.micro),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (model.isPrimary) {
-                    VittifyChip(
-                        label = "Primary",
-                        variant = VittifyChipVariant.StatusTag,
-                        leadingIcon = Icons.Rounded.Star,
-                        accentColor = colors.income,
-                        compact = true
-                    )
-                }
-                if (model.isHidden) {
-                    VittifyChip(
-                        label = "Hidden",
-                        variant = VittifyChipVariant.StatusTag,
-                        leadingIcon = Icons.Rounded.VisibilityOff,
-                        compact = true
-                    )
-                }
-                VittifyChip(
-                    label = model.accountTypeLabel,
-                    variant = VittifyChipVariant.StatusTag,
-                    compact = model.isPrimary || model.isHidden
-                )
-                if (onMoreClick != null) {
-                    VittifyIconButton(
-                        icon = Icons.Rounded.MoreHoriz,
-                        contentDescription = moreContentDescription,
-                        onClick = onMoreClick,
-                        variant = VittifyIconButtonVariant.Tonal,
-                        compactWidth = true
-                    )
-                }
-            }
-        }
 
-        Spacer(modifier = Modifier.height(spacing.compact))
-
-        Text(
-            text = model.bankName,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (model.accountMask.isNotBlank()) {
-            Text(
-                text = model.accountMask,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-
-        Spacer(modifier = Modifier.height(spacing.compact))
-
-        VittifyMoneyText(
-            money = model.balance,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            showDirection = false,
-            isMasked = isMasked
-        )
-
-        if (model.utilizationProgress != null) {
-            Spacer(modifier = Modifier.height(spacing.tight))
-            VittifyProgressBar(progress = model.utilizationProgress)
-            if (model.availableCredit != null || model.creditLimit != null) {
-                Spacer(modifier = Modifier.height(spacing.micro))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Top Row: Balance / Outstanding label on left, "..." / Hidden badge on right
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = spacing.standard,
+                            end = if (onMoreClick != null) spacing.tight else spacing.standard,
+                            top = spacing.compact
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (model.availableCredit != null) {
-                        Column {
-                            Text(
-                                text = "Available",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            VittifyMoneyText(
-                                money = model.availableCredit,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                showDirection = false,
-                                isMasked = isMasked
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        Text(
+                            text = model.accountTypeLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (model.isHidden) {
+                            VittifyChip(
+                                label = "Hidden",
+                                variant = VittifyChipVariant.StatusTag,
+                                leadingIcon = Icons.Rounded.VisibilityOff,
+                                compact = true
                             )
                         }
                     }
-                    if (model.creditLimit != null) {
-                        Column(
-                            horizontalAlignment = if (model.availableCredit != null) Alignment.End else Alignment.Start
+                    if (onMoreClick != null) {
+                        VittifyIconButton(
+                            icon = Icons.Rounded.MoreHoriz,
+                            contentDescription = moreContentDescription,
+                            onClick = onMoreClick,
+                            variant = VittifyIconButtonVariant.Tonal,
+                            compactWidth = true
+                        )
+                    }
+                }
+
+                // Hero Balance
+                VittifyMoneyText(
+                    money = model.balance,
+                    style = if (isCompactCarouselTile) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    showDirection = false,
+                    isMasked = isMasked,
+                    modifier = Modifier.padding(
+                        horizontal = spacing.standard,
+                        vertical = spacing.micro
+                    )
+                )
+
+                // Bottom Bank Info Overlay
+                val overlayColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, overlayColor, overlayColor)
+                                )
+                            )
+                            .padding(horizontal = spacing.standard, vertical = spacing.compact)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Credit limit",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            VittifyMoneyText(
-                                money = model.creditLimit,
-                                style = MaterialTheme.typography.labelMedium,
-                                showDirection = false,
-                                isMasked = isMasked,
-                                colorOverride = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = spacing.tight)
+                            ) {
+                                Text(
+                                    text = model.bankName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (model.accountMask.isNotBlank()) {
+                                    Text(
+                                        text = model.accountMask,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = VittifyTheme.alpha.mutedText),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (model.isPrimary) {
+                                    Surface(
+                                        shape = shapes.pill,
+                                        color = colors.warning.copy(alpha = VittifyTheme.alpha.badgeContainer),
+                                        border = BorderStroke(
+                                            sizes.borderThin,
+                                            colors.warning.copy(alpha = VittifyTheme.alpha.hairlineDivider)
+                                        )
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = "Primary account",
+                                            tint = colors.warning,
+                                            modifier = Modifier
+                                                .padding(spacing.micro)
+                                                .size(sizes.iconXs)
+                                        )
+                                    }
+                                }
+
+                                val badgeSize = if (isCompactCarouselTile) sizes.avatarSm else sizes.avatarMd
+                                val iconSize = if (isCompactCarouselTile) sizes.iconMd else sizes.iconLg
+                                val badgeContentTint = model.accentColor?.let {
+                                    if (it.luminance() > 0.5f) MaterialTheme.colorScheme.scrim
+                                    else MaterialTheme.colorScheme.onPrimary
+                                }
+                                val isFullBleedDrawable = model.iconSpec is VittifyIconSpec.Drawable && model.iconSpec.fillContainer
+                                Box(
+                                    modifier = if (isFullBleedDrawable && model.accentColor != null) {
+                                        Modifier.border(
+                                            BorderStroke(sizes.borderSelected, model.accentColor),
+                                            VittifyBadgeShape.Circle.toComposeShape()
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ) {
+                                    VittifyCategoryBadge(
+                                        iconSpec = model.iconSpec,
+                                        tone = model.badgeTone,
+                                        badgeShape = VittifyBadgeShape.Circle,
+                                        badgeSize = badgeSize,
+                                        iconSize = iconSize,
+                                        containerColorOverride = model.accentColor,
+                                        contentColorOverride = badgeContentTint
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (model.utilizationProgress != null || footerContent != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(overlayColor)
+                                .padding(
+                                    start = spacing.standard,
+                                    end = spacing.standard,
+                                    bottom = spacing.compact
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight)
+                        ) {
+                            if (model.utilizationProgress != null) {
+                                VittifyProgressBar(progress = model.utilizationProgress)
+                                if (model.availableCredit != null || model.creditLimit != null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        if (model.availableCredit != null) {
+                                            Column {
+                                                Text(
+                                                    text = "Available",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                VittifyMoneyText(
+                                                    money = model.availableCredit,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Medium,
+                                                    showDirection = false,
+                                                    isMasked = isMasked
+                                                )
+                                            }
+                                        }
+                                        if (model.creditLimit != null) {
+                                            Column(
+                                                horizontalAlignment = if (model.availableCredit != null) Alignment.End else Alignment.Start
+                                            ) {
+                                                Text(
+                                                    text = "Credit limit",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                VittifyMoneyText(
+                                                    money = model.creditLimit,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    showDirection = false,
+                                                    isMasked = isMasked,
+                                                    colorOverride = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            footerContent?.invoke(this)
                         }
                     }
                 }
             }
-        }
-
-        if (footerContent != null) {
-            Spacer(modifier = Modifier.height(spacing.compact))
-            footerContent()
         }
     }
 }

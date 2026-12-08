@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -365,7 +366,8 @@ fun AccountEditorContent(
                         badgeShape = VittifyBadgeShape.Squircle,
                         badgeSize = sizes.fabSize,
                         iconSize = sizes.iconXl,
-                        containerColorOverride = badgeBg.copy(alpha = VittifyTheme.alpha.badgeContainer)
+                        containerColorOverride = badgeBg,
+                        contentColorOverride = if (badgeBg.luminance() > 0.5f) MaterialTheme.colorScheme.scrim else MaterialTheme.colorScheme.onPrimary
                     )
                 }
 
@@ -374,6 +376,7 @@ fun AccountEditorContent(
                     value = MoneyFormatter.format(balance, selectedCurrency).formattedFull,
                     placeholder = stringResource(R.string.enter_amount),
                     leadingIcon = Icons.Rounded.Wallet,
+                    isRequired = true,
                     onClick = {
                         editingCreditLimit = false
                         showNumberPad = true
@@ -417,6 +420,7 @@ fun AccountEditorContent(
                 label = if (isWallet) stringResource(R.string.wallet_name_label) else stringResource(R.string.bank_name_label),
                 placeholder = stringResource(R.string.preview_bank_name),
                 leadingIcon = Icons.Rounded.Edit,
+                isRequired = true,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
             )
 
@@ -431,6 +435,7 @@ fun AccountEditorContent(
                     label = stringResource(R.string.account_number_last_4_label),
                     placeholder = stringResource(R.string.placeholder_last_4_digits),
                     leadingIcon = Icons.Rounded.Pin,
+                    isRequired = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
             }
@@ -448,6 +453,7 @@ fun AccountEditorContent(
                 value = "$selectedCurrency ($currencySymbol)",
                 placeholder = stringResource(R.string.select_currency),
                 leadingIcon = Icons.Rounded.Language,
+                isRequired = true,
                 onClick = { showCurrencySheet = true }
             )
         }

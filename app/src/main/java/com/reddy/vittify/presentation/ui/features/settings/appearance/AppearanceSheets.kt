@@ -316,6 +316,7 @@ fun SurfaceGeometrySheet(
     val cornerPresets = remember {
         listOf(
             "Sharp" to 0.00f,
+            "Subtle" to 0.50f,
             "Compact" to 0.75f,
             "Standard" to 1.00f,
             "Expressive" to 1.25f,
@@ -446,7 +447,7 @@ fun SurfaceGeometrySheet(
                     DebouncedTokenSlider(
                         title = "Border Opacity",
                         value = borderOpacity,
-                        valueRange = 0.00f..0.50f,
+                        valueRange = 0.00f..1.00f,
                         resetValue = 0.15f,
                         valueFormatter = { "${(it * 100).roundToInt()}%" },
                         onValueCommitted = onBorderOpacityChange
@@ -464,7 +465,7 @@ fun SurfaceGeometrySheet(
                         title = "Corner Radius Scale",
                         value = cornerRadiusScale,
                         valueRange = 0.00f..1.50f,
-                        resetValue = 0.75f,
+                        resetValue = 0.50f,
                         valueFormatter = { "${((it * 100f).roundToInt() / 100f)}x" },
                         onValueCommitted = onCornerRadiusScaleChange
                     )

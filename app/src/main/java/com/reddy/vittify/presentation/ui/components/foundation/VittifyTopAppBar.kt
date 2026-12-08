@@ -257,7 +257,7 @@ private fun HomeStickyTopAppBar(
             val searchExpandedY = sizes.avatarMd + spacing.standard
             val searchY = lerp(searchExpandedY, spacing.tight, fraction)
             val searchWidth = (totalWidth - searchStartX - spacing.standard).coerceAtLeast(spacing.none)
-            val searchHeight = lerp(sizes.inputHeight, sizes.avatarSm + spacing.micro, fraction)
+            val searchHeight = lerp(sizes.inputHeight, sizes.minTouchTarget, fraction)
             val isCollapsed = fraction >= 0.85f
 
             Box(

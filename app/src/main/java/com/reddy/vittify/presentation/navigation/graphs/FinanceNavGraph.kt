@@ -87,7 +87,8 @@ fun NavGraphBuilder.financeNavGraph(
                     navController.safeNavigate(BudgetHistory(id))
                 },
                 animatedContentScope = this@slideComposable,
-                sharedElementPrefix = budgets.sharedElementPrefix
+                sharedElementPrefix = budgets.sharedElementPrefix,
+                openCreateBudget = budgets.openCreateBudget
             )
         }
     }

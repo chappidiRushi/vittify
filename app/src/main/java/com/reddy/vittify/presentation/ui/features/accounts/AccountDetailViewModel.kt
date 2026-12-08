@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CategoryRepository
@@ -11,6 +12,7 @@ import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyListState
 import com.reddy.vittify.utils.CurrencyFormatter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +20,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDateTime
+import java.util.UUID
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -48,6 +51,15 @@ class AccountDetailViewModel @Inject constructor(
     
     private val _selectedDateRange = MutableStateFlow(DateRange.LAST_30_DAYS)
     val selectedDateRange: StateFlow<DateRange> = _selectedDateRange.asStateFlow()
+
+    private val _listState = MutableStateFlow(VittifyListState<Long>())
+    val listState: StateFlow<VittifyListState<Long>> = _listState.asStateFlow()
+
+    private val _deletedTransaction = MutableStateFlow<TransactionEntity?>(null)
+    val deletedTransaction: StateFlow<TransactionEntity?> = _deletedTransaction.asStateFlow()
+
+    private val _deletedTransactions = MutableStateFlow<List<TransactionEntity>?>(null)
+    val deletedTransactions: StateFlow<List<TransactionEntity>?> = _deletedTransactions.asStateFlow()
     
     init {
         loadAccountData()
@@ -269,6 +281,66 @@ class AccountDetailViewModel @Inject constructor(
     
     fun selectDateRange(dateRange: DateRange) {
         _selectedDateRange.value = dateRange
+    }
+
+    fun updateListState(next: VittifyListState<Long>) {
+        _listState.value = next
+    }
+
+    fun archiveTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            _deletedTransaction.value = transaction
+            transactionRepository.deleteTransaction(transaction, hardDelete = false)
+        }
+    }
+
+    fun hardDeleteTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            transactionRepository.deleteTransaction(transaction, hardDelete = true)
+        }
+    }
+
+    fun archiveSelectedTransactions() {
+        viewModelScope.launch {
+            val selectedIds = _listState.value.selectedKeys
+            if (selectedIds.isEmpty()) return@launch
+            val toArchive = _uiState.value.transactions.filter { it.id in selectedIds }
+            _deletedTransactions.value = toArchive
+            transactionRepository.deleteTransactions(toArchive, hardDelete = false)
+            _listState.update { it.exitSelection() }
+        }
+    }
+
+    fun undoDeleteTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            transactionRepository.undoDeleteTransaction(transaction)
+        }
+    }
+
+    fun undoDeleteTransactions(transactions: List<TransactionEntity>) {
+        viewModelScope.launch {
+            transactionRepository.undoDeleteTransactions(transactions)
+        }
+    }
+
+    fun clearDeletedTransaction() {
+        _deletedTransaction.value = null
+    }
+
+    fun clearDeletedTransactions() {
+        _deletedTransactions.value = null
+    }
+
+    fun duplicateTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            val duplicate = transaction.copy(
+                id = 0,
+                uuid = UUID.randomUUID().toString(),
+                createdAt = LocalDateTime.now(),
+                updatedAt = LocalDateTime.now()
+            )
+            transactionRepository.insertTransaction(duplicate)
+        }
     }
     
     private fun getDateRangeValues(dateRange: DateRange): Pair<LocalDateTime, LocalDateTime> {

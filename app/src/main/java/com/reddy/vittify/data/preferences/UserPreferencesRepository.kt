@@ -210,7 +210,7 @@ constructor(@ApplicationContext private val context: Context) {
                 surfaceOpacity = preferences[PreferencesKeys.SURFACE_OPACITY] ?: 1.0f,
                 borderThickness = preferences[PreferencesKeys.BORDER_THICKNESS] ?: 0.5f,
                 borderOpacity = preferences[PreferencesKeys.BORDER_OPACITY] ?: 0.15f,
-                cornerRadiusScale = preferences[PreferencesKeys.CORNER_RADIUS_SCALE] ?: 0.75f,
+                cornerRadiusScale = preferences[PreferencesKeys.CORNER_RADIUS_SCALE] ?: 0.50f,
                 paddingScale = preferences[PreferencesKeys.PADDING_SCALE] ?: 1.0f,
                 isSampleDataSeeded = preferences[PreferencesKeys.IS_SAMPLE_DATA_SEEDED] ?: false,
                 appIcon = try {
@@ -1172,7 +1172,7 @@ data class UserPreferences(
         val surfaceOpacity: Float = 1.0f,
         val borderThickness: Float = 0.5f,
         val borderOpacity: Float = 0.15f,
-        val cornerRadiusScale: Float = 0.75f,
+        val cornerRadiusScale: Float = 0.50f,
         val paddingScale: Float = 1.0f,
         val isSampleDataSeeded: Boolean = false,
         val appIcon: AppIcon = AppIcon.ORIGINAL,

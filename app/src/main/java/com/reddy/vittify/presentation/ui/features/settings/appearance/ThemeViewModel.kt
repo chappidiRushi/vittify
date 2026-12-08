@@ -178,7 +178,7 @@ class ThemeViewModel @Inject constructor(
             userPreferencesRepository.updateSurfaceOpacity(1.0f)
             userPreferencesRepository.updateBorderThickness(0.5f)
             userPreferencesRepository.updateBorderOpacity(0.15f)
-            userPreferencesRepository.updateCornerRadiusScale(0.75f)
+            userPreferencesRepository.updateCornerRadiusScale(0.50f)
             userPreferencesRepository.updatePaddingScale(1.0f)
         }
     }
@@ -206,7 +206,7 @@ data class ThemeUiState(
     val surfaceOpacity: Float = 1.0f,
     val borderThickness: Float = 0.5f,
     val borderOpacity: Float = 0.15f,
-    val cornerRadiusScale: Float = 0.75f,
+    val cornerRadiusScale: Float = 0.50f,
     val paddingScale: Float = 1.0f,
     val isOnboardingFinished: Boolean = false,
     val currentAppIcon: AppIcon = AppIcon.ORIGINAL,

@@ -349,6 +349,7 @@ internal fun RecentTransactionsWidget(
     onViewAllClick: () -> Unit,
     onTransactionClick: (Long, String) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
+    onHardDeleteTransaction: (TransactionEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -429,7 +430,8 @@ internal fun RecentTransactionsWidget(
                             model = rowModel,
                             position = position,
                             onClick = { onTransactionClick(transaction.id, "transaction_${transaction.id}") },
-                            onDelete = { onDeleteTransaction(transaction) }
+                            onDelete = { onDeleteTransaction(transaction) },
+                            onHardDelete = { onHardDeleteTransaction(transaction) }
                         )
                     }
                 }

@@ -87,6 +87,8 @@ fun VittifyChip(
             accentColor.copy(alpha = alpha.badgeContainer)
         variant == VittifyChipVariant.StatusTag ->
             MaterialTheme.colorScheme.surfaceContainerHigh
+        variant == VittifyChipVariant.Action && accentColor != null ->
+            accentColor.copy(alpha = 0.22f)
         selected && accentColor != null ->
             accentColor.copy(alpha = alpha.badgeContainer)
         selected ->
@@ -102,6 +104,7 @@ fun VittifyChip(
 
     val contentColor = when {
         variant == VittifyChipVariant.StatusTag && accentColor != null -> accentColor
+        variant == VittifyChipVariant.Action && accentColor != null -> MaterialTheme.colorScheme.onSurface
         selected && accentColor != null -> accentColor
         selected -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant

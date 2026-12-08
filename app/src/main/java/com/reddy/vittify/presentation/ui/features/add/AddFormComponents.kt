@@ -174,6 +174,7 @@ internal fun AddHeroAmountCard(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isRequired: Boolean = false,
     errorText: String? = null
 ) {
     val shapes = VittifyTheme.shapes
@@ -195,6 +196,7 @@ internal fun AddHeroAmountCard(
             currencySymbol = currencySymbol,
             tone = tone,
             label = label,
+            isRequired = isRequired,
             modifier = Modifier
                 .clip(shapes.large)
                 .vittifyPressScale(
@@ -249,6 +251,7 @@ internal fun AddDateTimePickerRow(
             value = formattedDate,
             placeholder = dateLabel,
             leadingIcon = Icons.Rounded.CalendarMonth,
+            isRequired = true,
             onClick = onDateClick,
             modifier = Modifier.weight(1f)
         )
@@ -277,6 +280,7 @@ internal fun AddAccountPickerField(
     onAccountSelected: (AccountBalanceEntity) -> Unit,
     onOpenSheet: () -> Unit,
     modifier: Modifier = Modifier,
+    isRequired: Boolean = false,
     errorText: String? = null
 ) {
     val context = LocalContext.current
@@ -321,6 +325,7 @@ internal fun AddAccountPickerField(
             }
         } else null,
         errorText = errorText,
+        isRequired = isRequired,
         enabled = accounts.isNotEmpty(),
         onClick = onOpenSheet,
         modifier = modifier
@@ -438,6 +443,7 @@ internal fun AddCategoryAndSubcategoryFields(
                     iconSize = sizes.iconMd
                 )
             },
+            isRequired = true,
             enabled = !isSplit,
             errorText = categoryError,
             onClick = onOpenCategorySheet
@@ -645,6 +651,7 @@ private fun AddSplitItemRow(
                     label = stringResource(R.string.category_label),
                     value = categoryDisplay,
                     placeholder = stringResource(R.string.category_label),
+                    isRequired = true,
                     onClick = onPickCategory,
                     modifier = Modifier.weight(1f)
                 )

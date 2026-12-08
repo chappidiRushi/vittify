@@ -251,6 +251,7 @@ fun AccountCreationStep(
                     label = stringResource(R.string.account_name_field_label),
                     placeholder = stringResource(R.string.account_name_field_placeholder),
                     leadingIcon = Iconax.Edit2,
+                    isRequired = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
                 )
 
@@ -260,6 +261,7 @@ fun AccountCreationStep(
                     label = stringResource(R.string.initial_balance_field_label),
                     placeholder = "0.00",
                     prefix = CurrencyFormatter.getCurrencySymbol(currency),
+                    isRequired = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
 
@@ -268,6 +270,7 @@ fun AccountCreationStep(
                     value = currency,
                     placeholder = currency,
                     leadingIcon = Icons.Rounded.CurrencyExchange,
+                    isRequired = true,
                     onClick = { showCurrencySheet = true }
                 )
 
@@ -282,6 +285,7 @@ fun AccountCreationStep(
                         label = stringResource(R.string.last_4_field_label),
                         placeholder = stringResource(R.string.last_4_field_placeholder),
                         leadingIcon = Icons.Rounded.Pin,
+                        isRequired = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier
                             .bringIntoViewRequester(last4BringIntoViewRequester)

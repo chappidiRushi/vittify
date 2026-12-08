@@ -535,6 +535,7 @@ fun BackupSyncScreen(
                     value = e2ePassphraseInput,
                     onValueChange = { e2ePassphraseInput = it },
                     label = stringResource(R.string.passphrase),
+                    isRequired = true,
                     visualTransformation = PasswordVisualTransformation(),
                     leadingIcon = Icons.Rounded.Lock
                 )
@@ -564,6 +565,7 @@ fun BackupSyncScreen(
                     value = restorePassphraseInput,
                     onValueChange = { restorePassphraseInput = it },
                     label = stringResource(R.string.passphrase),
+                    isRequired = true,
                     visualTransformation = PasswordVisualTransformation(),
                     leadingIcon = Icons.Rounded.Lock
                 )
@@ -748,17 +750,20 @@ private fun BackupTabContent(
                     VittifyTextField(
                         value = webDavUrl,
                         onValueChange = onWebDavUrlChange,
-                        label = stringResource(R.string.server_url_hint)
+                        label = stringResource(R.string.server_url_hint),
+                        isRequired = true
                     )
                     VittifyTextField(
                         value = webDavUser,
                         onValueChange = onWebDavUserChange,
-                        label = stringResource(R.string.username)
+                        label = stringResource(R.string.username),
+                        isRequired = true
                     )
                     VittifyTextField(
                         value = webDavPass,
                         onValueChange = onWebDavPassChange,
                         label = stringResource(R.string.password_or_token),
+                        isRequired = true,
                         visualTransformation = PasswordVisualTransformation()
                     )
 

@@ -68,6 +68,7 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHea
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyHeroAmountInput
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.inputs.vittifyRequiredLabel
 import com.reddy.vittify.presentation.ui.icons.Calendar
 import com.reddy.vittify.presentation.ui.icons.Category2
 import com.reddy.vittify.presentation.ui.icons.Clock
@@ -158,13 +159,17 @@ internal fun TransactionDetailEditContent(
             currencySymbol = currencySymbol,
             tone = tone,
             label = stringResource(R.string.amount),
+            isRequired = true,
             onClick = onAmountClick
         )
 
         VittifyPlatter {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
                 Text(
-                    text = stringResource(R.string.type),
+                    text = vittifyRequiredLabel(
+                        label = stringResource(R.string.type),
+                        isRequired = true
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -199,6 +204,7 @@ internal fun TransactionDetailEditContent(
                 value = formattedDate,
                 placeholder = stringResource(R.string.date),
                 leadingIcon = Iconax.Calendar,
+                isRequired = true,
                 onClick = onDateClick,
                 modifier = Modifier.weight(1f)
             )
@@ -219,6 +225,7 @@ internal fun TransactionDetailEditContent(
                     onValueChange = viewModel::updateMerchantName,
                     label = stringResource(R.string.merchant_label),
                     placeholder = stringResource(R.string.merchant_label),
+                    isRequired = true,
                     leadingContent = uiState.merchantIconSpec?.let { spec ->
                         {
                             VittifyCategoryBadge(
@@ -258,6 +265,7 @@ internal fun TransactionDetailEditContent(
                         ?: transaction.fromAccount,
                     placeholder = stringResource(R.string.select_account),
                     leadingIcon = Iconax.Wallet3,
+                    isRequired = isTransfer,
                     leadingContent = sourceIcon?.let { spec ->
                         {
                             VittifyCategoryBadge(
@@ -283,6 +291,7 @@ internal fun TransactionDetailEditContent(
                             ?: transaction.toAccount,
                         placeholder = stringResource(R.string.select_target_account),
                         leadingIcon = Iconax.Wallet3,
+                        isRequired = true,
                         leadingContent = targetIcon?.let { spec ->
                             {
                                 VittifyCategoryBadge(
@@ -305,6 +314,7 @@ internal fun TransactionDetailEditContent(
                     ).joinToString(" • "),
                     placeholder = stringResource(R.string.category),
                     leadingIcon = Iconax.Category2,
+                    isRequired = true,
                     leadingContent = uiState.categoryIconSpec?.let { spec ->
                         {
                             VittifyCategoryBadge(
@@ -622,6 +632,7 @@ private fun EditableSplitItemRow(
                     },
                     label = stringResource(R.string.amount),
                     placeholder = "0",
+                    isRequired = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     showClearButton = false,
                     modifier = Modifier.weight(1f)
@@ -643,6 +654,7 @@ private fun EditableSplitItemRow(
                 ).joinToString(" • "),
                 placeholder = stringResource(R.string.category),
                 leadingIcon = Iconax.Category2,
+                isRequired = true,
                 onClick = { onSelectCategory(index) }
             )
         }

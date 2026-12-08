@@ -29,11 +29,46 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.withStyle
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+
+/**
+ * Formats a form field label with a semantic red asterisk (` *`) when [isRequired] is true or
+ * when the label already carries a trailing `*`. Prevents duplicate asterisks on legacy labels.
+ */
+@Composable
+fun vittifyRequiredLabel(
+    label: String,
+    isRequired: Boolean,
+    isError: Boolean = false
+): AnnotatedString {
+    val trimmed = label.trimEnd()
+    val hasTrailingStar = trimmed.endsWith("*")
+    val showStar = isRequired || hasTrailingStar
+    val cleanLabel = if (hasTrailingStar) trimmed.dropLast(1).trimEnd() else label
+    val starColor = MaterialTheme.colorScheme.error
+
+    return buildAnnotatedString {
+        append(cleanLabel)
+        if (showStar && cleanLabel.isNotBlank()) {
+            withStyle(
+                SpanStyle(
+                    color = starColor,
+                    fontWeight = FontWeight.SemiBold
+                )
+            ) {
+                append(" *")
+            }
+        }
+    }
+}
 
 /**
  * Single tokenized text field replacing scattered OutlinedTextField and TextField usages.
@@ -57,6 +92,7 @@ fun VittifyTextField(
     maxLines: Int = if (singleLine) 1 else 4,
     enabled: Boolean = true,
     readOnly: Boolean = false,
+    isRequired: Boolean = false,
     showClearButton: Boolean = true,
     clearContentDescription: String = "Clear text",
     focusRequester: FocusRequester? = null,
@@ -89,7 +125,11 @@ fun VittifyTextField(
     ) {
         if (!label.isNullOrBlank()) {
             Text(
-                text = label,
+                text = vittifyRequiredLabel(
+                    label = label,
+                    isRequired = isRequired,
+                    isError = isError
+                ),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

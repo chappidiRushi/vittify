@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -221,6 +223,23 @@ fun VittifyAppShell(
     val accountsLbl = stringResource(R.string.title_accounts)
     val editWidgetsLbl = stringResource(R.string.edit_widgets)
     val settingsLbl = stringResource(R.string.settings)
+    val addSubscriptionLbl = stringResource(R.string.add_subscription)
+    val addBudgetLbl = "Add Budget"
+
+    val addFabLongClickActions = remember(addSubscriptionLbl, addBudgetLbl) {
+        persistentListOf(
+            VittifyMenuAction(
+                text = addSubscriptionLbl,
+                icon = Icons.Rounded.Autorenew,
+                onClick = { navController.safeNavigate(AddTransaction(initialTab = 1)) }
+            ),
+            VittifyMenuAction(
+                text = addBudgetLbl,
+                icon = Icons.Rounded.Savings,
+                onClick = { navController.safeNavigate(Budgets(openCreateBudget = true)) }
+            )
+        )
+    }
 
     val floatingFabMenuActions = remember(
         showFloatingFab,
@@ -402,6 +421,7 @@ fun VittifyAppShell(
                             },
                             contentDescription = stringResource(R.string.add_transaction_subscription_cd),
                             icon = Icons.Rounded.Add,
+                            longClickMenuActions = addFabLongClickActions,
                             modifier = standardFabSharedBoundsModifier
                         )
                     }
@@ -443,6 +463,7 @@ fun VittifyAppShell(
                             hideLabels = themeUiState.hideNavigationLabels,
                             hidePillIndicator = themeUiState.hidePillIndicator,
                             onQuickAddClick = { navController.safeNavigate(AddTransaction(initialTab = 0)) },
+                            quickAddLongClickActions = addFabLongClickActions,
                             quickAddContentDescription = addTransactionLbl,
                             quickAddModifier = if (isFloatingNav && showBottomNav) {
                                 {

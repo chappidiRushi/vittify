@@ -270,6 +270,7 @@ fun AiSettingsScreen(
                                         label = stringResource(R.string.api_key_label),
                                         placeholder = stringResource(R.string.api_key_hint),
                                         leadingIcon = Icons.Rounded.Key,
+                                        isRequired = true,
                                         showClearButton = false,
                                         visualTransformation = if (showApiKeyVisible) {
                                             VisualTransformation.None

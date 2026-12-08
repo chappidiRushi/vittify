@@ -114,7 +114,7 @@ fun <T> VittifySegmentedSwitcher(
             label = "switcher_indicator_offset"
         )
 
-        val targetIndicatorColor = selectedOption.accentColor?.copy(alpha = alpha.badgeContainer)
+        val targetIndicatorColor = selectedOption.accentColor?.copy(alpha = 0.22f)
             ?: MaterialTheme.colorScheme.primaryContainer
         val indicatorColor by animateColorAsState(
             targetValue = targetIndicatorColor,
@@ -146,9 +146,11 @@ fun <T> VittifySegmentedSwitcher(
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 }
-                val labelStyle = when (style) {
-                    VittifySwitcherStyle.Standard -> MaterialTheme.typography.labelLarge
-                    VittifySwitcherStyle.Compact -> MaterialTheme.typography.labelMedium
+                val isCrowded = options.size >= 4
+                val labelStyle = when {
+                    isCrowded -> MaterialTheme.typography.labelSmall
+                    style == VittifySwitcherStyle.Standard -> MaterialTheme.typography.labelLarge
+                    else -> MaterialTheme.typography.labelMedium
                 }
 
                 Box(
@@ -172,7 +174,7 @@ fun <T> VittifySegmentedSwitcher(
                     contentAlignment = Alignment.Center
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = spacing.tight),
+                        modifier = Modifier.padding(horizontal = if (isCrowded) spacing.micro else spacing.tight),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
@@ -181,9 +183,9 @@ fun <T> VittifySegmentedSwitcher(
                                 imageVector = option.icon,
                                 contentDescription = null,
                                 tint = contentColor,
-                                modifier = Modifier.size(sizes.iconXs)
+                                modifier = Modifier.size(if (isCrowded) sizes.iconXxs else sizes.iconXs)
                             )
-                            Spacer(modifier = Modifier.width(spacing.micro))
+                            Spacer(modifier = Modifier.width(if (isCrowded) spacing.hairline else spacing.micro))
                         }
                         Text(
                             text = option.label,

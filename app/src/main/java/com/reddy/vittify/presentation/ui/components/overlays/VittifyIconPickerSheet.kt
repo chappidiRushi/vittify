@@ -2,9 +2,8 @@ package com.reddy.vittify.presentation.ui.components.overlays
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,7 +40,7 @@ import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
  * Searchable icon and brand picker bottom sheet built from [VittifyModalBottomSheet],
  * [VittifySearchBar], and [VittifySelectableBadgeTile]. Replaces the legacy `IconSelector`.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VittifyIconPickerSheet(
     selectedIconName: String?,
@@ -77,7 +76,7 @@ fun VittifyIconPickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxSheetHeight)
-                .padding(horizontal = spacing.standard)
+                .padding(horizontal = spacing.compact)
         ) {
             VittifySearchBar(
                 query = query,
@@ -116,27 +115,34 @@ fun VittifyIconPickerSheet(
                                 }
                             )
                         }
-                        item(key = "grid_$category") {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing.compact),
-                                verticalArrangement = Arrangement.spacedBy(spacing.compact)
-                            ) {
-                                iconsInCategory.forEach { icon ->
-                                    VittifySelectableBadgeTile(
-                                        label = icon.name,
-                                        iconSpec = VittifyIconSpec.Drawable(
-                                            resId = icon.resourceId,
-                                            preserveOriginalTint = true
-                                        ),
-                                        selected = icon.iconName == selectedIconName,
-                                        tone = VittifyBadgeTone.NEUTRAL,
-                                        compact = true,
-                                        onClick = {
-                                            onIconSelected(icon.iconName)
-                                            onDismissRequest()
-                                        }
-                                    )
+                        val rows = iconsInCategory.chunked(4)
+                        rows.forEachIndexed { rowIndex, rowIcons ->
+                            item(key = "grid_${category}_$rowIndex") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                                ) {
+                                    rowIcons.forEach { icon ->
+                                        VittifySelectableBadgeTile(
+                                            label = icon.name,
+                                            iconSpec = VittifyIconSpec.Drawable(
+                                                resId = icon.resourceId,
+                                                preserveOriginalTint = true
+                                            ),
+                                            selected = icon.iconName == selectedIconName,
+                                            tone = VittifyBadgeTone.NEUTRAL,
+                                            compact = false,
+                                            fillAvailableWidth = true,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = {
+                                                onIconSelected(icon.iconName)
+                                                onDismissRequest()
+                                            }
+                                        )
+                                    }
+                                    repeat(4 - rowIcons.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }

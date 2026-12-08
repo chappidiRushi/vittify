@@ -176,6 +176,7 @@ fun EditCategorySheet(
             label = stringResource(R.string.select_category_icon),
             value = stringResource(R.string.change_action),
             placeholder = stringResource(R.string.select_category_icon),
+            isRequired = true,
             leadingContent = {
                 VittifyCategoryBadge(
                     iconSpec = VittifyIconSpec.Drawable(resId = iconResId, preserveOriginalTint = true),
@@ -191,7 +192,8 @@ fun EditCategorySheet(
             value = name,
             onValueChange = { name = it },
             label = stringResource(R.string.name_label),
-            placeholder = stringResource(R.string.category_name)
+            placeholder = stringResource(R.string.category_name),
+            isRequired = true
         )
 
         VittifyTextField(

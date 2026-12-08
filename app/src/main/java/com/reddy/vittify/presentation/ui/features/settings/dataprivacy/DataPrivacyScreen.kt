@@ -245,7 +245,7 @@ fun DataPrivacyScreen(
                                         iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Timer),
                                         tone = VittifyBadgeTone.BLUE,
                                         badgeShape = VittifyBadgeShape.Squircle,
-                                        badgeSize = sizes.iconLg
+                                        badgeSize = sizes.settingsBadge
                                     )
                                 },
                                 headline = { Text(stringResource(R.string.lock_timeout)) },
@@ -290,7 +290,7 @@ fun DataPrivacyScreen(
                                     iconSpec = VittifyIconSpec.Vector(Icons.Rounded.AutoFixHigh),
                                     tone = VittifyBadgeTone.PURPLE,
                                     badgeShape = VittifyBadgeShape.Pentagon,
-                                    badgeSize = sizes.iconLg
+                                    badgeSize = sizes.settingsBadge
                                 )
                             },
                             headline = {
@@ -319,7 +319,7 @@ fun DataPrivacyScreen(
                                     iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Restore),
                                     tone = VittifyBadgeTone.CYAN,
                                     badgeShape = VittifyBadgeShape.TiltedOval,
-                                    badgeSize = sizes.iconLg
+                                    badgeSize = sizes.settingsBadge
                                 )
                             },
                             headline = {
@@ -356,26 +356,28 @@ fun DataPrivacyScreen(
                             shape = shapes.forListPosition(ListItemPosition.Single)
                         ),
                         position = ListItemPosition.Single,
-                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = VittifyTheme.alpha.badgeContainer),
+                        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.errorContainer),
                         leading = {
                             VittifyCategoryBadge(
                                 iconSpec = VittifyIconSpec.Vector(Icons.Rounded.DeleteForever),
                                 tone = VittifyBadgeTone.RED,
                                 badgeShape = VittifyBadgeShape.Scallop,
-                                badgeSize = sizes.iconLg
+                                badgeSize = sizes.settingsBadge,
+                                containerColorOverride = MaterialTheme.colorScheme.error,
+                                contentColorOverride = MaterialTheme.colorScheme.onError
                             )
                         },
                         headline = {
                             Text(
                                 text = stringResource(R.string.delete_all_data),
-                                color = MaterialTheme.colorScheme.error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
                                 fontWeight = FontWeight.SemiBold
                             )
                         },
                         supporting = {
                             Text(
                                 text = stringResource(R.string.delete_all_data_desc),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = VittifyTheme.alpha.mutedText)
                             )
                         },
                         onClick = { showDeleteAllDataDialog = true }

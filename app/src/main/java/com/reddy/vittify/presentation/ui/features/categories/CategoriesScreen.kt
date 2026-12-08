@@ -9,19 +9,25 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Category
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -164,15 +170,28 @@ fun CategoriesScreen(
                     .padding(horizontal = spacing.standard, vertical = spacing.tight),
                 verticalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
-                val tabOptions = categoryTabs.map {
-                    VittifySwitcherOption(value = it, label = stringResource(it.labelRes))
+                val colors = VittifyTheme.colors
+                val tabOptions = categoryTabs.map { type ->
+                    val (icon, accent) = when (type) {
+                        CategoryType.EXPENSE -> Icons.Rounded.ArrowDownward to colors.expense
+                        CategoryType.INCOME -> Icons.Rounded.ArrowUpward to colors.income
+                        CategoryType.CREDIT -> Icons.Rounded.CreditCard to colors.warning
+                        CategoryType.INVESTMENT -> Icons.AutoMirrored.Rounded.TrendingUp to colors.investment
+                    }
+                    VittifySwitcherOption(
+                        value = type,
+                        label = stringResource(type.labelRes),
+                        icon = icon,
+                        accentColor = accent
+                    )
                 }.toImmutableList()
 
                 VittifySegmentedSwitcher(
                     options = tabOptions,
                     selected = selectedTab,
                     onSelect = categoriesViewModel::selectTab,
-                    style = VittifySwitcherStyle.Compact
+                    style = VittifySwitcherStyle.Standard,
+                    modifier = Modifier.padding(vertical = spacing.micro)
                 )
 
                 VittifySearchBar(
@@ -444,10 +463,30 @@ private fun CategoryPlatterRow(
                             val subColor = remember(sub.color) {
                                 runCatching { Color(sub.color.toColorInt()) }.getOrNull()
                             }
+                            val subIconSpec = remember(sub.iconName, sub.iconResId, context) {
+                                resolveCategoryIconSpec(context, sub.iconName, sub.iconResId, Icons.Rounded.Category)
+                            }
                             VittifyChip(
                                 label = sub.name,
                                 variant = VittifyChipVariant.Action,
                                 accentColor = subColor,
+                                leadingContent = {
+                                    when (subIconSpec) {
+                                        is VittifyIconSpec.Drawable -> Icon(
+                                            painter = painterResource(id = subIconSpec.resId),
+                                            contentDescription = null,
+                                            tint = Color.Unspecified,
+                                            modifier = Modifier.size(sizes.iconXs)
+                                        )
+                                        is VittifyIconSpec.Vector -> Icon(
+                                            imageVector = subIconSpec.imageVector,
+                                            contentDescription = null,
+                                            tint = subColor ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(sizes.iconXs)
+                                        )
+                                        else -> Unit
+                                    }
+                                },
                                 compact = true,
                                 onClick = { onEditSubcategory(sub) }
                             )

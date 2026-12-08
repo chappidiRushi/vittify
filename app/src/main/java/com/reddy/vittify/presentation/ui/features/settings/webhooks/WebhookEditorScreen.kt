@@ -148,6 +148,7 @@ fun WebhookEditorScreen(
                                     label = stringResource(R.string.webhook_name_label),
                                     placeholder = "e.g., Personal Notion DB",
                                     leadingIcon = Icons.Rounded.Label,
+                                    isRequired = true,
                                     singleLine = true
                                 )
                                 VittifyTextField(
@@ -156,6 +157,7 @@ fun WebhookEditorScreen(
                                     label = stringResource(R.string.webhook_url_label),
                                     placeholder = "https://example.com/webhook",
                                     leadingIcon = Icons.Rounded.Http,
+                                    isRequired = true,
                                     singleLine = true
                                 )
                                 VittifyPreferenceSwitch(
@@ -255,6 +257,7 @@ fun WebhookEditorScreen(
                                             value = activeDraft.customStart?.format(DATE_FIELD_FORMATTER),
                                             placeholder = stringResource(R.string.pick_a_date),
                                             leadingIcon = Icons.Rounded.CalendarToday,
+                                            isRequired = true,
                                             onClick = { pickingStartDate = true },
                                             modifier = Modifier.weight(1f)
                                         )
@@ -263,6 +266,7 @@ fun WebhookEditorScreen(
                                             value = activeDraft.customEnd?.format(DATE_FIELD_FORMATTER),
                                             placeholder = stringResource(R.string.pick_a_date),
                                             leadingIcon = Icons.Rounded.CalendarToday,
+                                            isRequired = true,
                                             onClick = { pickingEndDate = true },
                                             modifier = Modifier.weight(1f)
                                         )

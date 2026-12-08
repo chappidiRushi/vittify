@@ -511,7 +511,13 @@ class TransactionsViewModel @Inject constructor(
     fun deleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
             _deletedTransaction.value = transaction
-            transactionRepository.deleteTransaction(transaction)
+            transactionRepository.deleteTransaction(transaction, hardDelete = false)
+        }
+    }
+
+    fun hardDeleteTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            transactionRepository.deleteTransaction(transaction, hardDelete = true)
         }
     }
 

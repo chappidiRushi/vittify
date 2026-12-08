@@ -241,7 +241,8 @@ private fun EditAccountDialog(
                 VittifyTextField(
                     value = bankName,
                     onValueChange = { bankName = it },
-                    label = "Bank / Institution Name"
+                    label = "Bank / Institution Name",
+                    isRequired = true
                 )
                 VittifyTextField(
                     value = accountName,
@@ -253,6 +254,7 @@ private fun EditAccountDialog(
                     onValueChange = { if (it.length <= 4) last4 = it },
                     label = "Account Last 4 Digits",
                     placeholder = "e.g. 4321",
+                    isRequired = !isWallet,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 

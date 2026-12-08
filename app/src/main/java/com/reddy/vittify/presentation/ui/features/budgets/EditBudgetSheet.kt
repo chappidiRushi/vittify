@@ -435,6 +435,7 @@ fun EditBudgetSheet(
                 value = budgetState.startDate.format(EDIT_BUDGET_DATE_FMT),
                 placeholder = stringResource(R.string.starts),
                 leadingIcon = Icons.Rounded.CalendarToday,
+                isRequired = true,
                 onClick = { showStartDatePicker = true },
                 modifier = Modifier.weight(1f)
             )
@@ -444,6 +445,7 @@ fun EditBudgetSheet(
                 placeholder = stringResource(R.string.ends),
                 leadingIcon = Icons.Rounded.CalendarToday,
                 enabled = budgetState.periodType == BudgetPeriod.CUSTOM,
+                isRequired = budgetState.periodType == BudgetPeriod.CUSTOM,
                 onClick = { showEndDatePicker = true },
                 modifier = Modifier.weight(1f)
             )
@@ -508,6 +510,7 @@ fun EditBudgetSheet(
                 value = CurrencyFormatter.formatCurrency(budgetState.amount, budgetState.currency),
                 placeholder = stringResource(R.string.set_budget_amount),
                 leadingIcon = Icons.Rounded.Wallet,
+                isRequired = true,
                 onClick = {
                     editingCategoryLimit = null
                     pendingCategoryName = null

@@ -175,6 +175,7 @@ fun SubscriptionTabContent(
                 currencyCode = uiState.currency,
                 tone = FinancialTone.EXPENSE,
                 label = stringResource(R.string.enter_amount),
+                isRequired = true,
                 errorText = uiState.amountError,
                 onClick = { showNumberPad = true }
             )
@@ -189,6 +190,7 @@ fun SubscriptionTabContent(
                     value = uiState.billingCycle,
                     placeholder = stringResource(R.string.billing_cycle_label),
                     leadingIcon = Iconax.VideoTime,
+                    isRequired = true,
                     errorText = uiState.billingCycleError,
                     onClick = { showBillingCycleSheet = true },
                     modifier = Modifier.weight(1f)
@@ -199,6 +201,7 @@ fun SubscriptionTabContent(
                     value = formattedNextDate,
                     placeholder = formattedNextDate,
                     leadingIcon = Icons.Rounded.CalendarMonth,
+                    isRequired = true,
                     onClick = { showDatePicker = true },
                     modifier = Modifier.weight(1f)
                 )
@@ -244,6 +247,7 @@ fun SubscriptionTabContent(
                 label = stringResource(R.string.service_name_required),
                 placeholder = stringResource(R.string.service_name_placeholder),
                 leadingIcon = Iconax.VideoPlay,
+                isRequired = true,
                 errorText = uiState.serviceError,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )

@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -219,35 +218,7 @@ private fun ProfileContent(
                 }
 
                 VittifyListItem(
-                    position = ListItemPosition.Top,
-                    onClick = onEditProfile,
-                    leading = {
-                        VittifyCategoryBadge(
-                            iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Edit),
-                            tone = VittifyBadgeTone.BLUE,
-                            badgeShape = VittifyBadgeShape.Squircle,
-                            badgeSize = sizes.categoryBadge,
-                            iconSize = sizes.iconMd
-                        )
-                    },
-                    headline = {
-                        Text(
-                            text = stringResource(R.string.edit_profile),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    supporting = {
-                        Text(
-                            text = stringResource(R.string.profile_customize_identity_hint),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                )
-
-                VittifyListItem(
-                    position = ListItemPosition.Bottom,
+                    position = ListItemPosition.Single,
                     leading = {
                         VittifyCategoryBadge(
                             iconSpec = VittifyIconSpec.Vector(Icons.Rounded.CalendarMonth),

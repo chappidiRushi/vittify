@@ -187,6 +187,7 @@ fun HistorySheet(
                                     },
                                     label = stringResource(R.string.new_balance_label),
                                     prefix = CurrencyFormatter.getCurrencySymbol(accountPrimaryCurrency) + " ",
+                                    isRequired = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                                 )
                                 Row(

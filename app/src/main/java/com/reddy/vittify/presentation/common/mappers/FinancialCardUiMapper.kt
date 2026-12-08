@@ -55,11 +55,15 @@ fun mapAccountToCardModel(
     return AccountCardUiModel(
         id = account.id,
         bankName = account.accountName?.takeIf { it.isNotBlank() } ?: account.bankName,
-        accountMask = if (account.accountLast4.isNotBlank()) "•••• ${account.accountLast4}" else "",
+        accountMask = when {
+            account.isWallet -> "wallet"
+            account.accountLast4.isNotBlank() -> "**** **** **** ${account.accountLast4}"
+            else -> ""
+        },
         accountTypeLabel = when {
-            account.isCreditCard -> "Credit Card"
-            account.isWallet -> "Wallet"
-            else -> "Account"
+            account.isCreditCard -> "Outstanding"
+            account.isWallet -> "Balance"
+            else -> "Balance"
         },
         balance = MoneyFormatter.format(account.balance, account.currency, tone = tone),
         iconSpec = iconSpec,
@@ -69,6 +73,8 @@ fun mapAccountToCardModel(
         utilizationProgress = utilization,
         isPrimary = isPrimary,
         isHidden = isHidden,
+        isCreditCard = account.isCreditCard,
+        isWallet = account.isWallet,
         accentColor = parsedColor
     )
 }

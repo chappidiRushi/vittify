@@ -22,8 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
+import com.reddy.vittify.data.database.entity.TransactionEntity
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
@@ -135,6 +135,7 @@ fun TransactionsScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
     var showDateRangePicker by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
+    var transactionPendingHardDelete by remember { mutableStateOf<TransactionEntity?>(null) }
 
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -308,14 +309,6 @@ fun TransactionsScreen(
                         .padding(top = spacing.hairline),
                     trailingContent = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (searchQuery.isNotEmpty()) {
-                                VittifyIconButton(
-                                    icon = Icons.Rounded.Close,
-                                    contentDescription = stringResource(R.string.clear_search),
-                                    variant = VittifyIconButtonVariant.Standard,
-                                    onClick = { transactionsViewModel.updateSearchQuery("") }
-                                )
-                            }
                             VittifyIconButton(
                                 icon = Iconax.Folder2,
                                 contentDescription = filtersLbl,
@@ -507,6 +500,7 @@ fun TransactionsScreen(
                         },
                         onDuplicate = { transactionsViewModel.duplicateTransaction(transaction) },
                         onDelete = { transactionsViewModel.deleteTransaction(transaction) },
+                        onHardDelete = { transactionPendingHardDelete = transaction },
                         onReport = {
                             val reportUrl = transactionsViewModel.getReportUrl(transaction)
                             context.startActivity(Intent(Intent.ACTION_VIEW, reportUrl.toUri()))
@@ -577,6 +571,21 @@ fun TransactionsScreen(
         TransactionsFilterBottomSheet(
             viewModel = transactionsViewModel,
             onDismiss = { showFilterSheet = false }
+        )
+    }
+
+    transactionPendingHardDelete?.let { tx ->
+        VittifyConfirmDialog(
+            title = stringResource(R.string.delete_archived_single_title),
+            message = stringResource(R.string.delete_archived_single_desc),
+            confirmLabel = deleteLbl,
+            dismissLabel = stringResource(R.string.cancel),
+            tone = VittifyDialogTone.Destructive,
+            onDismiss = { transactionPendingHardDelete = null },
+            onConfirm = {
+                transactionsViewModel.hardDeleteTransaction(tx)
+                transactionPendingHardDelete = null
+            }
         )
     }
 }

@@ -8,6 +8,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +29,9 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -58,6 +62,7 @@ enum class VittifyFabSize {
  * Primary expressive squircle FAB with spring press compression, optional Small size,
  * optional extended label, and optional data-driven [menuActions] or custom [dropdownContent].
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VittifyFab(
     onClick: () -> Unit,
@@ -70,6 +75,8 @@ fun VittifyFab(
     containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
     contentColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     menuActions: ImmutableList<VittifyMenuAction>? = null,
+    longClickMenuActions: ImmutableList<VittifyMenuAction>? = null,
+    onLongClick: (() -> Unit)? = null,
     dropdownContent: (@Composable ColumnScope.(dismiss: () -> Unit) -> Unit)? = null
 ) {
     val shapes = VittifyTheme.shapes
@@ -80,6 +87,7 @@ fun VittifyFab(
     val haptic = rememberAppHapticFeedback()
     val interactionSource = remember { MutableInteractionSource() }
     var menuExpanded by remember { mutableStateOf(false) }
+    var longClickMenuExpanded by remember { mutableStateOf(false) }
 
     val fabDimension = when (size) {
         VittifyFabSize.Default -> sizes.fabSize
@@ -95,60 +103,107 @@ fun VittifyFab(
     }
     val showLabel = size == VittifyFabSize.Default && !label.isNullOrEmpty() && expanded
     val hasMenu = !menuActions.isNullOrEmpty() || dropdownContent != null
+    val hasLongClick = onLongClick != null || !longClickMenuActions.isNullOrEmpty()
 
-    Box(modifier = modifier, contentAlignment = Alignment.BottomEnd) {
-        FloatingActionButton(
-            onClick = {
-                haptic.click()
-                if (hasMenu) {
-                    menuExpanded = !menuExpanded
-                } else {
-                    onClick()
-                }
-            },
-            shape = fabShape,
-            containerColor = containerColor,
-            contentColor = contentColor,
-            elevation = FloatingActionButtonDefaults.elevation(
-                defaultElevation = elevation.floatingBar,
-                pressedElevation = elevation.card
+    val fabInnerContent: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (showLabel) spacing.standard else spacing.none
             ),
-            interactionSource = interactionSource,
-            modifier = Modifier
-                .defaultMinSize(minWidth = fabDimension, minHeight = fabDimension)
-                .vittifyPressScale(
-                    interactionSource = interactionSource,
-                    pressedScale = motion.pressScale,
-                    reducedMotion = motion.reducedMotion
-                )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
-            Row(
-                modifier = Modifier.padding(
-                    horizontal = if (showLabel) spacing.standard else spacing.none
-                ),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = if (!showLabel) contentDescription else null,
-                    modifier = Modifier.size(iconDimension)
-                )
-                if (size == VittifyFabSize.Default && !label.isNullOrEmpty()) {
-                    AnimatedVisibility(
-                        visible = expanded,
-                        enter = fadeIn() + expandHorizontally(),
-                        exit = fadeOut() + shrinkHorizontally()
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(modifier = Modifier.width(spacing.tight))
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+            Icon(
+                imageVector = icon,
+                contentDescription = if (!showLabel) contentDescription else null,
+                modifier = Modifier.size(iconDimension)
+            )
+            if (size == VittifyFabSize.Default && !label.isNullOrEmpty()) {
+                AnimatedVisibility(
+                    visible = expanded,
+                    enter = fadeIn() + expandHorizontally(),
+                    exit = fadeOut() + shrinkHorizontally()
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(modifier = Modifier.width(spacing.tight))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
+            }
+        }
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.BottomEnd) {
+        if (hasLongClick) {
+            Surface(
+                shape = fabShape,
+                color = containerColor,
+                contentColor = contentColor,
+                shadowElevation = elevation.floatingBar,
+                tonalElevation = elevation.card,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = fabDimension, minHeight = fabDimension)
+                    .vittifyPressScale(
+                        interactionSource = interactionSource,
+                        pressedScale = motion.pressScale,
+                        reducedMotion = motion.reducedMotion
+                    )
+                    .combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = {
+                            haptic.click()
+                            if (hasMenu) {
+                                menuExpanded = !menuExpanded
+                            } else {
+                                onClick()
+                            }
+                        },
+                        onLongClick = {
+                            haptic.longClick()
+                            if (!longClickMenuActions.isNullOrEmpty()) {
+                                longClickMenuExpanded = true
+                            } else {
+                                onLongClick?.invoke()
+                            }
+                        }
+                    )
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    fabInnerContent()
+                }
+            }
+        } else {
+            FloatingActionButton(
+                onClick = {
+                    haptic.click()
+                    if (hasMenu) {
+                        menuExpanded = !menuExpanded
+                    } else {
+                        onClick()
+                    }
+                },
+                shape = fabShape,
+                containerColor = containerColor,
+                contentColor = contentColor,
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = elevation.floatingBar,
+                    pressedElevation = elevation.card
+                ),
+                interactionSource = interactionSource,
+                modifier = Modifier
+                    .defaultMinSize(minWidth = fabDimension, minHeight = fabDimension)
+                    .vittifyPressScale(
+                        interactionSource = interactionSource,
+                        pressedScale = motion.pressScale,
+                        reducedMotion = motion.reducedMotion
+                    )
+            ) {
+                fabInnerContent()
             }
         }
 
@@ -165,6 +220,18 @@ fun VittifyFab(
                 } else {
                     dropdownContent?.invoke(this) { menuExpanded = false }
                 }
+            }
+        }
+
+        if (!longClickMenuActions.isNullOrEmpty()) {
+            VittifyDropdownMenu(
+                expanded = longClickMenuExpanded,
+                onDismissRequest = { longClickMenuExpanded = false }
+            ) {
+                VittifyDropdownMenuList(
+                    actions = longClickMenuActions,
+                    onDismiss = { longClickMenuExpanded = false }
+                )
             }
         }
     }

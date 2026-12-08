@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -87,6 +88,7 @@ fun VittifyTransactionRow(
     onLongClick: (() -> Unit)? = null,
     onDuplicate: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null,
+    onHardDelete: (() -> Unit)? = null,
     onReport: (() -> Unit)? = null
 ) {
     val spacing = VittifyTheme.spacing
@@ -95,7 +97,7 @@ fun VittifyTransactionRow(
     val colors = VittifyTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
 
-    val hasOverflowActions = !isSelectionMode && (onDuplicate != null || onDelete != null || onReport != null)
+    val hasOverflowActions = !isSelectionMode && (onDuplicate != null || onDelete != null || onHardDelete != null || onReport != null)
     val resolvedShape = position?.let { shapes.forListPosition(it) } ?: shapes.platter
 
     VittifySwipeableRow(
@@ -103,7 +105,10 @@ fun VittifyTransactionRow(
         enabled = !isSelectionMode && (onDelete != null || onDuplicate != null),
         shape = resolvedShape,
         onSwipeLeftDelete = onDelete,
-        onSwipeRightAction = onDuplicate
+        onSwipeRightAction = onDuplicate,
+        swipeLeftLabel = "Archive",
+        swipeLeftIcon = Icons.Rounded.Archive,
+        archiveCountdownMillis = 3000L
     ) {
         VittifyListItem(
             position = position,
@@ -237,7 +242,7 @@ fun VittifyTransactionRow(
                                 expanded = menuExpanded,
                                 onDismissRequest = { menuExpanded = false }
                             ) {
-                                val menuActions = remember(onDuplicate, onReport, onDelete) {
+                                val menuActions = remember(onDuplicate, onReport, onDelete, onHardDelete) {
                                     buildList {
                                         onDuplicate?.let {
                                             add(
@@ -258,6 +263,15 @@ fun VittifyTransactionRow(
                                             )
                                         }
                                         onDelete?.let {
+                                            add(
+                                                VittifyMenuAction(
+                                                    text = "Archive",
+                                                    icon = Icons.Rounded.Archive,
+                                                    onClick = it
+                                                )
+                                            )
+                                        }
+                                        onHardDelete?.let {
                                             add(
                                                 VittifyMenuAction(
                                                     text = "Delete",

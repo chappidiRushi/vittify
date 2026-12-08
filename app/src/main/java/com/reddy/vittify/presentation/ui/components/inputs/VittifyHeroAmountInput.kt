@@ -55,6 +55,7 @@ fun VittifyHeroAmountInput(
     expressionText: String? = null,
     tone: FinancialTone = FinancialTone.EXPENSE,
     label: String? = null,
+    isRequired: Boolean = false,
     onClick: (() -> Unit)? = null,
     onCurrencyClick: (() -> Unit)? = null
 ) {
@@ -102,7 +103,10 @@ fun VittifyHeroAmountInput(
         ) {
             if (!label.isNullOrBlank()) {
                 Text(
-                    text = label,
+                    text = vittifyRequiredLabel(
+                        label = label,
+                        isRequired = isRequired
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

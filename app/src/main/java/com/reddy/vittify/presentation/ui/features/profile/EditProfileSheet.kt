@@ -152,6 +152,7 @@ fun EditProfileSheet(
                 label = stringResource(R.string.name_label),
                 placeholder = stringResource(R.string.profile_default_user),
                 leadingIcon = Icons.Rounded.PersonOutline,
+                isRequired = true,
                 modifier = Modifier.fillMaxWidth()
             )
 

@@ -373,7 +373,10 @@ data class Transactions(
 @Serializable object Webhooks
 @Serializable data class WebhookEditor(val profileId: String? = null)
 
-@Serializable data class Budgets(val sharedElementPrefix: Long? = null)
+@Serializable data class Budgets(
+    val sharedElementPrefix: Long? = null,
+    val openCreateBudget: Boolean = false
+)
 
 @Serializable data class BudgetDetail(
     val budgetId: Long, 

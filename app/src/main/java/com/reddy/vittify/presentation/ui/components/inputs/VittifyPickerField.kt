@@ -49,6 +49,7 @@ fun VittifyPickerField(
     leadingContent: (@Composable () -> Unit)? = null,
     onClear: (() -> Unit)? = null,
     enabled: Boolean = true,
+    isRequired: Boolean = false,
     errorText: String? = null
 ) {
     val shapes = VittifyTheme.shapes
@@ -121,7 +122,11 @@ fun VittifyPickerField(
                     verticalArrangement = Arrangement.spacedBy(spacing.hairline)
                 ) {
                     Text(
-                        text = label,
+                        text = vittifyRequiredLabel(
+                            label = label,
+                            isRequired = isRequired,
+                            isError = isError
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

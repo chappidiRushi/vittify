@@ -8,12 +8,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -31,11 +35,20 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TonalToggleButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuList
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,7 +82,7 @@ data class VittifyNavUtilityAction(
  * Adaptive navigation chrome supporting Compact bottom bars (Normal & Floating Toolbar)
  * and Medium/Expanded NavigationRail per GEMINI.md Rules 34 and 46.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun <T> VittifyBottomBar(
     items: ImmutableList<VittifyNavItem<T>>,
@@ -81,6 +94,7 @@ fun <T> VittifyBottomBar(
     hideLabels: Boolean = false,
     hidePillIndicator: Boolean = false,
     onQuickAddClick: (() -> Unit)? = null,
+    quickAddLongClickActions: ImmutableList<VittifyMenuAction>? = null,
     quickAddContentDescription: String = "Add",
     quickAddModifier: (@Composable AnimatedVisibilityScope.() -> Modifier)? = null,
     utilityAction: VittifyNavUtilityAction? = null,
@@ -219,18 +233,66 @@ fun <T> VittifyBottomBar(
                     ) {
                         items.forEachIndexed { index, item ->
                             if (index == 2 && onQuickAddClick != null) {
-                                FloatingToolbarButton(
-                                    checked = false,
-                                    onCheckedChange = {
-                                        haptic.click()
-                                        onQuickAddClick()
-                                    },
-                                    icon = Icons.Rounded.Add,
-                                    contentDescription = quickAddContentDescription,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = quickAddModifier?.invoke(this@AnimatedVisibility) ?: Modifier
-                                )
+                                var quickAddMenuExpanded by remember { mutableStateOf(false) }
+                                Box {
+                                    if (!quickAddLongClickActions.isNullOrEmpty()) {
+                                        val quickAddInteraction = remember { MutableInteractionSource() }
+                                        Surface(
+                                            shape = FloatingToolbarDefaults.ContainerShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier
+                                                .padding(horizontal = spacing.micro)
+                                                .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.buttonCompactHeight)
+                                                .clip(FloatingToolbarDefaults.ContainerShape)
+                                                .then(quickAddModifier?.invoke(this@AnimatedVisibility) ?: Modifier)
+                                                .combinedClickable(
+                                                    interactionSource = quickAddInteraction,
+                                                    indication = ripple(),
+                                                    onClick = {
+                                                        haptic.click()
+                                                        onQuickAddClick()
+                                                    },
+                                                    onLongClick = {
+                                                        haptic.longClick()
+                                                        quickAddMenuExpanded = true
+                                                    }
+                                                )
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = spacing.compact),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = quickAddContentDescription
+                                                )
+                                            }
+                                        }
+                                        VittifyDropdownMenu(
+                                            expanded = quickAddMenuExpanded,
+                                            onDismissRequest = { quickAddMenuExpanded = false }
+                                        ) {
+                                            VittifyDropdownMenuList(
+                                                actions = quickAddLongClickActions,
+                                                onDismiss = { quickAddMenuExpanded = false }
+                                            )
+                                        }
+                                    } else {
+                                        FloatingToolbarButton(
+                                            checked = false,
+                                            onCheckedChange = {
+                                                haptic.click()
+                                                onQuickAddClick()
+                                            },
+                                            icon = Icons.Rounded.Add,
+                                            contentDescription = quickAddContentDescription,
+                                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = quickAddModifier?.invoke(this@AnimatedVisibility) ?: Modifier
+                                        )
+                                    }
+                                }
                             }
 
                             val isSelected = selectedRoute != null && item.route == selectedRoute

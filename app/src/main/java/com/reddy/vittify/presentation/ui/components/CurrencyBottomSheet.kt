@@ -594,7 +594,8 @@ private fun AddCustomCurrencyBottomSheet(
                     showError = false
                 },
                 label = stringResource(R.string.currency_country_name),
-                placeholder = stringResource(R.string.currency_name_hint)
+                placeholder = stringResource(R.string.currency_name_hint),
+                isRequired = true
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(spacing.standard)) {
@@ -606,6 +607,7 @@ private fun AddCustomCurrencyBottomSheet(
                     },
                     label = stringResource(R.string.currency_code),
                     placeholder = stringResource(R.string.currency_code_hint),
+                    isRequired = true,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -617,6 +619,7 @@ private fun AddCustomCurrencyBottomSheet(
                     },
                     label = stringResource(R.string.currency_symbol),
                     placeholder = stringResource(R.string.currency_symbols_hint),
+                    isRequired = true,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -630,6 +633,7 @@ private fun AddCustomCurrencyBottomSheet(
                 label = stringResource(R.string.exchange_rate),
                 placeholder = stringResource(R.string.exchange_rate_hint),
                 supportingText = stringResource(R.string.base_currency_hint),
+                isRequired = true,
                 errorText = if (showError) stringResource(R.string.please_fill_all_fields) else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
             )

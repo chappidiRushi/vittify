@@ -2,6 +2,8 @@ package com.reddy.vittify.presentation.ui.features.settings.appearance
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -14,14 +16,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,13 +36,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +62,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.R
 import com.reddy.vittify.data.preferences.AccentColor
@@ -131,19 +143,134 @@ fun AppearanceSegmentedTabBar(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val options = remember(tabs) {
-        tabs.mapIndexed { idx, label ->
-            VittifySwitcherOption(value = idx, label = label)
-        }.toImmutableList()
+    if (tabs.isEmpty()) return
+
+    val sizes = VittifyTheme.sizes
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    val alpha = VittifyTheme.alpha
+    val haptic = rememberAppHapticFeedback()
+
+    val tabIcons = remember {
+        listOf(
+            Icons.Rounded.Palette,
+            Icons.Rounded.Dock,
+            Icons.Rounded.Tune
+        )
     }
 
-    VittifySegmentedSwitcher(
-        options = options,
-        selected = selectedTab,
-        onSelect = onTabSelected,
-        style = VittifySwitcherStyle.Compact,
-        modifier = modifier
+    val containerBorder = VittifyTheme.platterBorder() ?: BorderStroke(
+        width = sizes.borderThin,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
     )
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = sizes.fabSize)
+            .clip(shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(containerBorder, shapes.large)
+            .padding(spacing.micro)
+    ) {
+        val slotWidth = maxWidth / tabs.size
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotWidth * selectedTab.coerceIn(0, tabs.lastIndex),
+            animationSpec = motion.snappyDpSpec,
+            label = "appearance_tab_offset"
+        )
+        val indicatorColor by animateColorAsState(
+            targetValue = MaterialTheme.colorScheme.primaryContainer,
+            animationSpec = motion.snappyColorSpec,
+            label = "appearance_tab_color"
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(shapes.button)
+                    .background(indicatorColor)
+                    .border(
+                        BorderStroke(
+                            sizes.borderThin,
+                            MaterialTheme.colorScheme.primary.copy(alpha = alpha.borderOpacity)
+                        ),
+                        shapes.button
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { idx, label ->
+                    val isSelected = idx == selectedTab
+                    val contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val formattedLabel = remember(label) {
+                        when {
+                            label.contains(" & ") -> label.replace(" & ", " &\n")
+                            else -> label
+                        }
+                    }
+                    val icon = tabIcons.getOrNull(idx)
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .defaultMinSize(minHeight = sizes.fabSize)
+                            .clip(shapes.button)
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelected
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!isSelected) {
+                                    haptic.selection()
+                                    onTabSelected(idx)
+                                }
+                            }
+                            .padding(horizontal = spacing.tight, vertical = spacing.tight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing.micro, Alignment.CenterVertically)
+                    ) {
+                        if (icon != null) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(sizes.iconSm)
+                            )
+                        }
+                        Text(
+                            text = formattedLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

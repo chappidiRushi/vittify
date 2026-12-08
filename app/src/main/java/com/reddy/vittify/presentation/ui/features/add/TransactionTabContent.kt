@@ -65,6 +65,7 @@ import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.inputs.vittifyRequiredLabel
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDatePickerDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyNumberPadSheet
@@ -202,6 +203,7 @@ fun TransactionTabContent(
                 currencyCode = uiState.currency,
                 tone = amountTone,
                 label = stringResource(R.string.enter_amount),
+                isRequired = true,
                 errorText = uiState.amountError,
                 onClick = { showNumberPad = true }
             )
@@ -211,7 +213,10 @@ fun TransactionTabContent(
                 verticalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
                 Text(
-                    text = stringResource(R.string.transaction_type_required),
+                    text = vittifyRequiredLabel(
+                        label = stringResource(R.string.transaction_type_required),
+                        isRequired = true
+                    ),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -257,7 +262,8 @@ fun TransactionTabContent(
                     accounts = accounts,
                     selectedAccount = uiState.selectedAccount,
                     onAccountSelected = viewModel::updateTransactionAccount,
-                    onOpenSheet = { showAccountSheet = true }
+                    onOpenSheet = { showAccountSheet = true },
+                    isRequired = true
                 )
 
                 AddAccountPickerField(
@@ -265,7 +271,8 @@ fun TransactionTabContent(
                     accounts = accounts.filter { it.id != uiState.selectedAccount?.id },
                     selectedAccount = uiState.targetAccount,
                     onAccountSelected = viewModel::updateTransactionTargetAccount,
-                    onOpenSheet = { showTargetAccountSheet = true }
+                    onOpenSheet = { showTargetAccountSheet = true },
+                    isRequired = true
                 )
 
                 AnimatedVisibility(
@@ -316,6 +323,7 @@ fun TransactionTabContent(
                 label = stringResource(R.string.merchant_lbl),
                 placeholder = stringResource(R.string.merchant_lbl),
                 leadingIcon = Iconax.Shop,
+                isRequired = true,
                 errorText = uiState.merchantError,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
             )

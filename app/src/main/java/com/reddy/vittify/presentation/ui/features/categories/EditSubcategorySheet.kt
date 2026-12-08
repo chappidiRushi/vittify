@@ -1,7 +1,10 @@
 package com.reddy.vittify.presentation.ui.features.categories
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,8 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.graphics.toColorInt
@@ -34,6 +42,8 @@ import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
@@ -123,28 +133,89 @@ fun EditSubcategorySheet(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        VittifyCategoryBadge(
-            iconSpec = VittifyIconSpec.Drawable(resId = iconResId, preserveOriginalTint = true),
-            badgeShape = VittifyBadgeShape.Circle,
-            badgeSize = sizes.avatarLg,
-            iconSize = sizes.iconXl,
-            containerColorOverride = parsedColor.copy(alpha = VittifyTheme.alpha.badgeContainer),
-            modifier = Modifier.clickable { showIconSelector = true }
-        )
+        // Top Preview Section
+        VittifyPlatter(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                Text(
+                    text = "Preview",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VittifyChip(
+                    label = name.ifEmpty { stringResource(R.string.subcategory) },
+                    variant = VittifyChipVariant.Action,
+                    accentColor = parsedColor,
+                    leadingContent = {
+                        Icon(
+                            painter = painterResource(id = iconResId),
+                            contentDescription = null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(sizes.iconSm)
+                        )
+                    },
+                    compact = true,
+                    onClick = null
+                )
+            }
+        }
 
-        Text(
-            text = name.ifEmpty { stringResource(R.string.subcategory) },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = parsedColor
-        )
+        // Icon picker with bottom-right pencil + Name input
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(sizes.fabSize)
+                    .clickable { showIconSelector = true },
+                contentAlignment = Alignment.Center
+            ) {
+                VittifyCategoryBadge(
+                    iconSpec = VittifyIconSpec.Drawable(resId = iconResId, preserveOriginalTint = true),
+                    badgeShape = VittifyBadgeShape.Squircle,
+                    badgeSize = sizes.fabSize,
+                    iconSize = sizes.iconLg,
+                    containerColorOverride = parsedColor.copy(alpha = 0.22f)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(sizes.iconMd)
+                        .clip(VittifyTheme.shapes.pill)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .border(
+                            width = sizes.borderFocused,
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = VittifyTheme.shapes.pill
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Edit,
+                        contentDescription = stringResource(R.string.select_category_icon),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(sizes.iconXxs)
+                    )
+                }
+            }
 
-        VittifyTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = stringResource(R.string.name_label),
-            placeholder = stringResource(R.string.subcategory)
-        )
+            VittifyTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = stringResource(R.string.name_label),
+                placeholder = stringResource(R.string.subcategory),
+                isRequired = true,
+                modifier = Modifier.weight(1f)
+            )
+        }
 
         VittifyPlatter {
             VittifyColorPicker(

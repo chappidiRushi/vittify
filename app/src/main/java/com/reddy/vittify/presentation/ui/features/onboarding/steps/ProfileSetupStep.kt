@@ -148,7 +148,8 @@ fun ProfileSetupStep(
             onValueChange = onNameChange,
             label = stringResource(R.string.what_should_we_call_you),
             placeholder = stringResource(R.string.what_should_we_call_you),
-            leadingIcon = Iconax.Edit2
+            leadingIcon = Iconax.Edit2,
+            isRequired = true
         )
 
         // 3. Preset Avatars & Gallery Picker

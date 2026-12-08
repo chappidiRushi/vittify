@@ -67,7 +67,8 @@ fun SharedTransitionScope.BudgetsScreen(
     budgetViewModel: BudgetViewModel = hiltViewModel(),
     categoriesViewModel: CategoriesViewModel = hiltViewModel(),
     animatedContentScope: AnimatedContentScope? = null,
-    sharedElementPrefix: Long? = null
+    sharedElementPrefix: Long? = null,
+    openCreateBudget: Boolean = false
 ) {
     val spacing = VittifyTheme.spacing
     val uiState by budgetViewModel.uiState.collectAsStateWithLifecycle()
@@ -76,7 +77,7 @@ fun SharedTransitionScope.BudgetsScreen(
     val subcategories by categoriesViewModel.subcategories.collectAsStateWithLifecycle()
 
     var showEditSheet by remember { mutableStateOf(false) }
-    var showTypeWizard by remember { mutableStateOf(false) }
+    var showTypeWizard by remember { mutableStateOf(openCreateBudget) }
     var showTrackWizard by remember { mutableStateOf(false) }
     var editingBudgetId by remember { mutableStateOf<Long?>(null) }
 

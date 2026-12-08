@@ -56,7 +56,8 @@ fun EditAccountQuickSheet(
             VittifyTextField(
                 value = bankName,
                 onValueChange = { bankName = it },
-                label = "Bank / Source Name"
+                label = "Bank / Source Name",
+                isRequired = true
             )
 
             VittifyTextField(
@@ -64,6 +65,7 @@ fun EditAccountQuickSheet(
                 onValueChange = { input -> last4 = input.filter { it.isDigit() }.take(4) },
                 label = "Account Last 4 Digits",
                 placeholder = "e.g. 1234",
+                isRequired = true,
                 errorText = if (last4.isNotEmpty() && last4.length != 4) "Must be exactly 4 digits" else null,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )

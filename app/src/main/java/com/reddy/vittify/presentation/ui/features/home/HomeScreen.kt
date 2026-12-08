@@ -91,8 +91,10 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.inputs.VittifySearchBar
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyActionSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyConfirmDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchResultsOverlay
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
@@ -135,10 +137,12 @@ fun HomeScreen(
     val categoriesMap by homeViewModel.categoriesMap.collectAsStateWithLifecycle()
     val subcategoriesMap by homeViewModel.subcategoriesMap.collectAsStateWithLifecycle()
     val accountsMap by homeViewModel.accountsMap.collectAsStateWithLifecycle()
+    val searchQuery by globalSearchViewModel.searchQuery.collectAsStateWithLifecycle()
     val searchUiState by globalSearchViewModel.uiState.collectAsStateWithLifecycle()
     val nlpDraft by homeViewModel.nlpDraft.collectAsStateWithLifecycle()
     val showMoreBottomSheet by homeViewModel.showMoreBottomSheet.collectAsStateWithLifecycle()
     val showEditWidgetsSheet by homeViewModel.showEditWidgetsSheet.collectAsStateWithLifecycle()
+    var transactionPendingHardDelete by remember { mutableStateOf<TransactionEntity?>(null) }
 
     var isSearchActive by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
@@ -338,7 +342,7 @@ fun HomeScreen(
                     },
                     searchBarContent = { isCollapsed ->
                         VittifySearchBar(
-                            query = searchUiState.query,
+                            query = searchQuery,
                             onQueryChange = globalSearchViewModel::onQueryChange,
                             placeholder = searchPlaceholder,
                             focusRequester = searchFocusRequester,
@@ -444,7 +448,8 @@ fun HomeScreen(
                                 onSearchClick = onNavigateToTransactionsWithSearch,
                                 onViewAllClick = onNavigateToTransactions,
                                 onTransactionClick = onTransactionClick,
-                                onDeleteTransaction = homeViewModel::deleteTransaction
+                                onDeleteTransaction = homeViewModel::deleteTransaction,
+                                onHardDeleteTransaction = { transactionPendingHardDelete = it }
                             )
                         }
 
@@ -548,6 +553,21 @@ fun HomeScreen(
             widgets = homeWidgets,
             onToggleVisibility = homeViewModel::toggleHomeWidgetVisibility,
             onReorder = homeViewModel::updateWidgetsOrder
+        )
+    }
+
+    transactionPendingHardDelete?.let { tx ->
+        VittifyConfirmDialog(
+            title = stringResource(R.string.delete_archived_single_title),
+            message = stringResource(R.string.delete_archived_single_desc),
+            confirmLabel = stringResource(R.string.delete),
+            dismissLabel = stringResource(R.string.cancel),
+            tone = VittifyDialogTone.Destructive,
+            onDismiss = { transactionPendingHardDelete = null },
+            onConfirm = {
+                homeViewModel.hardDeleteTransaction(tx)
+                transactionPendingHardDelete = null
+            }
         )
     }
 }

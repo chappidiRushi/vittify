@@ -749,8 +749,9 @@ private fun AccountPlatterRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = spacing.tight)
                 )
-                linkedCards.forEach { card ->
+                linkedCards.forEachIndexed { cardIndex, card ->
                     VittifyListItem(
+                        position = ListItemPosition.from(cardIndex, linkedCards.size),
                         headline = {
                             Text(
                                 text = "•••• ${card.cardLast4}",
@@ -1068,6 +1069,7 @@ private fun SettleCreditCardSheet(
                 }
             },
             label = "Settlement Amount (${creditCard.currency})",
+            isRequired = true,
             errorText = errorMessage,
             trailingContent = {
                 VittifyButton(
