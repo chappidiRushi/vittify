@@ -52,7 +52,9 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.utils.CurrencyFormatter
 
 private val SUPPORTED_CURRENCIES = listOf("INR", "USD", "EUR", "GBP", "AED", "SGD", "JPY")
@@ -418,16 +420,21 @@ private fun PresetSelectionCard(
 
     val borderStroke = if (isSelected) {
         BorderStroke(sizes.borderFocused, MaterialTheme.colorScheme.primary)
-    } else {
+    } else if (!VittifyTheme.current.isFrostedGlassEnabled) {
         VittifyTheme.platterBorder()
+    } else {
+        null
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shapes.input)
-            .background(containerColor, shapes.input)
-            .then(if (borderStroke != null) Modifier.border(borderStroke, shapes.input) else Modifier)
+            .vittifyFrostedGlass(
+                shape = shapes.input,
+                containerColor = containerColor,
+                tier = VittifyGlassTier.Subtle,
+                border = borderStroke
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = spacing.standard, vertical = spacing.compact),
         horizontalArrangement = Arrangement.SpaceBetween,

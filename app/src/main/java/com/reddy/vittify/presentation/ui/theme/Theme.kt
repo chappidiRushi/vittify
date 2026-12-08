@@ -61,6 +61,8 @@ fun VittifyTheme(
     appFont: AppFont = AppFont.SYSTEM,
     customFontPath: String? = null,
     dynamicSeedColor: Int = -1,
+    blurEffects: Boolean = true,
+    glassIntensity: Float = 0.75f,
     playfulAnimation: Boolean = false,
     surfaceOpacity: Float = 0.85f,
     borderThickness: Float = 0.0f,
@@ -161,7 +163,9 @@ fun VittifyTheme(
         cornerRadiusScale,
         paddingScale,
         reducedMotion,
-        playfulAnimation
+        playfulAnimation,
+        blurEffects,
+        glassIntensity
     ) {
         VittifyDesignSystem(
             colors = createVittifySemanticColors(isDark = darkTheme),
@@ -175,7 +179,9 @@ fun VittifyTheme(
             ),
             elevation = VittifyElevationTokens(),
             borderThickness = borderThickness.coerceAtLeast(0f).dp,
-            isPlayfulBackground = playfulAnimation
+            isPlayfulBackground = playfulAnimation,
+            isFrostedGlassEnabled = blurEffects,
+            frostedGlassIntensity = glassIntensity.coerceIn(0.15f, 1.0f)
         )
     }
 

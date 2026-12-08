@@ -186,7 +186,11 @@ fun VittifyAccountCard(
                 )
 
                 // Bottom Bank Info Overlay
-                val overlayColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
+                val overlayColor = if (VittifyTheme.current.isFrostedGlassEnabled) {
+                    Color.Transparent
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
+                }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier

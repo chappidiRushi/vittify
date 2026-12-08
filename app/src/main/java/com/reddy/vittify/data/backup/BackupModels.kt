@@ -264,6 +264,9 @@ data class ThemePreferences(
     @SerializedName("blur_effects")
     val blurEffects: Boolean? = null,
 
+    @SerializedName("glass_intensity")
+    val glassIntensity: Float? = null,
+
     @SerializedName("app_icon")
     val appIcon: String? = null
 )

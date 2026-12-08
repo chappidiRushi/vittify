@@ -253,15 +253,16 @@ fun <K> VittifyListActionBar(
         exit = fadeOut(),
         modifier = modifier
     ) {
-        Surface(
+        VittifySurface(
             modifier = Modifier.fillMaxWidth(),
             shape = shapes.platter,
-            color = if (state.isSelectionMode) {
+            containerColor = if (state.isSelectionMode) {
                 MaterialTheme.colorScheme.secondaryContainer
             } else {
                 Color.Transparent
             },
-            border = if (state.isSelectionMode) VittifyTheme.platterBorder() else null
+            border = if (state.isSelectionMode) VittifyTheme.platterBorder() else null,
+            applyDefaultSpecularBorder = state.isSelectionMode
         ) {
             Column(
                 modifier = Modifier

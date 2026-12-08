@@ -46,8 +46,11 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 
 /**
@@ -74,13 +77,14 @@ fun VittifySearchBar(
     val motion = VittifyTheme.motion
     val haptic = rememberAppHapticFeedback()
 
+    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
+
     if (onTriggerClick != null) {
         val interactionSource = remember { MutableInteractionSource() }
-        Surface(
+        VittifySurface(
             modifier = modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = sizes.minTouchTarget)
-                .clip(shape)
                 .vittifyPressScale(
                     interactionSource = interactionSource,
                     pressedScale = motion.cardPressScale,
@@ -92,9 +96,14 @@ fun VittifySearchBar(
                     onTriggerClick()
                 },
             shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = VittifyTheme.platterBorder()
-                ?: BorderStroke(sizes.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider))
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            glassTier = VittifyGlassTier.Standard,
+            border = if (frostedEnabled) {
+                null
+            } else {
+                VittifyTheme.platterBorder()
+                    ?: BorderStroke(sizes.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider))
+            }
         ) {
             Row(
                 modifier = Modifier
@@ -149,6 +158,15 @@ fun VittifySearchBar(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
     }
 
+    val editableBorder = if (isFocused || !frostedEnabled) {
+        BorderStroke(
+            width = if (isFocused) sizes.borderFocused else sizes.borderThin,
+            color = borderColor
+        )
+    } else {
+        null
+    }
+
     BasicTextField(
         value = textFieldValue,
         onValueChange = { updated ->
@@ -166,14 +184,11 @@ fun VittifySearchBar(
             .fillMaxWidth()
             .defaultMinSize(minHeight = targetHeight)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .clip(shape)
-            .background(containerColor, shape)
-            .border(
-                BorderStroke(
-                    width = if (isFocused) sizes.borderFocused else sizes.borderThin,
-                    color = borderColor
-                ),
-                shape = shape
+            .vittifyFrostedGlass(
+                shape = shape,
+                containerColor = containerColor,
+                tier = VittifyGlassTier.Standard,
+                border = editableBorder
             )
             .onFocusChanged {
                 isFocused = it.isFocused

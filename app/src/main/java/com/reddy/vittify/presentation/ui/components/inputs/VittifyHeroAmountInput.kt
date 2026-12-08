@@ -37,6 +37,8 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
@@ -88,11 +90,11 @@ fun VittifyHeroAmountInput(
         modifier.fillMaxWidth()
     }
 
-    Surface(
+    VittifySurface(
         modifier = surfaceModifier,
         shape = shapes.large,
-        color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
-        border = VittifyTheme.platterBorder()
+        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+        glassTier = VittifyGlassTier.Standard
     ) {
         Column(
             modifier = Modifier
@@ -256,41 +258,66 @@ private fun NumberPadKey(
         NumberPadKeyRole.Digit -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
     }
 
-    Surface(
-        onClick = {
-            if (role == NumberPadKeyRole.Clear) {
-                haptic.warning()
-            } else {
-                haptic.click()
-            }
-            onClick()
-        },
-        interactionSource = interactionSource,
-        shape = if (role == NumberPadKeyRole.Digit) shapes.input else shapes.pill,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier
-            .defaultMinSize(minHeight = sizes.buttonLargeHeight)
-            .vittifyPressScale(
-                interactionSource = interactionSource,
-                pressedScale = motion.pressScale,
-                reducedMotion = motion.reducedMotion
-            )
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (keyLabel == "⌫") {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                    contentDescription = "Backspace",
-                    modifier = Modifier.size(sizes.iconLg)
-                )
-            } else {
+    val keyShape = if (role == NumberPadKeyRole.Digit) shapes.input else shapes.pill
+    val keyModifier = modifier
+        .defaultMinSize(minHeight = sizes.buttonLargeHeight)
+        .vittifyPressScale(
+            interactionSource = interactionSource,
+            pressedScale = motion.pressScale,
+            reducedMotion = motion.reducedMotion
+        )
+    val handleKeyClick = {
+        if (role == NumberPadKeyRole.Clear) {
+            haptic.warning()
+        } else {
+            haptic.click()
+        }
+        onClick()
+    }
+
+    if (role == NumberPadKeyRole.Digit) {
+        VittifySurface(
+            onClick = handleKeyClick,
+            interactionSource = interactionSource,
+            shape = keyShape,
+            containerColor = containerColor,
+            contentColor = contentColor,
+            glassTier = VittifyGlassTier.Subtle,
+            modifier = keyModifier
+        ) {
+            Box(contentAlignment = Alignment.Center) {
                 Text(
                     text = keyLabel,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
+            }
+        }
+    } else {
+        Surface(
+            onClick = handleKeyClick,
+            interactionSource = interactionSource,
+            shape = keyShape,
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = keyModifier
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (keyLabel == "⌫") {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                        contentDescription = "Backspace",
+                        modifier = Modifier.size(sizes.iconLg)
+                    )
+                } else {
+                    Text(
+                        text = keyLabel,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
             }
         }
     }

@@ -42,6 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.util.ToastData
 import com.reddy.vittify.presentation.ui.util.ToastManager
@@ -124,10 +126,9 @@ fun VittifyToastCard(
         ToastType.INFO -> Triple(Icons.Rounded.Info, colors.info, colors.infoContainer)
     }
 
-    Surface(
+    VittifySurface(
         modifier = modifier
             .widthIn(min = sizes.toastMinWidth, max = sizes.toastMaxWidth)
-            .clip(shapes.button)
             .semantics { liveRegion = LiveRegionMode.Polite }
             .pointerInput(toast.id) {
                 detectVerticalDragGestures { _, dragAmount ->
@@ -142,8 +143,8 @@ fun VittifyToastCard(
                 onClick = onDismiss
             ),
         shape = shapes.button,
-        border = VittifyTheme.platterBorder(),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        glassTier = VittifyGlassTier.Elevated,
         shadowElevation = elevation.toast,
         tonalElevation = elevation.dialog
     ) {

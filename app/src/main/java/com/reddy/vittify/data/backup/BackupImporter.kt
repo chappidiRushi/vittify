@@ -1019,6 +1019,10 @@ class BackupImporter @Inject constructor(
                 userPreferencesRepository.updateBlurEffects(it)
             }
 
+            theme.glassIntensity?.let {
+                userPreferencesRepository.updateGlassIntensity(it)
+            }
+
             theme.appIcon?.let { iconName ->
                 try {
                     val icon = AppIcon.valueOf(iconName)

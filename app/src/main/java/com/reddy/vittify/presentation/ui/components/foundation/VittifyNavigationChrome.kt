@@ -54,12 +54,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.data.preferences.NavigationBarStyle
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyWindowWidthClass
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import kotlinx.collections.immutable.ImmutableList
 
 @Immutable
@@ -221,15 +224,26 @@ fun <T> VittifyBottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                 ) {
-                    val border = VittifyTheme.platterBorder()
+                    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
+                    val border = if (frostedEnabled) null else VittifyTheme.platterBorder()
+                    val toolbarShape = FloatingToolbarDefaults.ContainerShape
                     HorizontalFloatingToolbar(
                         expanded = true,
                         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                            toolbarContainerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow)
+                            toolbarContainerColor = if (frostedEnabled) {
+                                Color.Transparent
+                            } else {
+                                VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow)
+                            }
                         ),
                         modifier = Modifier
-                            .clip(FloatingToolbarDefaults.ContainerShape)
-                            .then(if (border != null) Modifier.border(border, shapes.pill) else Modifier)
+                            .vittifyFrostedGlass(
+                                shape = toolbarShape,
+                                containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
+                                tier = VittifyGlassTier.Elevated,
+                                border = border,
+                                applyShadow = true
+                            )
                     ) {
                         items.forEachIndexed { index, item ->
                             if (index == 2 && onQuickAddClick != null) {

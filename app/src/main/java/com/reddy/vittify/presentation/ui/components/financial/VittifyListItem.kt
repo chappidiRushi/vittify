@@ -35,12 +35,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySlider
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitch
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 
 /**
  * Unified row primitive replacing ListItem, VittifyBottomSheetListItem, PreferenceSwitch,
@@ -89,7 +91,7 @@ fun VittifyListItem(
 
     val borderStroke = when {
         isHighlighted || selected -> BorderStroke(sizes.borderSelected, targetHighlightBorder)
-        resolvedShape != null -> VittifyTheme.platterBorder()
+        resolvedShape != null && !VittifyTheme.current.isFrostedGlassEnabled -> VittifyTheme.platterBorder()
         else -> null
     }
 
@@ -98,18 +100,21 @@ fun VittifyListItem(
         vertical = spacing.scaledCompact
     )
 
+    val containerModifier = if (resolvedShape != null) {
+        Modifier.vittifyFrostedGlass(
+            shape = resolvedShape,
+            containerColor = resolvedContainer,
+            tier = VittifyGlassTier.Subtle,
+            border = borderStroke
+        )
+    } else {
+        Modifier.background(resolvedContainer)
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (resolvedShape != null) Modifier.clip(resolvedShape) else Modifier)
-            .background(resolvedContainer)
-            .then(
-                if (borderStroke != null && resolvedShape != null) {
-                    Modifier.border(borderStroke, resolvedShape)
-                } else {
-                    Modifier
-                }
-            )
+            .then(containerModifier)
             .then(
                 if (onClick != null || onLongClick != null) {
                     Modifier.combinedClickable(

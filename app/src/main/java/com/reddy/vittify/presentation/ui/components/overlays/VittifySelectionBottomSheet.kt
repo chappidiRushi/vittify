@@ -42,7 +42,9 @@ import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
 import com.reddy.vittify.presentation.ui.components.inputs.VittifySearchBar
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
@@ -183,7 +185,7 @@ fun <K> VittifySelectionBottomSheet(
                 ) {
                     items(items = filteredOptions, key = { it.key.toString() }) { option ->
                         val isSelected = if (multiSelect) option.key in workingSelection else option.key in selectedKeys
-                        Surface(
+                        VittifySurface(
                             onClick = {
                                 haptic.selection()
                                 if (multiSelect) {
@@ -198,15 +200,16 @@ fun <K> VittifySelectionBottomSheet(
                                 }
                             },
                             shape = shapes.input,
-                            color = if (isSelected) {
+                            containerColor = if (isSelected) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
+                            glassTier = VittifyGlassTier.Subtle,
                             border = if (isSelected) {
                                 BorderStroke(sizes.borderSelected, MaterialTheme.colorScheme.primary)
                             } else {
-                                VittifyTheme.platterBorder()
+                                null
                             }
                         ) {
                             Column(

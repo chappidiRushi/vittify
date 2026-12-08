@@ -29,8 +29,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.theme.resolveFrostedTintAlpha
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 import kotlinx.collections.immutable.ImmutableList
@@ -59,13 +62,27 @@ fun VittifyDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shapes = VittifyTheme.shapes
+    val sys = VittifyTheme.current
     val border = VittifyTheme.platterBorder()
+    val baseContainer = MaterialTheme.colorScheme.surfaceContainerHighest
+    val containerColor = if (sys.isFrostedGlassEnabled) {
+        val alpha = resolveFrostedTintAlpha(
+            baseAlpha = 1f,
+            tier = VittifyGlassTier.Elevated,
+            intensity = sys.frostedGlassIntensity,
+            surfaceOpacity = sys.alpha.surfaceOpacity,
+            isDark = sys.colors.isDark
+        )
+        baseContainer.copy(alpha = (alpha + 0.08f).coerceIn(0.75f, 0.96f))
+    } else {
+        baseContainer
+    }
 
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         shape = shapes.platter,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        containerColor = containerColor,
         modifier = modifier
             .clip(shapes.platter)
             .then(if (border != null) Modifier.border(border, shapes.platter) else Modifier)
@@ -172,14 +189,14 @@ fun VittifyDropdownMenuItem(
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    Surface(
+    VittifySurface(
         shape = itemShape,
-        color = containerColor,
+        containerColor = containerColor,
         contentColor = contentColor,
+        glassTier = VittifyGlassTier.Subtle,
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = sizes.minTouchTarget)
-            .clip(itemShape)
             .vittifyPressScale(
                 interactionSource = interactionSource,
                 pressedScale = if (enabled) motion.pressScale else 1f,

@@ -25,8 +25,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 
 @Immutable
@@ -121,8 +123,12 @@ fun VittifyIconButton(
         Box(
             modifier = Modifier
                 .size(visualSize)
-                .clip(visualShape)
-                .background(containerColor),
+                .vittifyFrostedGlass(
+                    shape = visualShape,
+                    containerColor = containerColor,
+                    tier = VittifyGlassTier.Subtle,
+                    applyDefaultSpecularBorder = variant != VittifyIconButtonVariant.Standard
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(

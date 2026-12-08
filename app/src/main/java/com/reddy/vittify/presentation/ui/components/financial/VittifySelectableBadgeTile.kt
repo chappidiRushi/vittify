@@ -33,9 +33,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 
 /**
@@ -77,8 +79,10 @@ fun VittifySelectableBadgeTile(
     )
     val borderStroke = if (selected) {
         BorderStroke(sizes.borderSelected, MaterialTheme.colorScheme.primary)
-    } else {
+    } else if (!VittifyTheme.current.isFrostedGlassEnabled) {
         VittifyTheme.platterBorder()
+    } else {
+        null
     }
 
     Column(
@@ -106,9 +110,12 @@ fun VittifySelectableBadgeTile(
         Box(
             modifier = Modifier
                 .size(badgeSize)
-                .clip(shapes.button)
-                .background(backgroundColor)
-                .then(if (borderStroke != null) Modifier.border(borderStroke, shapes.button) else Modifier),
+                .vittifyFrostedGlass(
+                    shape = shapes.button,
+                    containerColor = backgroundColor,
+                    tier = VittifyGlassTier.Subtle,
+                    border = borderStroke
+                ),
             contentAlignment = Alignment.Center
         ) {
             VittifyCategoryBadge(

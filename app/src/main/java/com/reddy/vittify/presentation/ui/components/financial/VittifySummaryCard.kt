@@ -34,6 +34,8 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.ImmutableList
 
@@ -167,19 +169,15 @@ fun VittifySummaryCard(
 fun VittifyStatStrip(
     stats: ImmutableList<VittifyStatItem>,
     modifier: Modifier = Modifier,
-    isMasked: Boolean = false
+    isMasked: Boolean = false,
+    wrappedInPlatter: Boolean = true
 ) {
     if (stats.isEmpty()) return
 
     val shapes = VittifyTheme.shapes
     val spacing = VittifyTheme.spacing
 
-    VittifyPlatter(
-        modifier = modifier,
-        shape = shapes.hero,
-        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(spacing.compact)
-    ) {
+    val rowContent: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(spacing.tight)
@@ -191,10 +189,11 @@ fun VittifyStatStrip(
                     index == stats.lastIndex -> shapes.splitRight
                     else -> shapes.xs
                 }
-                Surface(
+                VittifySurface(
                     modifier = Modifier.weight(1f),
                     shape = tileShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    glassTier = VittifyGlassTier.Subtle
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = spacing.tight, vertical = spacing.tight),
@@ -217,6 +216,21 @@ fun VittifyStatStrip(
                     }
                 }
             }
+        }
+    }
+
+    if (wrappedInPlatter) {
+        VittifyPlatter(
+            modifier = modifier,
+            shape = shapes.hero,
+            containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(spacing.compact)
+        ) {
+            rowContent()
+        }
+    } else {
+        androidx.compose.foundation.layout.Box(modifier = modifier.fillMaxWidth()) {
+            rowContent()
         }
     }
 }

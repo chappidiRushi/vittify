@@ -173,7 +173,7 @@ internal fun FinancialOverviewWidget(
             subtitle = subtitle
         )
         Spacer(modifier = Modifier.height(spacing.tight))
-        VittifyStatStrip(stats = stats)
+        VittifyStatStrip(stats = stats, wrappedInPlatter = false)
     }
 }
 

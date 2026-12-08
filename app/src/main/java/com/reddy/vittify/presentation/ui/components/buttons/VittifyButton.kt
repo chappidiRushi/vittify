@@ -30,6 +30,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -37,8 +38,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 
 @Immutable
@@ -244,22 +247,40 @@ fun VittifyButton(
             modifier = pressModifier
         ) { buttonContent() }
 
-        VittifyButtonVariant.Secondary -> Button(
-            onClick = handleClick,
-            enabled = isEnabled,
-            shape = shape,
-            interactionSource = interactionSource,
-            contentPadding = contentPadding,
-            border = VittifyTheme.platterBorder()
-                ?: BorderStroke(sizes.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
-            ),
-            modifier = pressModifier
-        ) { buttonContent() }
+        VittifyButtonVariant.Secondary -> {
+            val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
+            val secondaryContainer = if (isEnabled) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            }
+            val secondaryBorder = if (frostedEnabled) {
+                null
+            } else {
+                VittifyTheme.platterBorder()
+                    ?: BorderStroke(sizes.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider))
+            }
+            Button(
+                onClick = handleClick,
+                enabled = isEnabled,
+                shape = shape,
+                interactionSource = interactionSource,
+                contentPadding = contentPadding,
+                border = secondaryBorder,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (frostedEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    disabledContainerColor = if (frostedEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
+                ),
+                modifier = pressModifier.vittifyFrostedGlass(
+                    shape = shape,
+                    containerColor = secondaryContainer,
+                    tier = VittifyGlassTier.Subtle,
+                    border = secondaryBorder
+                )
+            ) { buttonContent() }
+        }
 
         VittifyButtonVariant.Outlined -> OutlinedButton(
             onClick = handleClick,

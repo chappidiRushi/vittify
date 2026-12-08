@@ -25,7 +25,10 @@ fun <T> VittifyCarousel(
     items: ImmutableList<T>,
     keyOf: (T) -> Any,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = VittifyTheme.spacing.standard),
+    contentPadding: PaddingValues = PaddingValues(
+        horizontal = VittifyTheme.spacing.standard,
+        vertical = VittifyTheme.spacing.tight
+    ),
     itemSpacing: androidx.compose.ui.unit.Dp = VittifyTheme.spacing.compact,
     itemContent: @Composable (index: Int, item: T) -> Unit
 ) {

@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
@@ -67,15 +69,21 @@ fun VittifyPickerField(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
     }
 
+    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
+    val resolvedBorder = when {
+        isError -> BorderStroke(sizes.borderFocused, MaterialTheme.colorScheme.error)
+        !frostedEnabled -> VittifyTheme.platterBorder() ?: BorderStroke(sizes.borderThin, borderColor)
+        else -> null
+    }
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.micro)
     ) {
-        Surface(
+        VittifySurface(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = sizes.inputHeight)
-                .clip(shapes.input)
                 .vittifyPressScale(
                     interactionSource = interactionSource,
                     pressedScale = if (enabled) motion.cardPressScale else 1f,
@@ -91,13 +99,13 @@ fun VittifyPickerField(
                     onClick()
                 },
             shape = shapes.input,
-            color = if (enabled) {
+            containerColor = if (enabled) {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
-            border = VittifyTheme.platterBorder(if (isError) MaterialTheme.colorScheme.error else null)
-                ?: BorderStroke(sizes.borderThin, borderColor)
+            glassTier = VittifyGlassTier.Standard,
+            border = resolvedBorder
         ) {
             Row(
                 modifier = Modifier

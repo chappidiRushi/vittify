@@ -95,6 +95,7 @@ constructor(@ApplicationContext private val context: Context) {
         val HIDE_PILL_INDICATOR = booleanPreferencesKey("hide_pill_indicator")
         val PROFILE_SWITCHER_IN_FOOTER = booleanPreferencesKey("profile_switcher_in_footer")
         val BLUR_EFFECTS = booleanPreferencesKey("blur_effects")
+        val GLASS_INTENSITY = androidx.datastore.preferences.core.floatPreferencesKey("glass_intensity")
         val PLAYFUL_ANIMATION_ENABLED = booleanPreferencesKey("playful_animation_enabled")
         val IS_SAMPLE_DATA_SEEDED = booleanPreferencesKey("is_sample_data_seeded")
         val APP_ICON = stringPreferencesKey("app_icon")
@@ -199,7 +200,8 @@ constructor(@ApplicationContext private val context: Context) {
                 hideNavigationLabels = preferences[PreferencesKeys.HIDE_NAVIGATION_LABELS] ?: false,
                 hidePillIndicator = preferences[PreferencesKeys.HIDE_PILL_INDICATOR] ?: false,
                 profileSwitcherInFooter = preferences[PreferencesKeys.PROFILE_SWITCHER_IN_FOOTER] ?: false,
-                blurEffects = preferences[PreferencesKeys.BLUR_EFFECTS] ?: (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
+                blurEffects = preferences[PreferencesKeys.BLUR_EFFECTS] ?: true,
+                glassIntensity = (preferences[PreferencesKeys.GLASS_INTENSITY] ?: 0.75f).coerceIn(0.15f, 1.0f),
                 isPlayfulAnimationEnabled = preferences[PreferencesKeys.PLAYFUL_ANIMATION_ENABLED] ?: true,
                 backgroundStyle = when (val style = preferences[PreferencesKeys.BACKGROUND_STYLE]) {
                     "MINIMAL_GEOMETRIC" -> "CONSTELLATION"
@@ -927,6 +929,12 @@ constructor(@ApplicationContext private val context: Context) {
         }
     }
 
+    suspend fun updateGlassIntensity(intensity: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.GLASS_INTENSITY] = intensity.coerceIn(0.15f, 1.0f)
+        }
+    }
+
     suspend fun updatePlayfulAnimationEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.PLAYFUL_ANIMATION_ENABLED] = enabled
@@ -1166,6 +1174,7 @@ data class UserPreferences(
         val hidePillIndicator: Boolean = false,
         val profileSwitcherInFooter: Boolean = false,
         val blurEffects: Boolean = true,
+        val glassIntensity: Float = 0.75f,
         val isPlayfulAnimationEnabled: Boolean = true,
         val backgroundStyle: String = "CONSTELLATION",
         val backgroundOpacity: Float = 0.90f,

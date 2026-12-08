@@ -76,8 +76,10 @@ import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Information
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -295,17 +297,20 @@ private fun CurrencyCard(
     }
     val borderStroke = if (isSelected) {
         BorderStroke(sizes.borderSelected, MaterialTheme.colorScheme.primary)
-    } else {
+    } else if (!VittifyTheme.current.isFrostedGlassEnabled) {
         VittifyTheme.platterBorder()
+    } else {
+        null
     }
 
     Column(
         modifier = modifier
             .defaultMinSize(minWidth = sizes.swipeActionWidth, minHeight = sizes.avatarInnerLg)
-            .clip(shapes.input)
-            .background(containerColor, shapes.input)
-            .then(
-                if (borderStroke != null) Modifier.border(borderStroke, shapes.input) else Modifier
+            .vittifyFrostedGlass(
+                shape = shapes.input,
+                containerColor = containerColor,
+                tier = VittifyGlassTier.Subtle,
+                border = borderStroke
             )
             .clickable(onClick = onCurrencyCardClick)
             .padding(spacing.tight),

@@ -124,9 +124,12 @@ fun VittifySwipeableRow(
         }
     }
 
+    val isSwiping = dismissState.targetValue != SwipeToDismissBoxValue.Settled ||
+        dismissState.currentValue != SwipeToDismissBoxValue.Settled
+
     SwipeToDismissBox(
         state = dismissState,
-        modifier = modifier.clip(shape),
+        modifier = if (isSwiping) modifier.clip(shape) else modifier,
         enableDismissFromStartToEnd = isPendingArchive || onSwipeRightAction != null,
         enableDismissFromEndToStart = !isPendingArchive && onSwipeLeftDelete != null,
         backgroundContent = {
@@ -145,6 +148,7 @@ fun VittifySwipeableRow(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clip(shape)
                     .background(bgColor)
                     .padding(horizontal = spacing.comfortable),
                 contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {

@@ -36,8 +36,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 import kotlinx.collections.immutable.ImmutableList
 
@@ -115,17 +117,22 @@ fun VittifyChip(
             width = sizes.borderThin,
             color = (accentColor ?: MaterialTheme.colorScheme.primary).copy(alpha = alpha.focusedBorder)
         )
-    } else {
+    } else if (!VittifyTheme.current.isFrostedGlassEnabled) {
         VittifyTheme.platterBorder()
+    } else {
+        null
     }
 
     val visualChip: @Composable () -> Unit = {
         Row(
             modifier = Modifier
                 .heightIn(min = if (variant == VittifyChipVariant.StatusTag) sizes.iconLg else sizes.chipHeight)
-                .clip(shapes.pill)
-                .background(containerColor)
-                .then(if (borderStroke != null) Modifier.border(borderStroke, shapes.pill) else Modifier)
+                .vittifyFrostedGlass(
+                    shape = shapes.pill,
+                    containerColor = containerColor,
+                    tier = VittifyGlassTier.Subtle,
+                    border = borderStroke
+                )
                 .padding(
                     horizontal = if (variant == VittifyChipVariant.StatusTag) spacing.tight else spacing.compact,
                     vertical = spacing.micro

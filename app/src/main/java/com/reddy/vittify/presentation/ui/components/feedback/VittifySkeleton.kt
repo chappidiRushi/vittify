@@ -28,6 +28,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
@@ -136,11 +138,11 @@ fun VittifyTransactionPlatterSkeleton(
     ) {
         repeat(safeCount) { index ->
             val shape = shapes.forListPosition(ListItemPosition.from(index, safeCount))
-            Surface(
+            VittifySurface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = shape,
-                color = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
-                border = VittifyTheme.platterBorder()
+                containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
+                glassTier = VittifyGlassTier.Subtle
             ) {
                 VittifyTransactionRowSkeleton(brush = sharedBrush)
             }
@@ -157,13 +159,12 @@ fun VittifyAccountCardSkeleton(
     val shapes = VittifyTheme.shapes
     val spacing = VittifyTheme.spacing
 
-    Surface(
+    VittifySurface(
         modifier = modifier
             .width(sizes.carouselCardWidth)
             .height(sizes.carouselCardHeight),
         shape = shapes.hero,
-        color = VittifyTheme.platterColor(),
-        border = VittifyTheme.platterBorder()
+        containerColor = VittifyTheme.platterColor()
     ) {
         Column(
             modifier = Modifier
@@ -232,13 +233,12 @@ fun VittifyTransactionTotalsSkeleton(
     val spacing = VittifyTheme.spacing
     val sharedBrush = rememberVittifyShimmerBrush()
 
-    Surface(
+    VittifySurface(
         modifier = modifier
             .fillMaxWidth()
             .height(sizes.totalsSkeletonHeight),
         shape = shapes.hero,
-        color = VittifyTheme.platterColor(),
-        border = VittifyTheme.platterBorder()
+        containerColor = VittifyTheme.platterColor()
     ) {
         Row(
             modifier = Modifier
@@ -284,11 +284,10 @@ fun VittifyDetailHeroSkeleton(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        Surface(
+        VittifySurface(
             modifier = Modifier.fillMaxWidth(),
             shape = shapes.hero,
-            color = VittifyTheme.platterColor(),
-            border = VittifyTheme.platterBorder()
+            containerColor = VittifyTheme.platterColor()
         ) {
             Column(
                 modifier = Modifier
@@ -329,13 +328,12 @@ fun VittifyChartCardSkeleton(
     val shapes = VittifyTheme.shapes
     val sharedBrush = rememberVittifyShimmerBrush()
 
-    Surface(
+    VittifySurface(
         modifier = modifier
             .fillMaxWidth()
             .height(sizes.chartHeight),
         shape = shapes.hero,
-        color = VittifyTheme.platterColor(),
-        border = VittifyTheme.platterBorder()
+        containerColor = VittifyTheme.platterColor()
     ) {
         Column(
             modifier = Modifier
@@ -384,11 +382,10 @@ fun VittifyReceiptSkeleton(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        Surface(
+        VittifySurface(
             modifier = Modifier.fillMaxWidth(),
             shape = shapes.hero,
-            color = VittifyTheme.platterColor(),
-            border = VittifyTheme.platterBorder()
+            containerColor = VittifyTheme.platterColor()
         ) {
             Column(
                 modifier = Modifier

@@ -23,7 +23,9 @@ data class VittifyDesignSystem(
     val alpha: VittifyAlphaTokens,
     val elevation: VittifyElevationTokens,
     val borderThickness: Dp = 0.dp,
-    val isPlayfulBackground: Boolean = false
+    val isPlayfulBackground: Boolean = false,
+    val isFrostedGlassEnabled: Boolean = true,
+    val frostedGlassIntensity: Float = 0.75f
 )
 
 val LocalVittifyDesignSystem = staticCompositionLocalOf {
