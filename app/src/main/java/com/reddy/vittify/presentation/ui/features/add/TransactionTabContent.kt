@@ -52,7 +52,6 @@ import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.presentation.common.core.FinancialTone
-import com.reddy.vittify.presentation.effects.overScrollVertical
 import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
 import com.reddy.vittify.presentation.ui.components.AttachmentSection
 import com.reddy.vittify.presentation.ui.components.CategorySelectionSheet
@@ -140,7 +139,6 @@ fun TransactionTabContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .overScrollVertical()
                 .verticalScroll(
                     state = scrollState,
                     flingBehavior = rememberOverscrollFlingBehavior { scrollState },

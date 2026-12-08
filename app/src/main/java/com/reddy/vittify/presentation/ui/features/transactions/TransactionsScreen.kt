@@ -53,7 +53,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.common.TimePeriod
-import com.reddy.vittify.presentation.effects.overScrollVertical
 import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
 import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
@@ -447,9 +446,7 @@ fun TransactionsScreen(
                     groups = uiState.listGroups,
                     state = listState,
                     onStateChange = transactionsViewModel::updateListState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .overScrollVertical(),
+                    modifier = Modifier.weight(1f),
                     isLoading = uiState.isLoading,
                     isScrollable = true,
                     collapsibleGroups = true,

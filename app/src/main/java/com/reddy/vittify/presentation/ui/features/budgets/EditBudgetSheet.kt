@@ -142,8 +142,9 @@ fun EditBudgetSheet(
     var showTypeInfoSheet by remember { mutableStateOf(false) }
     var showTrackInfoSheet by remember { mutableStateOf(false) }
 
-    val parsedColor = remember(budgetState.color) {
-        runCatching { Color(budgetState.color.toColorInt()) }.getOrElse { Color(0xFF4CAF50) }
+    val fallbackColor = VittifyTheme.colors.income
+    val parsedColor = remember(budgetState.color, fallbackColor) {
+        runCatching { Color(budgetState.color.toColorInt()) }.getOrElse { fallbackColor }
     }
     val currencySymbol = remember(budgetState.currency) {
         CurrencyFormatter.getCurrencySymbol(budgetState.currency)

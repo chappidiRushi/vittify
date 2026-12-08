@@ -105,8 +105,9 @@ fun EditCategorySheet(
     }
     var showIconSelector by remember { mutableStateOf(false) }
 
-    val parsedColor = remember(colorHex) {
-        runCatching { Color(colorHex.toColorInt()) }.getOrElse { Color(0xFF33B5E5) }
+    val fallbackColor = VittifyTheme.colors.info
+    val parsedColor = remember(colorHex, fallbackColor) {
+        runCatching { Color(colorHex.toColorInt()) }.getOrElse { fallbackColor }
     }
 
     if (showIconSelector) {

@@ -9,66 +9,57 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySpacing
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import com.reddy.vittify.R
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.theme.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme as VittifyTokens
 import com.reddy.vittify.utils.CrashHandler
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class CrashActivity : ComponentActivity() {
 
@@ -76,23 +67,20 @@ class CrashActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Prefer reading the full log from disk (written before process death).
-        // Fall back to the inline intent extra, then a generic message.
-        val crashLog: String = run {
-            val filePath = intent.getStringExtra(CrashHandler.EXTRA_CRASH_LOG_FILE)
-            if (!filePath.isNullOrBlank()) {
-                try {
-                    java.io.File(filePath).readText()
-                } catch (e: Exception) {
-                    null
-                }
-            } else null
-        } ?: intent.getStringExtra(CrashHandler.EXTRA_CRASH_LOG)
+        val logFilePath = intent.getStringExtra(CrashHandler.EXTRA_CRASH_LOG_FILE)
+        val inlineCrashLog = intent.getStringExtra(CrashHandler.EXTRA_CRASH_LOG)
             ?: "No crash log available."
 
         setContent {
-            val darkTheme = isSystemInDarkTheme()
-            VittifyTheme(darkTheme = darkTheme) {
+            val crashLog by produceState(initialValue = inlineCrashLog, logFilePath) {
+                if (!logFilePath.isNullOrBlank()) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { File(logFilePath).readText() }.getOrNull() ?: inlineCrashLog
+                    }
+                }
+            }
+
+            VittifyTheme(darkTheme = isSystemInDarkTheme()) {
                 CrashScreen(
                     crashLog = crashLog,
                     onClose = { finishAffinity() },
@@ -105,41 +93,35 @@ class CrashActivity : ComponentActivity() {
 
     private fun copyCrashLog(crashLog: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        val clip = ClipData.newPlainText("Vittify Crash Log", crashLog)
-        clipboard.setPrimaryClip(clip)
+        clipboard.setPrimaryClip(ClipData.newPlainText("Vittify Crash Log", crashLog))
         Toast.makeText(this, getString(R.string.logs_copied), Toast.LENGTH_SHORT).show()
     }
 
     private fun shareCrashLog(crashLog: String) {
-        try {
-            // Create crash log file in cache
-            val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val fileName = "vittify_crash_$timestamp.txt"
-            val crashFile = File(cacheDir, fileName)
-            crashFile.writeText(crashLog)
-
-            // Get URI using the existing FileProvider
-            val uri = FileProvider.getUriForFile(
-                this,
-                "${packageName}.fileprovider",
-                crashFile
-            )
-
-            // Create share intent
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Vittify Crash Report")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-
-            startActivity(Intent.createChooser(shareIntent, "Share crash report"))
-        } catch (e: Exception) {
-            // Fallback to plain text share
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, crashLog)
-                putExtra(Intent.EXTRA_SUBJECT, "Vittify Crash Report")
+        lifecycleScope.launch {
+            val shareIntent = withContext(Dispatchers.IO) {
+                try {
+                    val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                    val crashFile = File(cacheDir, "vittify_crash_$timestamp.txt")
+                    crashFile.writeText(crashLog)
+                    val uri = FileProvider.getUriForFile(
+                        this@CrashActivity,
+                        "$packageName.fileprovider",
+                        crashFile
+                    )
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_SUBJECT, "Vittify Crash Report")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                } catch (_: Exception) {
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, crashLog)
+                        putExtra(Intent.EXTRA_SUBJECT, "Vittify Crash Report")
+                    }
+                }
             }
             startActivity(Intent.createChooser(shareIntent, "Share crash report"))
         }
@@ -154,158 +136,94 @@ fun CrashScreen(
     onShare: () -> Unit,
     onCopy: () -> Unit
 ) {
-    Scaffold(
+    val spacing = VittifyTokens.spacing
+    val shapes = VittifyTokens.shapes
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    VittifyScreenScaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "App Crashed",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                actions = {
-                    IconButton(onClick = onCopy) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = stringResource(R.string.copy_logs)
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = "App Crashed",
+                    showBackButton = false,
+                    actions = {
+                        VittifyIconButton(
+                            icon = Icons.Rounded.ContentCopy,
+                            contentDescription = stringResource(R.string.copy_logs),
+                            onClick = onCopy
+                        )
+                        VittifyIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            onClick = onClose
                         )
                     }
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                ),
+                scrollBehavior = scrollBehavior
             )
         },
-        floatingActionButton = {
+        bottomBar = {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(VittifySpacing.compact),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.standard, vertical = spacing.compact),
+                horizontalArrangement = Arrangement.spacedBy(spacing.hairline)
             ) {
-                ExtendedFloatingActionButton(
+                VittifyButton(
+                    text = stringResource(R.string.copy_logs),
                     onClick = onCopy,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = null
-                        )
-                    },
-                    text = { Text(stringResource(R.string.copy_logs)) },
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    variant = VittifyButtonVariant.Tonal,
+                    size = VittifyButtonSize.Medium,
+                    leadingIcon = Icons.Rounded.ContentCopy,
+                    shapeOverride = shapes.splitLeft,
+                    modifier = Modifier.weight(1f)
                 )
-                ExtendedFloatingActionButton(
+                VittifyButton(
+                    text = stringResource(R.string.share),
                     onClick = onShare,
-                    icon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = null
-                        )
-                    },
-                    text = { Text(stringResource(R.string.share)) },
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    variant = VittifyButtonVariant.Primary,
+                    size = VittifyButtonSize.Medium,
+                    leadingIcon = Icons.Rounded.Share,
+                    shapeOverride = shapes.splitRight,
+                    modifier = Modifier.weight(1f)
                 )
             }
-        },
-        containerColor = MaterialTheme.colorScheme.surface
-    ) { paddingValues ->
+        }
+    ) { contentPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
+                .padding(contentPadding)
+                .padding(horizontal = spacing.standard, vertical = spacing.tight)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Error banner
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(VittifyShapes.medium)
-                    .background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
-                                MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
-                            )
-                        )
-                    )
-                    .padding(16.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Warning,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Unexpected Crash",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Text(
-                            text = "Vittify encountered a fatal error and had to stop. Please share the report below to help us fix the issue.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
-                            lineHeight = 16.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Section header
-            Text(
-                text = "Crash Report",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(bottom = 8.dp)
+            VittifyInlineBanner(
+                title = "Unexpected Crash",
+                message = "Vittify encountered a fatal error and had to stop. Please share the report below to help us fix the issue.",
+                tone = VittifyBannerTone.Error,
+                icon = Icons.Rounded.Warning
             )
 
-            // Crash log box
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(VittifyShapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .padding(16.dp)
+            VittifySectionHeader(title = "Crash Report")
+
+            VittifyPlatter(
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
             ) {
                 Text(
                     text = crashLog,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = FontFamily.Monospace
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 )
             }
-
-            // Extra bottom space so FAB doesn't cover logs
-            Spacer(modifier = Modifier.height(96.dp))
         }
     }
 }

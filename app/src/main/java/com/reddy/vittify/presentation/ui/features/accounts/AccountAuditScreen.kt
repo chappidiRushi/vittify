@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.presentation.common.core.FinancialTone
@@ -543,6 +542,7 @@ private fun AuditStatementLedger(
     onDeleteTransaction: (Long) -> Unit
 ) {
     val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
     val colors = VittifyTheme.colors
     var expanded by rememberSaveable { mutableStateOf(false) }
 
@@ -585,16 +585,16 @@ private fun AuditStatementLedger(
                 ) {
                     Row(
                         modifier = Modifier
-                            .width(540.dp)
+                            .width(sizes.maxContentWidth)
                             .padding(vertical = spacing.micro),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("#", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.width(32.dp))
+                        Text("#", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.width(sizes.iconXl))
                         Text("Transaction", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(if (isCreditCard) "Spent" else "Paid", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.expense, modifier = Modifier.width(88.dp), textAlign = TextAlign.End)
-                        Text(if (isCreditCard) "Repaid" else "Income", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.income, modifier = Modifier.width(88.dp), textAlign = TextAlign.End)
-                        Text("Balance", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(96.dp), textAlign = TextAlign.End)
-                        Box(modifier = Modifier.width(48.dp))
+                        Text(if (isCreditCard) "Spent" else "Paid", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.expense, modifier = Modifier.width(sizes.avatarLg), textAlign = TextAlign.End)
+                        Text(if (isCreditCard) "Repaid" else "Income", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = colors.income, modifier = Modifier.width(sizes.avatarLg), textAlign = TextAlign.End)
+                        Text("Balance", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(sizes.emptyIllustration), textAlign = TextAlign.End)
+                        Box(modifier = Modifier.width(sizes.minTouchTarget))
                     }
                     VittifyHorizontalDivider()
                     ledgerRows.forEachIndexed { idx, row ->
@@ -609,12 +609,12 @@ private fun AuditStatementLedger(
                         }
                         Row(
                             modifier = Modifier
-                                .width(540.dp)
+                                .width(sizes.maxContentWidth)
                                 .clickable { onTransactionClick(tx.id) }
                                 .padding(vertical = spacing.micro),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${row.rowNumber}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(32.dp))
+                            Text("${row.rowNumber}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(sizes.iconXl))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(tx.merchantName.ifBlank { "Unknown" }, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${tx.dateTime.toLocalDate()} · $typeLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -623,7 +623,7 @@ private fun AuditStatementLedger(
                                 text = row.paid?.let { CurrencyFormatter.formatCurrency(it, currency) } ?: "-",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (row.paid != null) colors.expense else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(88.dp),
+                                modifier = Modifier.width(sizes.avatarLg),
                                 textAlign = TextAlign.End,
                                 maxLines = 1
                             )
@@ -631,7 +631,7 @@ private fun AuditStatementLedger(
                                 text = row.income?.let { CurrencyFormatter.formatCurrency(it, currency) } ?: "-",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (row.income != null) colors.income else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.width(88.dp),
+                                modifier = Modifier.width(sizes.avatarLg),
                                 textAlign = TextAlign.End,
                                 maxLines = 1
                             )
@@ -640,7 +640,7 @@ private fun AuditStatementLedger(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.width(96.dp),
+                                modifier = Modifier.width(sizes.emptyIllustration),
                                 textAlign = TextAlign.End,
                                 maxLines = 1
                             )

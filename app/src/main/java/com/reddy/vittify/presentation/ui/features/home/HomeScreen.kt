@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.data.preferences.HomeWidget
 import com.reddy.vittify.data.sync.ViewMode
-import com.reddy.vittify.presentation.effects.overScrollVertical
 import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
 import com.reddy.vittify.presentation.navigation.AccountDetail
 import com.reddy.vittify.presentation.navigation.AddTransaction
@@ -373,9 +372,7 @@ fun HomeScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = lazyListState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overScrollVertical(),
+                modifier = Modifier.fillMaxSize(),
                 flingBehavior = rememberOverscrollFlingBehavior { lazyListState },
                 contentPadding = innerPadding,
                 verticalArrangement = Arrangement.spacedBy(spacing.scaledStandard)

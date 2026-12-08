@@ -231,10 +231,10 @@ fun SharedTransitionScope.BudgetDetailScreen(
                 val cardModel = remember(budgetWithSpending) {
                     mapBudgetToCardModel(budgetWithSpending)
                 }
-                val donutSlices = remember(uiState.categoryLimitsWithSpending, categoriesMap, budgetWithSpending, context) {
+                val fallbackColor = VittifyTheme.colors.income
+                val donutSlices = remember(uiState.categoryLimitsWithSpending, categoriesMap, budgetWithSpending, context, fallbackColor) {
                     val limits = uiState.categoryLimitsWithSpending
                     val total = limits.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentSpending }
-                    val fallbackColor = Color(0xFF4CAF50)
                     limits.filter { it.currentSpending > BigDecimal.ZERO }.map { limitWithSpending ->
                         val cat = categoriesMap[limitWithSpending.limit.categoryName]
                         val mappedColor = cat?.color?.let { hex ->

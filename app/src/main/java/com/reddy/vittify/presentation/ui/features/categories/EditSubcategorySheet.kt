@@ -83,8 +83,9 @@ fun EditSubcategorySheet(
     var showIconSelector by remember { mutableStateOf(false) }
     var showDeleteConfirmation by remember { mutableStateOf(false) }
 
-    val parsedColor = remember(colorHex) {
-        runCatching { Color(colorHex.toColorInt()) }.getOrElse { Color(0xFF757575) }
+    val fallbackColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val parsedColor = remember(colorHex, fallbackColor) {
+        runCatching { Color(colorHex.toColorInt()) }.getOrElse { fallbackColor }
     }
 
     if (showIconSelector) {
