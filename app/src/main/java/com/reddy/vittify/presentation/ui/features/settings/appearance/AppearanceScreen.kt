@@ -1,6 +1,5 @@
 package com.reddy.vittify.presentation.ui.features.settings.appearance
 
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -126,7 +125,7 @@ fun AppearanceScreen(
         listOf(
             "dynamic-theme", "theme-mode", "amoled-black", "curated-palette", "custom-seed",
             "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo",
-            "blur-effects", "playful-animation", "background-effects", "app-font", "surface-geometry"
+            "playful-animation", "background-effects", "app-font", "surface-geometry"
         ).associateWith { BringIntoViewRequester() }
     }
     var highlightedOptionId by remember { mutableStateOf<String?>(null) }
@@ -136,7 +135,7 @@ fun AppearanceScreen(
             val id = com.reddy.vittify.presentation.navigation.SettingsDeepLink.normalizeOptionSlug("appearance", rawId)
             selectedTabIndex = when (id) {
                 "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo" -> 1
-                "blur-effects", "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
+                "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
                 else -> 0
             }
             delay(350)
@@ -697,40 +696,19 @@ private fun EffectsAndGeometryTab(
             title = "Visual Effects",
             subtitle = "Motion, canvas particles, and glassmorphism"
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
-                val hasBlurOption = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                if (hasBlurOption) {
-                    VittifyPreferenceSwitch(
-                        modifier = Modifier.settingOptionHighlight(
-                            id = "blur-effects",
-                            requester = bringIntoViewRequesters["blur-effects"],
-                            highlightedId = highlightedOptionId,
-                            shape = shapes.forListPosition(ListItemPosition.Top)
-                        ),
-                        title = stringResource(R.string.blur_effects),
-                        subtitle = stringResource(R.string.blur_effects_desc),
-                        checked = themeUiState.blurEffects,
-                        onCheckedChange = themeViewModel::updateBlurEffects,
-                        position = ListItemPosition.Top
-                    )
-                }
-
-                VittifyPreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "playful-animation",
-                        requester = bringIntoViewRequesters["playful-animation"],
-                        highlightedId = highlightedOptionId,
-                        shape = shapes.forListPosition(
-                            if (hasBlurOption) ListItemPosition.Bottom else ListItemPosition.Single
-                        )
-                    ),
-                    title = stringResource(R.string.playful_animation),
-                    subtitle = stringResource(R.string.playful_animation_desc),
-                    checked = themeUiState.isPlayfulAnimationEnabled,
-                    onCheckedChange = themeViewModel::updatePlayfulAnimation,
-                    position = if (hasBlurOption) ListItemPosition.Bottom else ListItemPosition.Single
-                )
-            }
+            VittifyPreferenceSwitch(
+                modifier = Modifier.settingOptionHighlight(
+                    id = "playful-animation",
+                    requester = bringIntoViewRequesters["playful-animation"],
+                    highlightedId = highlightedOptionId,
+                    shape = shapes.forListPosition(ListItemPosition.Single)
+                ),
+                title = stringResource(R.string.playful_animation),
+                subtitle = stringResource(R.string.playful_animation_desc),
+                checked = themeUiState.isPlayfulAnimationEnabled,
+                onCheckedChange = themeViewModel::updatePlayfulAnimation,
+                position = ListItemPosition.Single
+            )
 
             if (themeUiState.isPlayfulAnimationEnabled) {
                 VittifyButton(

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -424,13 +423,10 @@ private fun QuickSuggestionChip(
     matchedItem: String? = null,
     onClick: () -> Unit
 ) {
-    val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
-    val alpha = VittifyTheme.alpha
-    val fallbackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val backgroundColor = remember(subcategory?.color, category.color, fallbackColor) {
+    val fallbackColor = MaterialTheme.colorScheme.secondary
+    val accentColor = remember(subcategory?.color, category.color, fallbackColor) {
         parseCategoryColor(subcategory?.color ?: category.color, fallbackColor)
-            .copy(alpha = alpha.badgeContainer)
     }
 
     val context = LocalContext.current
@@ -450,18 +446,15 @@ private fun QuickSuggestionChip(
     val showItemHint = matchedItem != null &&
         !matchedItem.equals(primaryLabel, ignoreCase = true) &&
         !matchedItem.equals(category.name, ignoreCase = true)
+    val label = if (showItemHint) "$primaryLabel · $matchedItem" else primaryLabel
 
-    Surface(
-        onClick = onClick,
-        shape = VittifyTheme.shapes.pill,
-        color = backgroundColor
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = spacing.compact, vertical = spacing.micro + spacing.hairline),
-            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (iconResId != 0) {
+    VittifyChip(
+        label = label,
+        variant = VittifyChipVariant.Action,
+        accentColor = accentColor,
+        compact = true,
+        leadingContent = if (iconResId != 0) {
+            {
                 Icon(
                     painter = painterResource(id = iconResId),
                     contentDescription = null,
@@ -469,21 +462,11 @@ private fun QuickSuggestionChip(
                     tint = Color.Unspecified
                 )
             }
-            Text(
-                text = primaryLabel,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            if (showItemHint) {
-                Text(
-                    text = "· $matchedItem",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.mutedText)
-                )
-            }
-        }
-    }
+        } else {
+            null
+        },
+        onClick = onClick
+    )
 }
 
 private fun parseCategoryColor(colorString: String, fallback: Color): Color {

@@ -61,7 +61,6 @@ fun VittifyTheme(
     appFont: AppFont = AppFont.SYSTEM,
     customFontPath: String? = null,
     dynamicSeedColor: Int = -1,
-    blurEffects: Boolean = true,
     playfulAnimation: Boolean = false,
     surfaceOpacity: Float = 0.85f,
     borderThickness: Float = 0.0f,

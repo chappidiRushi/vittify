@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -77,6 +76,7 @@ import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import com.reddy.vittify.presentation.ui.util.ToastManager
 import kotlinx.collections.immutable.persistentListOf
 import java.io.File
 
@@ -157,10 +157,10 @@ fun AttachmentSection(
             } catch (_: Exception) {
                 capturePair.second.delete()
                 pendingCameraCapture = null
-                Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+                ToastManager.showError(context.getString(R.string.camera_unavailable))
             }
         } else {
-            Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+            ToastManager.showError(context.getString(R.string.camera_unavailable))
         }
     }
 

@@ -35,7 +35,6 @@ import com.reddy.vittify.presentation.ui.features.budgets.BudgetDetailScreen
 import com.reddy.vittify.presentation.ui.features.budgets.BudgetHistoryScreen
 import com.reddy.vittify.presentation.ui.features.budgets.BudgetsScreen
 import com.reddy.vittify.presentation.ui.features.categories.CategoriesScreen
-import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeUiState
 import com.reddy.vittify.presentation.ui.features.settings.rules.CreateRuleScreen
 import com.reddy.vittify.presentation.ui.features.settings.rules.RulesScreen
 import com.reddy.vittify.presentation.ui.features.settings.rules.RulesViewModel
@@ -46,7 +45,6 @@ import com.reddy.vittify.presentation.ui.features.transactions.TransactionDetail
 @OptIn(ExperimentalSharedTransitionApi::class)
 fun NavGraphBuilder.financeNavGraph(
     navController: NavHostController,
-    themeUiState: ThemeUiState,
     sharedTransitionScope: SharedTransitionScope,
     onEditComplete: () -> Unit
 ) {
@@ -61,8 +59,7 @@ fun NavGraphBuilder.financeNavGraph(
                     navController.safePopBackStack()
                 },
                 onNavigateToAi = { navController.safeNavigate(AiSettings()) },
-                animatedContentScope = this@fadeComposable,
-                blurEffects = themeUiState.blurEffects
+                animatedContentScope = this@fadeComposable
             )
         }
     }
@@ -90,8 +87,7 @@ fun NavGraphBuilder.financeNavGraph(
                     navController.safeNavigate(BudgetHistory(id))
                 },
                 animatedContentScope = this@slideComposable,
-                sharedElementPrefix = budgets.sharedElementPrefix,
-                blurEffects = themeUiState.blurEffects
+                sharedElementPrefix = budgets.sharedElementPrefix
             )
         }
     }
@@ -109,8 +105,7 @@ fun NavGraphBuilder.financeNavGraph(
                     navController.safeNavigate(TransactionDetail(transactionId, key))
                 },
                 animatedContentScope = this@slideComposable,
-                sharedElementKey = budgetDetail.sharedElementKey,
-                blurEffects = themeUiState.blurEffects
+                sharedElementKey = budgetDetail.sharedElementKey
             )
         }
     }
@@ -143,8 +138,7 @@ fun NavGraphBuilder.financeNavGraph(
             },
             onNavigateToDataSanitization = { tab ->
                 navController.safeNavigate(DataSanitization(tab))
-            },
-            blurEffects = themeUiState.blurEffects
+            }
         )
     }
 
@@ -179,8 +173,7 @@ fun NavGraphBuilder.financeNavGraph(
 
     slideComposable<Categories> {
         CategoriesScreen(
-            onNavigateBack = { navController.safePopBackStack() },
-            blurEffects = themeUiState.blurEffects
+            onNavigateBack = { navController.safePopBackStack() }
         )
     }
 
@@ -190,8 +183,7 @@ fun NavGraphBuilder.financeNavGraph(
             onNavigateToCreateRule = { navController.safeNavigate(CreateRule()) },
             onEditRule = { rule ->
                 navController.safeNavigate(CreateRule(ruleId = rule.id))
-            },
-            blurEffects = themeUiState.blurEffects
+            }
         )
     }
 

@@ -63,15 +63,6 @@ private val CREDITS_LIST = listOf(
         badgeTone = VittifyBadgeTone.GREEN
     ),
     CreditItem(
-        title = "Haze",
-        author = "Chris Banes",
-        description = "High-performance glassmorphic background blurs and blur effects for Jetpack Compose.",
-        url = "https://github.com/chrisbanes/haze",
-        tag = "Graphics",
-        badgeShape = VittifyBadgeShape.Flower,
-        badgeTone = VittifyBadgeTone.PURPLE
-    ),
-    CreditItem(
         title = "ColorPicker Compose",
         author = "Jaewoong Eum (skydoves)",
         description = "Lightweight HSV and palette color picker for Compose themes and custom account styling.",

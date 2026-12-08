@@ -123,8 +123,7 @@ fun EditBudgetSheet(
     onRemoveCategoryLimit: (String) -> Unit,
     onSave: () -> Unit,
     onDelete: (() -> Unit)? = null,
-    onDismiss: () -> Unit,
-    blurEffects: Boolean = false
+    onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val spacing = VittifyTheme.spacing

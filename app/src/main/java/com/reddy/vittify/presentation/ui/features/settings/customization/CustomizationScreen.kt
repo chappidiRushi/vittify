@@ -49,8 +49,7 @@ fun CustomizationScreen(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
-    globalSearchViewModel: GlobalSearchViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = true
+    globalSearchViewModel: GlobalSearchViewModel = hiltViewModel()
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     val spacing = VittifyTheme.spacing

@@ -72,8 +72,7 @@ fun NavGraphBuilder.coreTabsNavGraph(
                         )
                     )
                 },
-                animatedContentScope = this@bottomTabComposable,
-                blurEffects = themeUiState.blurEffects
+                animatedContentScope = this@bottomTabComposable
             )
         }
     }

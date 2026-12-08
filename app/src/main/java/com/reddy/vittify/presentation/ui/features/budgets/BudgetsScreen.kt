@@ -67,8 +67,7 @@ fun SharedTransitionScope.BudgetsScreen(
     budgetViewModel: BudgetViewModel = hiltViewModel(),
     categoriesViewModel: CategoriesViewModel = hiltViewModel(),
     animatedContentScope: AnimatedContentScope? = null,
-    sharedElementPrefix: Long? = null,
-    blurEffects: Boolean = false
+    sharedElementPrefix: Long? = null
 ) {
     val spacing = VittifyTheme.spacing
     val uiState by budgetViewModel.uiState.collectAsStateWithLifecycle()

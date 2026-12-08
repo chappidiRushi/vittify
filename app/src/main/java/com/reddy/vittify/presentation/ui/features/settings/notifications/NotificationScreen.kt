@@ -81,8 +81,7 @@ import kotlinx.coroutines.withContext
 fun NotificationScreen(
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
-    notificationViewModel: NotificationViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    notificationViewModel: NotificationViewModel = hiltViewModel()
 ) {
     val scanEnabled by notificationViewModel.scanNewTransactionsEnabled.collectAsStateWithLifecycle()
     val alertTimeMinutes by notificationViewModel.scanNewTransactionsAlertTime.collectAsStateWithLifecycle()

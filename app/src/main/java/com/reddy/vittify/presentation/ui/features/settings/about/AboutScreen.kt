@@ -62,8 +62,7 @@ fun AboutScreen(
     onNavigateToTermsOfService: () -> Unit,
     onNavigateToCredits: () -> Unit,
     settingsViewModel: SettingsViewModel = hiltViewModel(),
-    updateViewModel: UpdateViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    updateViewModel: UpdateViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val spacing = VittifyTheme.spacing

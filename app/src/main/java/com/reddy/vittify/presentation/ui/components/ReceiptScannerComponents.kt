@@ -2,7 +2,6 @@ package com.reddy.vittify.presentation.ui.components
 
 import android.app.Activity
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +12,7 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.util.ToastManager
 import com.reddy.vittify.utils.ReceiptImageUtils
 
 /**
@@ -40,11 +40,11 @@ fun rememberReceiptScannerLauncher(
                         onImageScanned(firstPage)
                     } else {
                         android.util.Log.e("ReceiptScanner", "No image or PDF URI found in GmsDocumentScanningResult: $scanResult")
-                        Toast.makeText(context, R.string.receipt_scan_failed_title, Toast.LENGTH_SHORT).show()
+                        ToastManager.showError(context.getString(R.string.receipt_scan_failed_title))
                     }
                 } catch (e: Exception) {
                     android.util.Log.e("ReceiptScanner", "Error extracting scan result", e)
-                    Toast.makeText(context, R.string.receipt_scan_failed_title, Toast.LENGTH_SHORT).show()
+                    ToastManager.showError(context.getString(R.string.receipt_scan_failed_title))
                 }
             }
         }
@@ -73,14 +73,14 @@ fun rememberReceiptScannerLauncher(
                     }
                     .addOnFailureListener { e ->
                         android.util.Log.e("ReceiptScanner", "Failed to start document scan intent", e)
-                        Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+                        ToastManager.showError(context.getString(R.string.camera_unavailable))
                     }
             } catch (e: Exception) {
                 android.util.Log.e("ReceiptScanner", "Client initialization failed", e)
-                Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+                ToastManager.showError(context.getString(R.string.camera_unavailable))
             }
         } else {
-            Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+            ToastManager.showError(context.getString(R.string.camera_unavailable))
         }
     }
 }

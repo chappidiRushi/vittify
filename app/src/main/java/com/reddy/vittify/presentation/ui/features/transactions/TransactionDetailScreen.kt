@@ -81,8 +81,7 @@ fun TransactionDetailScreen(
     transactionDetailViewModel: TransactionDetailViewModel = hiltViewModel(),
     sharedElementKey: String? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
-    animatedContentScope: AnimatedContentScope? = null,
-    blurEffects: Boolean = false
+    animatedContentScope: AnimatedContentScope? = null
 ) {
     val context = LocalContext.current
     val rootView = LocalView.current

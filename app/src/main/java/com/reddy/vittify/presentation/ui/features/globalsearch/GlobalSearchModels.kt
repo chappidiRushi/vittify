@@ -493,18 +493,6 @@ object GlobalSearchIndex {
             deepLinkUri = "settings/appearance/app-logo"
         ),
         GlobalSearchSettingItem(
-            id = "appearance_blur_effects",
-            title = "Glassmorphism & Blur Effects",
-            subtitle = "Enable haze and glassmorphic translucent effects",
-            keywords = listOf("blur effects", "glassmorphism", "haze", "translucent", "glass", "blur"),
-            iconVector = Icons.Rounded.Palette,
-            badgeTone = VittifyBadgeTone.ORANGE,
-            targetSettingId = "appearance",
-            parentSection = "Appearance",
-            destination = Appearance(targetOptionId = "blur-effects"),
-            deepLinkUri = "settings/appearance/blur-effects"
-        ),
-        GlobalSearchSettingItem(
             id = "appearance_playful_animation",
             title = "Playful Spring Animations",
             subtitle = "Enable bouncy physical spring motion and expressive interactions",

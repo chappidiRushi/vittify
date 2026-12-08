@@ -96,7 +96,6 @@ fun LicensesScreen(
             Library("Jetpack Compose", 1, apacheLicense20()),
             Library("Hilt", 1, apacheLicense20()),
             Library("Room Database", 1, apacheLicense20()),
-            Library("Haze", 1, apacheLicense20()),
             Library("Ktor", 1, apacheLicense20()),
             Library("Coil", 1, apacheLicense20()),
             Library("Kotlinx Serialization", 1, apacheLicense20()),

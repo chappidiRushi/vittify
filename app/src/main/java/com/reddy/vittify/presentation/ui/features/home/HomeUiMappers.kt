@@ -3,18 +3,12 @@ package com.reddy.vittify.presentation.ui.features.home
 import android.content.Context
 import androidx.annotation.StringRes
 import com.reddy.vittify.R
-import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
-import com.reddy.vittify.data.repository.BudgetWithSpending
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.IconProvider
-import com.reddy.vittify.presentation.common.mappers.mapAccountToCardModel as sharedMapAccountToCardModel
-import com.reddy.vittify.presentation.common.mappers.mapBudgetToCardModel as sharedMapBudgetToCardModel
-import com.reddy.vittify.presentation.ui.components.financial.AccountCardUiModel
-import com.reddy.vittify.presentation.ui.components.financial.BudgetCardUiModel
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeStackItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
 import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
@@ -32,14 +26,6 @@ internal fun resolveGreetingRes(hour: Int = LocalTime.now().hour): Int = when (h
     in 17..21 -> R.string.greeting_evening
     else -> R.string.greeting_night
 }
-
-internal fun mapAccountToCardModel(
-    context: Context,
-    account: AccountBalanceEntity
-): AccountCardUiModel = sharedMapAccountToCardModel(context = context, account = account)
-
-internal fun mapBudgetToCardModel(budgetWithSpending: BudgetWithSpending): BudgetCardUiModel =
-    sharedMapBudgetToCardModel(budgetWithSpending)
 
 internal fun mapSubscriptionsToBadgeStack(
     context: Context,

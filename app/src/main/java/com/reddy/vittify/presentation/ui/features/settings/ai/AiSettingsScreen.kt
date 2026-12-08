@@ -111,8 +111,7 @@ fun AiSettingsScreen(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
-    viewModel: AiSettingsViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    viewModel: AiSettingsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()

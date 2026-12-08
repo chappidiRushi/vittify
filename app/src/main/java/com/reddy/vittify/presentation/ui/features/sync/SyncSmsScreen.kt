@@ -88,8 +88,7 @@ import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 @Composable
 fun SyncSmsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: SyncSmsViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    viewModel: SyncSmsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()

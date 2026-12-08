@@ -44,7 +44,6 @@ class ThemeViewModel @Inject constructor(
                 hideNavigationLabels = preferences.hideNavigationLabels,
                 hidePillIndicator = preferences.hidePillIndicator,
                 profileSwitcherInFooter = preferences.profileSwitcherInFooter,
-                blurEffects = preferences.blurEffects,
                 isPlayfulAnimationEnabled = preferences.isPlayfulAnimationEnabled,
                 backgroundStyle = preferences.backgroundStyle,
                 backgroundOpacity = preferences.backgroundOpacity,
@@ -98,10 +97,6 @@ class ThemeViewModel @Inject constructor(
 
     fun updateProfileSwitcherInFooter(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.updateProfileSwitcherInFooter(enabled) }
-    }
-
-    fun updateBlurEffects(enabled: Boolean) {
-        viewModelScope.launch { userPreferencesRepository.updateBlurEffects(enabled) }
     }
 
     fun updatePlayfulAnimation(enabled: Boolean) {
@@ -205,7 +200,6 @@ data class ThemeUiState(
     val hideNavigationLabels: Boolean = false,
     val hidePillIndicator: Boolean = false,
     val profileSwitcherInFooter: Boolean = false,
-    val blurEffects: Boolean = true,
     val isPlayfulAnimationEnabled: Boolean = true,
     val backgroundStyle: String = "CONSTELLATION",
     val backgroundOpacity: Float = 0.90f,

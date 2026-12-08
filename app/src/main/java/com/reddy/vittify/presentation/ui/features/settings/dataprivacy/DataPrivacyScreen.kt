@@ -78,8 +78,7 @@ fun DataPrivacyScreen(
     onNavigateToArchivedTransactions: () -> Unit = {},
     appLockViewModel: AppLockViewModel = hiltViewModel(),
     viewModel: DataPrivacyViewModel = hiltViewModel(),
-    settingsViewModel: SettingsViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val appLockUiState by appLockViewModel.uiState.collectAsStateWithLifecycle()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

@@ -115,7 +115,6 @@ fun VittifyApp(
         appFont = themeUiState.appFont,
         customFontPath = themeUiState.customFontPath,
         dynamicSeedColor = themeUiState.dynamicSeedColor,
-        blurEffects = themeUiState.blurEffects,
         playfulAnimation = themeUiState.isPlayfulAnimationEnabled,
         surfaceOpacity = themeUiState.surfaceOpacity,
         borderThickness = themeUiState.borderThickness,

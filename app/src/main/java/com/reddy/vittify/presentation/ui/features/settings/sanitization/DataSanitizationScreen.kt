@@ -80,8 +80,7 @@ fun DataSanitizationScreen(
     onNavigateBack: () -> Unit,
     onNavigateToAccountAudit: (String, String, String?) -> Unit = { _, _, _ -> },
     initialTabName: String? = null,
-    viewModel: DataSanitizationViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    viewModel: DataSanitizationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }

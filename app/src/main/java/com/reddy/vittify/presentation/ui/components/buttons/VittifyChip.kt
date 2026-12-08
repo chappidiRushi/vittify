@@ -68,6 +68,7 @@ fun VittifyChip(
     variant: VittifyChipVariant = VittifyChipVariant.Filter,
     selected: Boolean = false,
     leadingIcon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     trailingIcon: ImageVector? = null,
     accentColor: Color? = null,
     compact: Boolean = false,
@@ -129,7 +130,9 @@ fun VittifyChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.micro)
         ) {
-            if (leadingIcon != null) {
+            if (leadingContent != null) {
+                leadingContent()
+            } else if (leadingIcon != null) {
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,

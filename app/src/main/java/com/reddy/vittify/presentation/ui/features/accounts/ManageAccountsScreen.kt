@@ -98,6 +98,7 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHea
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyActionSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyConfirmDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
@@ -125,8 +126,7 @@ fun ManageAccountsScreen(
     onNavigateToAccountDetail: (String, String) -> Unit,
     onNavigateToAccountAudit: (String, String, String?) -> Unit,
     onNavigateToDataSanitization: (String?) -> Unit = {},
-    manageAccountsViewModel: ManageAccountsViewModel = hiltViewModel(),
-    blurEffects: Boolean = false
+    manageAccountsViewModel: ManageAccountsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val spacing = VittifyTheme.spacing
@@ -887,121 +887,100 @@ private fun AccountActionsBottomSheet(
     onSetAsPrimary: () -> Unit,
     onDeleteAccount: () -> Unit
 ) {
-    val context = LocalContext.current
-    val spacing = VittifyTheme.spacing
-
-    VittifyModalBottomSheet(
-        onDismissRequest = onDismiss,
-        title = account.bankName,
-        subtitle = if (account.isWallet) "Wallet" else "•••• ${account.accountLast4}"
+    val deleteLabel = stringResource(R.string.delete)
+    val actions = remember(
+        account.id,
+        isHidden,
+        isPrimary,
+        onSettleBill != null,
+        deleteLabel
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.standard, vertical = spacing.tight),
-            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
-        ) {
+        buildList {
             if (onSettleBill != null) {
-                ActionMenuRow(
-                    title = "Settle Bill",
-                    icon = Icons.Rounded.SwapHoriz,
-                    position = ListItemPosition.Top,
-                    onClick = { onDismiss(); onSettleBill() }
+                add(
+                    VittifyMenuAction(
+                        text = "Settle Bill",
+                        icon = Icons.Rounded.SwapHoriz,
+                        trailingIcon = Icons.Rounded.ChevronRight,
+                        onClick = onSettleBill
+                    )
                 )
             }
-            ActionMenuRow(
-                title = "Update Balance",
-                icon = Icons.Rounded.AccountBalanceWallet,
-                position = if (onSettleBill != null) ListItemPosition.Middle else ListItemPosition.Top,
-                onClick = { onDismiss(); onUpdateBalance() }
+            add(
+                VittifyMenuAction(
+                    text = "Update Balance",
+                    icon = Icons.Rounded.AccountBalanceWallet,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    onClick = onUpdateBalance
+                )
             )
-            ActionMenuRow(
-                title = "Edit Details",
-                icon = Icons.Rounded.Edit,
-                position = ListItemPosition.Middle,
-                onClick = { onDismiss(); onEditAccount() }
+            add(
+                VittifyMenuAction(
+                    text = "Edit Details",
+                    icon = Icons.Rounded.Edit,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    onClick = onEditAccount
+                )
             )
-            ActionMenuRow(
-                title = "Merge Account",
-                icon = Icons.AutoMirrored.Rounded.CallMerge,
-                position = ListItemPosition.Middle,
-                onClick = { onDismiss(); onMergeAccount() }
+            add(
+                VittifyMenuAction(
+                    text = "Merge Account",
+                    icon = Icons.AutoMirrored.Rounded.CallMerge,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    onClick = onMergeAccount
+                )
             )
-            ActionMenuRow(
-                title = "History",
-                icon = Icons.Rounded.History,
-                position = ListItemPosition.Middle,
-                onClick = { onDismiss(); onViewHistory() }
+            add(
+                VittifyMenuAction(
+                    text = "History",
+                    icon = Icons.Rounded.History,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    onClick = onViewHistory
+                )
             )
-            ActionMenuRow(
-                title = "Audit Balance",
-                icon = Icons.AutoMirrored.Rounded.FactCheck,
-                position = ListItemPosition.Middle,
-                onClick = { onDismiss(); onAuditBalance() }
+            add(
+                VittifyMenuAction(
+                    text = "Audit Balance",
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    onClick = onAuditBalance
+                )
             )
-            ActionMenuRow(
-                title = if (isHidden) "Show Account" else "Hide Account",
-                icon = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                position = ListItemPosition.Middle,
-                onClick = { onDismiss(); onToggleVisibility() }
+            add(
+                VittifyMenuAction(
+                    text = if (isHidden) "Show Account" else "Hide Account",
+                    icon = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    onClick = onToggleVisibility
+                )
             )
             if (!isPrimary) {
-                ActionMenuRow(
-                    title = "Set as Primary",
-                    icon = Icons.Rounded.Star,
-                    position = ListItemPosition.Middle,
-                    onClick = { onDismiss(); onSetAsPrimary() }
+                add(
+                    VittifyMenuAction(
+                        text = "Set as Primary",
+                        icon = Icons.Rounded.Star,
+                        trailingIcon = Icons.Rounded.ChevronRight,
+                        onClick = onSetAsPrimary
+                    )
                 )
             }
-            ActionMenuRow(
-                title = stringResource(R.string.delete),
-                icon = Icons.Rounded.DeleteOutline,
-                isDestructive = true,
-                position = ListItemPosition.Bottom,
-                onClick = { onDismiss(); onDeleteAccount() }
+            add(
+                VittifyMenuAction(
+                    text = deleteLabel,
+                    icon = Icons.Rounded.DeleteOutline,
+                    trailingIcon = Icons.Rounded.ChevronRight,
+                    isDestructive = true,
+                    onClick = onDeleteAccount
+                )
             )
-            Spacer(modifier = Modifier.height(spacing.standard))
-        }
+        }.toImmutableList()
     }
-}
 
-@Composable
-private fun ActionMenuRow(
-    title: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    position: ListItemPosition,
-    isDestructive: Boolean = false,
-    onClick: () -> Unit
-) {
-    VittifyListItem(
-        headline = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-            )
-        },
-        leading = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        trailing = {
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        position = position,
-        containerColor = VittifyTheme.platterColor(
-            if (isDestructive) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
-            else MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        onClick = onClick
+    VittifyActionSheet(
+        title = account.bankName,
+        subtitle = if (account.isWallet) "Wallet" else "•••• ${account.accountLast4}",
+        actions = actions,
+        onDismissRequest = onDismiss
     )
 }
 

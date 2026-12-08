@@ -88,14 +88,12 @@ fun VittifyNavHost(
 
             financeNavGraph(
                 navController = navController,
-                themeUiState = themeUiState,
                 sharedTransitionScope = sharedTransitionScope,
                 onEditComplete = onEditComplete
             )
 
             settingsNavGraph(
-                navController = navController,
-                themeUiState = themeUiState
+                navController = navController
             )
         }
     }

@@ -187,8 +187,7 @@ fun SettingsScreen(
     onNavigateToManageArchivedTransactions: () -> Unit = {},
     onNavigateToTransactionSettings: () -> Unit = {},
     onNavigateToDeveloper: () -> Unit = {},
-    settingsViewModel: SettingsViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val headerState by settingsViewModel.hubHeaderState.collectAsStateWithLifecycle()
     val googleDriveEmail by settingsViewModel.googleDriveEmail.collectAsStateWithLifecycle()

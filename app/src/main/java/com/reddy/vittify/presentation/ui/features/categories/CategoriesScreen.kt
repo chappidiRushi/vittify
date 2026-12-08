@@ -85,8 +85,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CategoriesScreen(
     onNavigateBack: () -> Unit,
-    categoriesViewModel: CategoriesViewModel = hiltViewModel(),
-    blurEffects: Boolean = false
+    categoriesViewModel: CategoriesViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val spacing = VittifyTheme.spacing

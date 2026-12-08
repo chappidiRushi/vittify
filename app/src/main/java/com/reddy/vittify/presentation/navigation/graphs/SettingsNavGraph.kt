@@ -54,7 +54,6 @@ import com.reddy.vittify.presentation.ui.features.settings.about.PrivacyPolicySc
 import com.reddy.vittify.presentation.ui.features.settings.about.TermsOfServiceScreen
 import com.reddy.vittify.presentation.ui.features.settings.ai.AiSettingsScreen
 import com.reddy.vittify.presentation.ui.features.settings.appearance.AppearanceScreen
-import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeUiState
 import com.reddy.vittify.presentation.ui.features.settings.cloudbackup.BackupSyncScreen
 import com.reddy.vittify.presentation.ui.features.settings.currency.CurrencySettingsScreen
 import com.reddy.vittify.presentation.ui.features.settings.customization.CustomizationScreen
@@ -73,8 +72,7 @@ import com.reddy.vittify.presentation.ui.features.sync.SyncSmsScreen
 import com.reddy.vittify.presentation.ui.features.sync.p2p.P2pSyncScreen
 
 fun NavGraphBuilder.settingsNavGraph(
-    navController: NavHostController,
-    themeUiState: ThemeUiState
+    navController: NavHostController
 ) {
     slideComposable<Settings> { backStackEntry ->
         val targetSettingId = backStackEntry.toRoute<Settings>().targetSettingId
@@ -101,8 +99,7 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToAi = { navController.safeNavigate(AiSettings()) },
             onNavigateToManageArchivedTransactions = { navController.safeNavigate(DataSanitization(initialTab = "archived")) },
             onNavigateToTransactionSettings = { navController.safeNavigate(TransactionSettings()) },
-            onNavigateToDeveloper = { navController.safeNavigate(DeveloperOptions) },
-            blurEffects = themeUiState.blurEffects
+            onNavigateToDeveloper = { navController.safeNavigate(DeveloperOptions) }
         )
     }
 
@@ -116,22 +113,19 @@ fun NavGraphBuilder.settingsNavGraph(
     slideComposable<AiSettings> { backStackEntry ->
         AiSettingsScreen(
             targetOptionId = backStackEntry.toRoute<AiSettings>().targetOptionId,
-            onNavigateBack = { navController.safePopBackStack() },
-            blurEffects = themeUiState.blurEffects
+            onNavigateBack = { navController.safePopBackStack() }
         )
     }
 
     slideComposable<PdfReport> {
         StatementsReportsScreen(
-            onNavigateBack = { navController.safePopBackStack() },
-            blurEffects = themeUiState.blurEffects
+            onNavigateBack = { navController.safePopBackStack() }
         )
     }
 
     slideComposable<SyncSms> {
         SyncSmsScreen(
-            onNavigateBack = { navController.safePopBackStack() },
-            blurEffects = themeUiState.blurEffects
+            onNavigateBack = { navController.safePopBackStack() }
         )
     }
 
@@ -157,8 +151,7 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToGuides = { navController.safeNavigate(Guides) },
             onNavigateToPrivacyPolicy = { navController.safeNavigate(PrivacyPolicy) },
             onNavigateToTermsOfService = { navController.safeNavigate(TermsOfService) },
-            onNavigateToCredits = { navController.safeNavigate(Credits) },
-            blurEffects = themeUiState.blurEffects
+            onNavigateToCredits = { navController.safeNavigate(Credits) }
         )
     }
 
@@ -175,24 +168,21 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateBack = { navController.safePopBackStack() },
             onNavigateToAccounts = { navController.safeNavigate(ManageAccounts) },
             onNavigateToDataSanitization = { tab -> navController.safeNavigate(DataSanitization(tab)) },
-            onNavigateToArchivedTransactions = { navController.safeNavigate(DataSanitization(initialTab = "archived")) },
-            blurEffects = themeUiState.blurEffects
+            onNavigateToArchivedTransactions = { navController.safeNavigate(DataSanitization(initialTab = "archived")) }
         )
     }
 
     slideComposable<DataSanitization> { backStackEntry ->
         DataSanitizationRoute(
             navController = navController,
-            initialTabName = backStackEntry.toRoute<DataSanitization>().initialTab,
-            blurEffects = themeUiState.blurEffects
+            initialTabName = backStackEntry.toRoute<DataSanitization>().initialTab
         )
     }
 
     slideComposable<ManageArchivedTransactions> {
         DataSanitizationRoute(
             navController = navController,
-            initialTabName = "archived",
-            blurEffects = themeUiState.blurEffects
+            initialTabName = "archived"
         )
     }
 
@@ -208,8 +198,7 @@ fun NavGraphBuilder.settingsNavGraph(
                         popUpTo(0) { inclusive = true }
                     }
                 }
-            },
-            blurEffects = themeUiState.blurEffects
+            }
         )
     }
 
@@ -242,8 +231,7 @@ fun NavGraphBuilder.settingsNavGraph(
         SMSScreen(
             targetOptionId = backStackEntry.toRoute<SmsSettings>().targetOptionId,
             onNavigateBack = { navController.safePopBackStack() },
-            onNavigateToUnrecognizedSms = { navController.safeNavigate(UnrecognizedSms) },
-            blurEffects = themeUiState.blurEffects
+            onNavigateToUnrecognizedSms = { navController.safeNavigate(UnrecognizedSms) }
         )
     }
 
@@ -273,8 +261,7 @@ fun NavGraphBuilder.settingsNavGraph(
     slideComposable<NotificationSettings> { backStackEntry ->
         NotificationScreen(
             targetOptionId = backStackEntry.toRoute<NotificationSettings>().targetOptionId,
-            onNavigateBack = { navController.safePopBackStack() },
-            blurEffects = themeUiState.blurEffects
+            onNavigateBack = { navController.safePopBackStack() }
         )
     }
 }
@@ -282,15 +269,13 @@ fun NavGraphBuilder.settingsNavGraph(
 @Composable
 private fun DataSanitizationRoute(
     navController: NavHostController,
-    initialTabName: String?,
-    blurEffects: Boolean
+    initialTabName: String?
 ) {
     DataSanitizationScreen(
         onNavigateBack = { navController.safePopBackStack() },
         onNavigateToAccountAudit = { bankName, last4, accountId ->
             navController.safeNavigate(AccountAudit(bankName, last4, accountId))
         },
-        initialTabName = initialTabName,
-        blurEffects = blurEffects
+        initialTabName = initialTabName
     )
 }

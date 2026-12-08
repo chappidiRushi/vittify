@@ -80,8 +80,7 @@ fun RulesScreen(
     onNavigateBack: () -> Unit,
     onNavigateToCreateRule: () -> Unit,
     onEditRule: (TransactionRule) -> Unit,
-    rulesViewModel: RulesViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    rulesViewModel: RulesViewModel = hiltViewModel()
 ) {
     val uiState by rulesViewModel.uiState.collectAsStateWithLifecycle()
     val spacing = VittifyTheme.spacing

@@ -95,7 +95,6 @@ private enum class StatementsTab {
 @Composable
 fun StatementsReportsScreen(
     onNavigateBack: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = true,
     pdfReportViewModel: PdfReportViewModel = hiltViewModel(),
     dataPrivacyViewModel: DataPrivacyViewModel = hiltViewModel()
 ) {

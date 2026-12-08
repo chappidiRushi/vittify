@@ -147,8 +147,7 @@ fun BackupSyncScreen(
     onNavigateToImportWizard: () -> Unit = {},
     onRestoreSuccess: () -> Unit = {},
     viewModel: BackupSyncViewModel = hiltViewModel(),
-    dataPrivacyViewModel: DataPrivacyViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    dataPrivacyViewModel: DataPrivacyViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

@@ -63,8 +63,7 @@ fun SMSScreen(
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
     onNavigateToUnrecognizedSms: () -> Unit = {},
-    settingsViewModel: SettingsViewModel = hiltViewModel(),
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val smsScanMonths by settingsViewModel.smsScanMonths.collectAsStateWithLifecycle(initialValue = 3)
     val smsScanAllTime by settingsViewModel.smsScanAllTime.collectAsStateWithLifecycle(initialValue = true)

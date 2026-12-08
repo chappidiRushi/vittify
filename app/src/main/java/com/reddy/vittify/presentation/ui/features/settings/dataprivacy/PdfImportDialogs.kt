@@ -53,8 +53,7 @@ import kotlinx.collections.immutable.toImmutableList
 fun PdfProcessingDialog(
     isVisible: Boolean,
     error: String?,
-    onDismissError: () -> Unit,
-    @Suppress("UNUSED_PARAMETER") blurEffects: Boolean = false
+    onDismissError: () -> Unit
 ) {
     if (!isVisible && error == null) return
 

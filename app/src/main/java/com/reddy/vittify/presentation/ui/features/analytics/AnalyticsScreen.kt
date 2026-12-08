@@ -120,8 +120,7 @@ enum class BreakdownType {
 fun AnalyticsScreen(
     analyticsViewModel: AnalyticsViewModel = hiltViewModel(),
     onNavigateToTransactions: (category: String?, merchant: String?, period: String?, currency: String?) -> Unit = { _, _, _, _ -> },
-    animatedContentScope: AnimatedContentScope? = null,
-    blurEffects: Boolean = false
+    animatedContentScope: AnimatedContentScope? = null
 ) {
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
