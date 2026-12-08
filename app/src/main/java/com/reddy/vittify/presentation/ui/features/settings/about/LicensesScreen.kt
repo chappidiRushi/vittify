@@ -26,7 +26,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.BuildConfig
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem

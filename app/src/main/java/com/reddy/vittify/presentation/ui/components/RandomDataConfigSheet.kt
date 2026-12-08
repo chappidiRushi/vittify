@@ -2,10 +2,9 @@ package com.reddy.vittify.presentation.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,14 +14,12 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -31,16 +28,9 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,16 +41,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.data.generator.HistoryDuration
 import com.reddy.vittify.data.generator.RandomDataConfig
 import com.reddy.vittify.data.generator.RandomDataPreset
 import com.reddy.vittify.data.generator.TransactionDensity
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 
 private val SUPPORTED_CURRENCIES = listOf("INR", "USD", "EUR", "GBP", "AED", "SGD", "JPY")
@@ -74,528 +66,332 @@ fun RandomDataConfigSheet(
     onGenerate: (RandomDataConfig) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val alpha = VittifyTheme.alpha
+    val motion = VittifyTheme.motion
+
     var config by remember { mutableStateOf(initialConfig) }
     var showCurrencyPicker by remember { mutableStateOf(false) }
 
     VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
+        title = "Generate Random Data",
+        subtitle = "Customize accounts, timeline, currencies & features",
         sheetState = sheetState,
-        shape = VittifyShapes.bottomSheet,
-        containerColor = VittifySurface.surfaceContainerLowColor(),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = Spacing.sm, bottom = Spacing.xs)
-                    .size(width = 32.dp, height = 4.dp)
-                    .clip(VittifyShapes.pill)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+        footerContent = {
+            VittifyButton(
+                text = "Generate ${config.historyDuration.label} of Random Data",
+                onClick = { onGenerate(config) },
+                leadingIcon = Icons.Rounded.AutoAwesome,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = Spacing.lg)
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = spacing.standard),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
-            // Sticky Header Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Start,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(Spacing.sm))
-                Column {
-                    Text(
-                        text = "Generate Random Data",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
+            VittifySectionHeader(
+                title = "Predefined Presets",
+                trailingContent = {
+                    VittifyChip(
+                        label = "Randomize All",
+                        variant = VittifyChipVariant.Action,
+                        leadingIcon = Icons.Rounded.Shuffle,
+                        compact = true,
+                        onClick = { config = RandomDataPreset.SURPRISE_ME.toConfig() }
                     )
+                }
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                RandomDataPreset.entries.forEach { preset ->
+                    PresetSelectionCard(
+                        preset = preset,
+                        isSelected = config.preset == preset,
+                        onClick = { config = preset.toConfig() }
+                    )
+                }
+            }
+
+            VittifyPlatter(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                    VittifySectionHeader(title = "Date Range (Timeline History)")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        HistoryDuration.entries.forEach { duration ->
+                            val selected = config.historyDuration == duration
+                            VittifyChip(
+                                label = duration.label,
+                                selected = selected,
+                                leadingIcon = if (selected) Icons.Rounded.Check else null,
+                                onClick = { config = config.copy(historyDuration = duration) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(spacing.micro))
+                    VittifySectionHeader(title = "Number of Bank & Wallet Accounts")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        ACCOUNT_COUNT_OPTIONS.forEach { count ->
+                            val selected = config.accountCount == count
+                            val bg by animateColorAsState(
+                                targetValue = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                animationSpec = motion.snappyColorSpec,
+                                label = "accCountBg_$count"
+                            )
+                            val contentColor = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .defaultMinSize(minHeight = sizes.buttonMediumHeight)
+                                    .clip(shapes.input)
+                                    .background(bg, shapes.input)
+                                    .clickable { config = config.copy(accountCount = count) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$count",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = contentColor
+                                )
+                            }
+                        }
+                    }
                     Text(
-                        text = "Customize accounts, timeline, currencies & features",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Includes Savings, Credit Cards, Current & Cash Wallets with distinct 4-digit suffixes.",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.md))
-
-            // Scrollable configuration body
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                // 1. Predefined Quick Presets
-                SectionHeader(
-                    title = "Predefined Presets",
-                    trailingAction = {
-                        Surface(
-                            shape = VittifyShapes.pill,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier
-                                .clip(VittifyShapes.pill)
-                                .clickable {
-                                    config = RandomDataPreset.SURPRISE_ME.toConfig()
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = Spacing.sm, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Shuffle,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Randomize All",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                    }
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    RandomDataPreset.entries.forEach { preset ->
-                        PresetSelectionCard(
-                            preset = preset,
-                            isSelected = config.preset == preset,
-                            onClick = {
-                                config = preset.toConfig()
-                            }
-                        )
-                    }
-                }
-
-                // 2. Date Range / Timeline Duration
-                Surface(
-                    shape = VittifyShapes.platter,
-                    color = VittifySurface.surfaceContainerColor(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        SectionHeader(title = "Date Range (Timeline History)")
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            HistoryDuration.entries.forEach { duration ->
-                                val selected = config.historyDuration == duration
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { config = config.copy(historyDuration = duration) },
-                                    label = {
-                                        Text(
-                                            text = duration.label,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    leadingIcon = if (selected) {
-                                        {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    } else null,
-                                    shape = VittifyShapes.pill
-                                )
-                            }
-                        }
-
-                        // 3. Number of Accounts
-                        Spacer(modifier = Modifier.height(Spacing.xs))
-                        SectionHeader(title = "Number of Bank & Wallet Accounts")
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            ACCOUNT_COUNT_OPTIONS.forEach { count ->
-                                val selected = config.accountCount == count
-                                val bg by animateColorAsState(
-                                    targetValue = if (selected) MaterialTheme.colorScheme.primary else VittifySurface.surfaceContainerHighColor(),
-                                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                                    label = "accCountBg_$count"
-                                )
-                                val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(42.dp)
-                                        .clip(VittifyShapes.input)
-                                        .clickable { config = config.copy(accountCount = count) },
-                                    color = bg,
-                                    shape = VittifyShapes.input
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "$count",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = contentColor
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Text(
-                            text = "Includes Savings, Credit Cards, Current & Cash Wallets with distinct 4-digit suffixes.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // 4. Currency Configuration
-                Surface(
-                    shape = VittifyShapes.platter,
-                    color = VittifySurface.surfaceContainerColor(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SectionHeader(title = "Currencies & Foreign Exchange")
-                            FilterChip(
+            VittifyPlatter(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    VittifySectionHeader(
+                        title = "Currencies & Foreign Exchange",
+                        trailingContent = {
+                            VittifyChip(
+                                label = if (config.isMultiCurrency) "Multi-Currency ON" else "Single Currency",
                                 selected = config.isMultiCurrency,
+                                leadingIcon = Icons.Rounded.CurrencyExchange,
+                                compact = true,
                                 onClick = {
                                     val nextMulti = !config.isMultiCurrency
                                     val defaultSecondaries = if (nextMulti && config.secondaryCurrencies.isEmpty()) {
-                                        (setOf("USD", "EUR", "AED") - config.baseCurrency)
-                                    } else config.secondaryCurrencies
+                                        setOf("USD", "EUR", "AED") - config.baseCurrency
+                                    } else {
+                                        config.secondaryCurrencies
+                                    }
                                     config = config.copy(
                                         isMultiCurrency = nextMulti,
                                         secondaryCurrencies = defaultSecondaries
                                     )
-                                },
-                                label = {
-                                    Text(
-                                        text = if (config.isMultiCurrency) "Multi-Currency ON" else "Single Currency",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CurrencyExchange,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                },
-                                shape = VittifyShapes.pill
+                                }
                             )
                         }
+                    )
 
-                        Text(
-                            text = "Primary Base Currency",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(
+                        text = "Primary Base Currency",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    val allBaseCurrencies = remember(config.baseCurrency) {
+                        if (config.baseCurrency !in SUPPORTED_CURRENCIES) {
+                            SUPPORTED_CURRENCIES + config.baseCurrency
+                        } else {
+                            SUPPORTED_CURRENCIES
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        allBaseCurrencies.forEach { code ->
+                            val selected = config.baseCurrency == code
+                            VittifyChip(
+                                label = "${CurrencyFormatter.getCurrencySymbol(code)} $code",
+                                selected = selected,
+                                onClick = {
+                                    config = config.copy(
+                                        baseCurrency = code,
+                                        secondaryCurrencies = config.secondaryCurrencies - code
+                                    )
+                                }
+                            )
+                        }
+                        VittifyChip(
+                            label = "Other",
+                            variant = VittifyChipVariant.Action,
+                            leadingIcon = Icons.Rounded.Add,
+                            onClick = { showCurrencyPicker = true }
                         )
-                        val allBaseCurrencies = remember(config.baseCurrency) {
-                            if (config.baseCurrency !in SUPPORTED_CURRENCIES) {
-                                SUPPORTED_CURRENCIES + config.baseCurrency
-                            } else {
-                                SUPPORTED_CURRENCIES
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            allBaseCurrencies.forEach { code ->
-                                val selected = config.baseCurrency == code
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        config = config.copy(
-                                            baseCurrency = code,
-                                            secondaryCurrencies = config.secondaryCurrencies - code
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = "${CurrencyFormatter.getCurrencySymbol(code)} $code",
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    shape = VittifyShapes.pill
-                                )
-                            }
-                            FilterChip(
-                                selected = false,
-                                onClick = { showCurrencyPicker = true },
-                                label = {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = "Other",
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                },
-                                shape = VittifyShapes.pill
-                            )
-                        }
+                    }
 
-                        AnimatedVisibility(visible = config.isMultiCurrency) {
-                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                Text(
-                                    text = "Foreign Account Currencies (Select 1 or more)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                                ) {
-                                    SUPPORTED_CURRENCIES.filter { it != config.baseCurrency }.forEach { code ->
-                                        val selected = code in config.secondaryCurrencies
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = {
-                                                val updated = if (selected && config.secondaryCurrencies.size > 1) {
-                                                    config.secondaryCurrencies - code
-                                                } else {
-                                                    config.secondaryCurrencies + code
-                                                }
-                                                config = config.copy(secondaryCurrencies = updated)
-                                            },
-                                            label = {
-                                                Text("${CurrencyFormatter.getCurrencySymbol(code)} $code")
-                                            },
-                                            leadingIcon = if (selected) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                            } else null,
-                                            shape = VittifyShapes.pill
-                                        )
-                                    }
+                    AnimatedVisibility(visible = config.isMultiCurrency) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                            Text(
+                                text = "Foreign Account Currencies (Select 1 or more)",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                            ) {
+                                SUPPORTED_CURRENCIES.filter { it != config.baseCurrency }.forEach { code ->
+                                    val selected = code in config.secondaryCurrencies
+                                    VittifyChip(
+                                        label = "${CurrencyFormatter.getCurrencySymbol(code)} $code",
+                                        selected = selected,
+                                        leadingIcon = if (selected) Icons.Rounded.Check else null,
+                                        onClick = {
+                                            val updated = if (selected && config.secondaryCurrencies.size > 1) {
+                                                config.secondaryCurrencies - code
+                                            } else {
+                                                config.secondaryCurrencies + code
+                                            }
+                                            config = config.copy(secondaryCurrencies = updated)
+                                        }
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // 5. Transaction Density & Feature Modules
-                Surface(
-                    shape = VittifyShapes.platter,
-                    color = VittifySurface.surfaceContainerColor(),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        SectionHeader(title = "Transaction Density")
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                        ) {
-                            TransactionDensity.entries.forEach { density ->
-                                val selected = config.density == density
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { config = config.copy(density = density) },
-                                    label = {
-                                        Text(
-                                            text = "${density.label} (~${density.avgTxPerMonth}/mo)",
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = 2.dp)
-                                        )
-                                    },
-                                    shape = VittifyShapes.pill
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(Spacing.xs))
-                        SectionHeader(title = "Included Vittify Features")
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            FeatureToggleChip(
-                                label = "Transfers & CC Bills",
-                                checked = config.includeTransfersAndCcPayments,
-                                onToggle = { config = config.copy(includeTransfersAndCcPayments = it) }
-                            )
-                            FeatureToggleChip(
-                                label = "Budgets & Limits",
-                                checked = config.includeBudgets,
-                                onToggle = { config = config.copy(includeBudgets = it) }
-                            )
-                            FeatureToggleChip(
-                                label = "Subscriptions",
-                                checked = config.includeSubscriptions,
-                                onToggle = { config = config.copy(includeSubscriptions = it) }
-                            )
-                            FeatureToggleChip(
-                                label = "SIP Investments",
-                                checked = config.includeInvestments,
-                                onToggle = { config = config.copy(includeInvestments = it) }
-                            )
-                            FeatureToggleChip(
-                                label = "Debit & Credit Cards",
-                                checked = config.includeCards,
-                                onToggle = { config = config.copy(includeCards = it) }
-                            )
-                        }
-                    }
-                }
-
-                // 6. Balance & Volume Summary Card
-                Surface(
-                    shape = VittifyShapes.large,
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            VittifyPlatter(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                    VittifySectionHeader(title = "Transaction Density")
                     Row(
-                        modifier = Modifier.padding(Spacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Verified,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Estimated Volume",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Est. ~${config.estimatedTransactionsCount} transactions across ${config.accountCount} accounts (${config.historyDuration.label}).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        TransactionDensity.entries.forEach { density ->
+                            val selected = config.density == density
+                            VittifyChip(
+                                label = "${density.label} (~${density.avgTxPerMonth}/mo)",
+                                selected = selected,
+                                onClick = { config = config.copy(density = density) }
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(spacing.micro))
+                    VittifySectionHeader(title = "Included Vittify Features")
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                        verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                    ) {
+                        FeatureToggleChip(
+                            label = "Transfers & CC Bills",
+                            checked = config.includeTransfersAndCcPayments,
+                            onToggle = { config = config.copy(includeTransfersAndCcPayments = it) }
+                        )
+                        FeatureToggleChip(
+                            label = "Budgets & Limits",
+                            checked = config.includeBudgets,
+                            onToggle = { config = config.copy(includeBudgets = it) }
+                        )
+                        FeatureToggleChip(
+                            label = "Subscriptions",
+                            checked = config.includeSubscriptions,
+                            onToggle = { config = config.copy(includeSubscriptions = it) }
+                        )
+                        FeatureToggleChip(
+                            label = "SIP Investments",
+                            checked = config.includeInvestments,
+                            onToggle = { config = config.copy(includeInvestments = it) }
+                        )
+                        FeatureToggleChip(
+                            label = "Debit & Credit Cards",
+                            checked = config.includeCards,
+                            onToggle = { config = config.copy(includeCards = it) }
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.md))
-
-            // Primary Generate Button
-            Button(
-                onClick = { onGenerate(config) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp),
-                shape = VittifyShapes.button,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha.badgeContainer)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(Spacing.sm))
-                Text(
-                    text = "Generate ${config.historyDuration.label} of Random Data",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(sizes.iconLg)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Estimated Volume",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Est. ~${config.estimatedTransactionsCount} transactions across ${config.accountCount} accounts (${config.historyDuration.label}).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.md))
-        }
-
-        if (showCurrencyPicker) {
-            CurrencyBottomSheet(
-                selectedCurrency = config.baseCurrency,
-                onCurrencySelected = { code ->
-                    config = config.copy(
-                        baseCurrency = code,
-                        secondaryCurrencies = config.secondaryCurrencies - code
-                    )
-                    showCurrencyPicker = false
-                },
-                onDismiss = { showCurrencyPicker = false }
-            )
+            Spacer(modifier = Modifier.height(spacing.tight))
         }
     }
-}
 
-@Composable
-private fun SectionHeader(
-    title: String,
-    trailingAction: (@Composable () -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+    if (showCurrencyPicker) {
+        CurrencyBottomSheet(
+            selectedCurrency = config.baseCurrency,
+            onCurrencySelected = { code ->
+                config = config.copy(
+                    baseCurrency = code,
+                    secondaryCurrencies = config.secondaryCurrencies - code
+                )
+                showCurrencyPicker = false
+            },
+            onDismiss = { showCurrencyPicker = false }
         )
-        trailingAction?.invoke()
     }
 }
 
@@ -605,84 +401,78 @@ private fun PresetSelectionCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+
     val containerColor by animateColorAsState(
         targetValue = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.primaryContainer
         } else {
-            VittifySurface.surfaceContainerColor()
+            VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
+        animationSpec = motion.snappyColorSpec,
         label = "presetCardColor_${preset.name}"
     )
 
     val borderStroke = if (isSelected) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    } else null
+        BorderStroke(sizes.borderFocused, MaterialTheme.colorScheme.primary)
+    } else {
+        VittifyTheme.platterBorder()
+    }
 
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(VittifyShapes.input)
-            .clickable(onClick = onClick),
-        shape = VittifyShapes.input,
-        color = containerColor,
-        border = borderStroke
+            .clip(shapes.input)
+            .background(containerColor, shapes.input)
+            .then(if (borderStroke != null) Modifier.border(borderStroke, shapes.input) else Modifier)
+            .clickable(onClick = onClick)
+            .padding(horizontal = spacing.standard, vertical = spacing.compact),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                ) {
-                    Text(
-                        text = preset.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    preset.badge?.let { badge ->
-                        Surface(
-                            shape = VittifyShapes.pill,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                        ) {
-                            Text(
-                                text = badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
                 Text(
-                    text = preset.subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = preset.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-            }
-
-            if (isSelected) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Selected",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                preset.badge?.let { badge ->
+                    VittifyChip(
+                        label = badge,
+                        variant = VittifyChipVariant.StatusTag,
+                        compact = true
+                    )
                 }
+            }
+            Text(
+                text = preset.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .size(sizes.iconLg)
+                    .clip(shapes.pill)
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(sizes.iconXs)
+                )
             }
         }
     }
@@ -694,29 +484,11 @@ private fun FeatureToggleChip(
     checked: Boolean,
     onToggle: (Boolean) -> Unit
 ) {
-    FilterChip(
+    VittifyChip(
+        label = label,
         selected = checked,
-        onClick = { onToggle(!checked) },
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (checked) FontWeight.Bold else FontWeight.Medium
-            )
-        },
-        leadingIcon = if (checked) {
-            {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        } else null,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        shape = VittifyShapes.pill
+        leadingIcon = if (checked) Icons.Rounded.Check else null,
+        compact = true,
+        onClick = { onToggle(!checked) }
     )
 }

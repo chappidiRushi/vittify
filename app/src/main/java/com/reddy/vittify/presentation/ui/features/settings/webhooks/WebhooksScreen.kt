@@ -52,7 +52,7 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyCircularProgress
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem

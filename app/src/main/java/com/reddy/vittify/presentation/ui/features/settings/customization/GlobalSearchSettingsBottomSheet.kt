@@ -25,7 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant

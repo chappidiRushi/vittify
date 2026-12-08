@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.reddy.vittify.R
 import com.reddy.vittify.data.backup.BackupConfiguration
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog

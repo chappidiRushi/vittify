@@ -45,7 +45,7 @@ import com.reddy.vittify.presentation.common.mappers.mapTransactionToRowModel
 import com.reddy.vittify.presentation.navigation.TransactionDetail
 import com.reddy.vittify.presentation.navigation.safeNavigate
 import com.reddy.vittify.presentation.navigation.safePopBackStack
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipItem
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFilterChipRow
 import com.reddy.vittify.presentation.ui.components.charts.VittifyBalanceChart

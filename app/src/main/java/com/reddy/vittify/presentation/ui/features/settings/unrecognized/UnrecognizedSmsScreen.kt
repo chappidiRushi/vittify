@@ -34,7 +34,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.UnrecognizedSmsEntity
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant

@@ -24,7 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator

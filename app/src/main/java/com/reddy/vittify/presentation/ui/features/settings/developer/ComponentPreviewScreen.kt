@@ -56,7 +56,7 @@ import com.reddy.vittify.data.preferences.NavigationBarStyle
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.core.VittifyCalculatorState
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState

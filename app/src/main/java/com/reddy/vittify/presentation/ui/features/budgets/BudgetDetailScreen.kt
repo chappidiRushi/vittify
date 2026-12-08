@@ -45,7 +45,7 @@ import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.CategoryMapping
 import com.reddy.vittify.presentation.common.mappers.mapBudgetToCardModel
 import com.reddy.vittify.presentation.common.mappers.mapTransactionToRowModel
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton

@@ -57,7 +57,7 @@ import com.reddy.vittify.presentation.ui.components.feedback.VittifyLinearProgre
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem

@@ -53,7 +53,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
@@ -94,7 +94,6 @@ fun EditProfileSheet(
     VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = shapes.bottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(

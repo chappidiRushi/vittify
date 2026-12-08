@@ -41,11 +41,9 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,8 +68,9 @@ import com.reddy.vittify.data.database.entity.CardType
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.mappers.mapAccountToCardModel
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
@@ -210,19 +209,18 @@ fun ManageAccountsScreen(
                     title = stringResource(R.string.title_accounts),
                     onBackClick = onNavigateBack,
                     actions = {
-                        IconButton(onClick = { onNavigateToDataSanitization("accounts") }) {
-                            BadgedBox(
-                                badge = {
-                                    if (uiState.issueCount > 0) {
-                                        Badge { Text(uiState.issueCount.toString()) }
-                                    }
+                        BadgedBox(
+                            badge = {
+                                if (uiState.issueCount > 0) {
+                                    Badge { Text(uiState.issueCount.toString()) }
                                 }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.HealthAndSafety,
-                                    contentDescription = "Account Health & Diagnostics"
-                                )
                             }
+                        ) {
+                            VittifyIconButton(
+                                icon = Icons.Rounded.HealthAndSafety,
+                                contentDescription = "Account Health & Diagnostics",
+                                onClick = { onNavigateToDataSanitization("accounts") }
+                            )
                         }
                     }
                 )
@@ -1093,9 +1091,12 @@ private fun SettleCreditCardSheet(
             label = "Settlement Amount (${creditCard.currency})",
             errorText = errorMessage,
             trailingContent = {
-                TextButton(onClick = { amountText = creditCard.balance.toPlainString() }) {
-                    Text("Full Bill")
-                }
+                VittifyButton(
+                    text = "Full Bill",
+                    onClick = { amountText = creditCard.balance.toPlainString() },
+                    variant = VittifyButtonVariant.Text,
+                    size = VittifyButtonSize.Compact
+                )
             }
         )
 

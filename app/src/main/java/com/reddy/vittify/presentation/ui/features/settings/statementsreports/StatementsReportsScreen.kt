@@ -26,10 +26,8 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -56,6 +54,7 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.feedback.VittifySnackbarHost
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
@@ -128,7 +127,7 @@ fun StatementsReportsScreen(
 
     VittifyScreenScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { VittifySnackbarHost(snackbarHostState) },
         topBar = {
             VittifyTopAppBar(
                 mode = VittifyTopBarMode.Standard(
@@ -267,12 +266,18 @@ private fun ExportReportTab(
                 trailingContent = if (reportUiState.accounts.isNotEmpty()) {
                     {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = onSelectAllAccounts) {
-                                Text(stringResource(R.string.all), style = MaterialTheme.typography.labelMedium)
-                            }
-                            TextButton(onClick = onDeselectAllAccounts) {
-                                Text("None", style = MaterialTheme.typography.labelMedium)
-                            }
+                            VittifyButton(
+                                text = stringResource(R.string.all),
+                                onClick = onSelectAllAccounts,
+                                variant = VittifyButtonVariant.Text,
+                                size = VittifyButtonSize.Compact
+                            )
+                            VittifyButton(
+                                text = "None",
+                                onClick = onDeselectAllAccounts,
+                                variant = VittifyButtonVariant.Text,
+                                size = VittifyButtonSize.Compact
+                            )
                         }
                     }
                 } else {

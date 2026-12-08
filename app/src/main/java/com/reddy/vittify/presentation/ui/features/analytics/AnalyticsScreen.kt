@@ -60,7 +60,7 @@ import com.reddy.vittify.R
 import com.reddy.vittify.presentation.common.TimePeriod
 import com.reddy.vittify.presentation.common.TransactionTypeFilter
 import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton

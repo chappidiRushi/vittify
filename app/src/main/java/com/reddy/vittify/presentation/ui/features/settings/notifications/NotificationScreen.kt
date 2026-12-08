@@ -47,7 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.common.icons.IconProvider
 import com.reddy.vittify.presentation.navigation.SettingsDeepLink
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
@@ -64,7 +64,7 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyTimePickerDialog
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.icons.Clock
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Notification

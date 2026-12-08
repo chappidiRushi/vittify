@@ -27,7 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.navigation.SettingsDeepLink
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
@@ -35,7 +35,7 @@ import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Search

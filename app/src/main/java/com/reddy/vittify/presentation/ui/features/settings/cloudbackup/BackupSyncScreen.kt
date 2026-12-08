@@ -81,7 +81,7 @@ import com.reddy.vittify.data.cloud.CloudProviderType
 import com.reddy.vittify.data.cloud.DeviceSyncSchedule
 import com.reddy.vittify.data.cloud.SyncStatus
 import com.reddy.vittify.presentation.navigation.SettingsDeepLink
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
@@ -115,7 +115,7 @@ import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionBottomSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionOption
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.features.settings.components.BackupExportOptionsDialog
 import com.reddy.vittify.presentation.ui.features.settings.dataprivacy.DataPrivacyViewModel
 import com.reddy.vittify.presentation.ui.features.settings.dataprivacy.PdfImportSheet

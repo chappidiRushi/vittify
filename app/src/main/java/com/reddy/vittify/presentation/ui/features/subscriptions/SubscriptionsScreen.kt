@@ -33,7 +33,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,8 +60,9 @@ import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.IconProvider
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
@@ -570,21 +570,14 @@ private fun PaymentStatusBottomSheet(
             }
 
             if (!subscription.smsBody.isNullOrBlank()) {
-                TextButton(onClick = { showSmsBody = !showSmsBody }) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        androidx.compose.material3.Icon(
-                            imageVector = if (showSmsBody) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = null
-                        )
-                        Text(
-                            if (showSmsBody) stringResource(R.string.hide_original_message)
-                            else stringResource(R.string.show_original_message)
-                        )
-                    }
-                }
+                VittifyButton(
+                    text = if (showSmsBody) stringResource(R.string.hide_original_message)
+                    else stringResource(R.string.show_original_message),
+                    onClick = { showSmsBody = !showSmsBody },
+                    variant = VittifyButtonVariant.Text,
+                    size = VittifyButtonSize.Compact,
+                    leadingIcon = if (showSmsBody) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore
+                )
                 if (showSmsBody) {
                     VittifyPlatter(
                         containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerHigh)

@@ -41,7 +41,6 @@ import com.reddy.vittify.presentation.ui.theme.tokens.createVittifySpacingTokens
 import com.reddy.vittify.presentation.ui.theme.tokens.rememberSystemReducedMotion
 import com.reddy.vittify.presentation.ui.theme.tokens.rememberVittifyWindowWidthClass
 
-val LocalBlurEffects = staticCompositionLocalOf { false }
 val LocalBaseBackgroundColor = staticCompositionLocalOf { Color(0xFFe2e2e9) }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -181,25 +180,13 @@ fun VittifyTheme(
         )
     }
 
-    val surfaceTokens = remember(surfaceOpacity, borderThickness, borderOpacity, cornerRadiusScale, paddingScale) {
-        VittifySurfaceTokens(
-            surfaceOpacity = surfaceOpacity,
-            borderThickness = borderThickness.dp,
-            borderOpacity = borderOpacity,
-            cornerRadiusScale = cornerRadiusScale,
-            paddingScale = paddingScale
-        )
-    }
-
     val typography = remember(fontFamily) { getTypography(fontFamily = fontFamily) }
     val windowWidthClass = rememberVittifyWindowWidthClass()
 
     CompositionLocalProvider(
-        LocalBlurEffects provides false,
         LocalBaseBackgroundColor provides baseBackgroundColor,
         LocalVittifyDesignSystem provides designSystem,
-        LocalVittifyWindowSize provides windowWidthClass,
-        LocalVittifyTokens provides surfaceTokens
+        LocalVittifyWindowSize provides windowWidthClass
     ) {
         MaterialExpressiveTheme(
             colorScheme = effectiveColorScheme,

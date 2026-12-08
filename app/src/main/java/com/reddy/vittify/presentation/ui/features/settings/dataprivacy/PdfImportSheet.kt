@@ -40,12 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import com.reddy.parser.core.ParsedTransaction
 import com.reddy.parser.core.TransactionType
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
@@ -58,10 +59,14 @@ import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import java.time.Instant
 import java.time.LocalDateTime
@@ -309,6 +314,7 @@ fun TransactionImportItemCard(
     availableAccounts: List<AccountBalanceEntity> = emptyList(),
     onDecisionChanged: (TransactionImportDecision) -> Unit
 ) {
+    val context = LocalContext.current
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
@@ -317,6 +323,14 @@ fun TransactionImportItemCard(
 
     val formattedTime = remember(item.parsed.timestamp) { formatTimestamp(item.parsed.timestamp) }
     val isIncome = item.parsed.type == TransactionType.INCOME
+    val merchantName = item.parsed.merchant ?: "Unknown"
+    val iconSpec = remember(merchantName) {
+        IconProvider.getIconForTransaction(
+            context = context,
+            merchantName = merchantName,
+            category = "Miscellaneous"
+        ).toVittifyIconSpec()
+    }
     val decisionOptions = remember {
         persistentListOf(
             VittifySwitcherOption(value = TransactionImportDecision.SKIP, label = "Skip"),
@@ -341,11 +355,11 @@ fun TransactionImportItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                BrandIcon(
-                    merchantName = item.parsed.merchant ?: "Unknown",
-                    size = sizes.settingsBadge,
-                    showBackground = true,
-                    category = "Miscellaneous"
+                VittifyCategoryBadge(
+                    iconSpec = iconSpec,
+                    tone = if (isIncome) VittifyBadgeTone.GREEN else VittifyBadgeTone.NEUTRAL,
+                    badgeShape = VittifyBadgeShape.Squircle,
+                    badgeSize = sizes.settingsBadge
                 )
 
                 Column(modifier = Modifier.weight(1f)) {

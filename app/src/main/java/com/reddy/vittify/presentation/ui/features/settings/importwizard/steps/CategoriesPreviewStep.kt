@@ -31,7 +31,7 @@ import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.presentation.ui.components.CategorySelectionSheet
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip

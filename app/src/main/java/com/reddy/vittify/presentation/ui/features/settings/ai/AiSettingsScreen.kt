@@ -64,7 +64,7 @@ import com.reddy.vittify.R
 import com.reddy.vittify.data.ai.AiModelTier
 import com.reddy.vittify.data.ai.ConnectionTestState
 import com.reddy.vittify.presentation.navigation.SettingsDeepLink
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
@@ -92,7 +92,7 @@ import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.SecuritySafe
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone

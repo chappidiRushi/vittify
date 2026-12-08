@@ -39,7 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.R
 import com.reddy.vittify.data.cloud.CloudFileInfo
 import com.reddy.vittify.data.generator.RandomDataConfig
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.RandomDataConfigSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize

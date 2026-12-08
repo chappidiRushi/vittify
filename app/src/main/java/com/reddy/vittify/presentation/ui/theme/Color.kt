@@ -146,56 +146,6 @@ val Macchiato_Lavender_dim = Color(0xFF979FE7)
 val Macchiato_Lavender_dim_secondary = Color(0xFFE2A5AB)
 val Macchiato_Lavender_dim_tertiary = Color(0xFF9FD199)
 
-
-
-// Macchiato Theme Colors (Dark)
-val Macchiato_Rosewater = Color(0xFFEACBC4)
-val Macchiato_Rosewater_secondary = Color(0xFFC4EACB)
-val Macchiato_Rosewater_tertiary = Color(0xFFCBC4EA)
-
-val Macchiato_Flamingo = Color(0xFFDEA9A9)
-val Macchiato_Flamingo_secondary = Color(0xFF90EA9A)
-val Macchiato_Flamingo_tertiary = Color(0xFF9A90EA)
-val Macchiato_Pink = Color(0xFFECACDA)
-val Macchiato_Pink_secondary = Color(0xFFACECBE)
-val Macchiato_Pink_tertiary = Color(0xFFACDAEC)
-val Macchiato_Mauve = Color(0xFFBC93F3)
-val Macchiato_Mauve_secondary = Color(0xFFF3BC93)
-val Macchiato_Mauve_tertiary = Color(0xFF93F3BC)
-
-val Macchiato_Red = Color(0xFFEE8492)
-val Macchiato_Red_secondary = Color(0xFF92EE84)
-val Macchiato_Red_tertiary = Color(0xFF8492EE)
-
-val Macchiato_Peach = Color(0xFFf5a97f)
-val Macchiato_Peach_secondary = Color(0xFFF57F90)
-val Macchiato_Peach_tertiary = Color(0xFFF5E47F)
-
-val Macchiato_Yellow = Color(0xFFeed49f)
-val Macchiato_Yellow_secondary = Color(0xFFE1EE9F)
-val Macchiato_Yellow_tertiary = Color(0xFFEEAD9F)
-
-val Macchiato_Green = Color(0xFF93B887)
-val Macchiato_Green_secondary = Color(0xFF80A88A)
-val Macchiato_Green_tertiary = Color(0xFFBCC289)
-
-
-val Macchiato_Teal = Color(0xFF77C6BA)
-val Macchiato_Teal_secondary = Color(0xFFBA77C6)
-val Macchiato_Teal_tertiary = Color(0xFFC6BA77)
-
-
-val Macchiato_Sapphire = Color(0xFF7dc4e4)
-val Macchiato_Sapphire_secondary = Color(0xFF7D91E4)
-val Macchiato_Sapphire_tertiary = Color(0xFF7DE4D1)
-val Macchiato_Blue = Color(0xFF3395FF)
-val Macchiato_Blue_secondary = Color(0xFFD670A1)
-val Macchiato_Blue_tertiary = Color(0xFFB0D989)
-
-val Macchiato_Lavender = Color(0xFF979FE7)
-val Macchiato_Lavender_secondary = Color(0xFFE7979F)
-val Macchiato_Lavender_tertiary = Color(0xFF9FE797)
-
 // Rosé Pine Dawn Colors (Light)
 val Dawn_Rose = Color(0xFFD7827E)
 val Dawn_Rose_secondary = Color(0xFFD4A373)

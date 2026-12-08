@@ -15,16 +15,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import com.reddy.vittify.data.backup.importwizard.ImportSubscriptionItem
 import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.components.SelectionActionBar
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 
@@ -92,11 +97,19 @@ fun SubscriptionsPreviewStep(
                                 checked = subscription.isSelected,
                                 onCheckedChange = { onToggleSubscription(index) }
                             )
-                            BrandIcon(
-                                merchantName = subscription.merchantName,
-                                size = sizes.categoryBadge,
-                                showBackground = true,
-                                category = subscription.categoryName
+                            val context = LocalContext.current
+                            val iconSpec = remember(subscription.merchantName, subscription.categoryName) {
+                                IconProvider.getIconForTransaction(
+                                    context = context,
+                                    merchantName = subscription.merchantName,
+                                    category = subscription.categoryName
+                                ).toVittifyIconSpec()
+                            }
+                            VittifyCategoryBadge(
+                                iconSpec = iconSpec,
+                                tone = VittifyBadgeTone.PURPLE,
+                                badgeShape = VittifyBadgeShape.Squircle,
+                                badgeSize = sizes.categoryBadge
                             )
                         }
                     },

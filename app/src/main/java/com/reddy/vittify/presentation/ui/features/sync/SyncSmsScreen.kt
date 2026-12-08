@@ -42,7 +42,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -58,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
@@ -118,12 +117,12 @@ fun SyncSmsScreen(
                     },
                     actions = {
                         if (uiState.isEditingSelection) {
-                            TextButton(onClick = { viewModel.toggleEditMode(false) }) {
-                                Text(
-                                    text = stringResource(R.string.done),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                            VittifyButton(
+                                text = stringResource(R.string.done),
+                                onClick = { viewModel.toggleEditMode(false) },
+                                variant = VittifyButtonVariant.Text,
+                                size = VittifyButtonSize.Compact
+                            )
                         }
                     }
                 ),
@@ -520,12 +519,12 @@ private fun ScanSummaryView(
                 )
             }
 
-            TextButton(onClick = onScanAgainClick) {
-                Text(
-                    text = stringResource(R.string.scan_again),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
+            VittifyButton(
+                text = stringResource(R.string.scan_again),
+                onClick = onScanAgainClick,
+                variant = VittifyButtonVariant.Text,
+                size = VittifyButtonSize.Compact
+            )
         }
     }
 }

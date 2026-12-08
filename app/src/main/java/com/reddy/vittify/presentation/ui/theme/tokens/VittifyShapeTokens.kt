@@ -9,7 +9,27 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+
+/**
+ * Positional role of a row inside a segmented squircle platter or list group.
+ */
+@Immutable
+enum class ListItemPosition {
+    Top,
+    Middle,
+    Bottom,
+    Single;
+
+    companion object {
+        fun from(index: Int, size: Int) =
+            if (size == 1) Single
+            else when (index) {
+                0 -> Top
+                size - 1 -> Bottom
+                else -> Middle
+            }
+    }
+}
 
 /**
  * Immutable squircle shape tokens pre-allocated once per cornerRadiusScale update.

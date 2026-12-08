@@ -78,7 +78,7 @@ import com.reddy.vittify.data.preferences.AppFont
 import com.reddy.vittify.data.preferences.AppIcon
 import com.reddy.vittify.data.preferences.NavigationBarStyle
 import com.reddy.vittify.data.preferences.ThemeStyle
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
@@ -94,7 +94,7 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.settingOptionHighlight
 import com.reddy.vittify.presentation.ui.theme.SNProFontFamily
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone

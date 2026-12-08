@@ -27,14 +27,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.data.backup.importwizard.ImportAccountItem
 import com.reddy.vittify.data.backup.importwizard.ImportTransactionItem
 import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
 import com.reddy.vittify.data.database.entity.TransactionType
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
@@ -47,6 +48,7 @@ import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuItem
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.components.SelectionActionBar
@@ -242,12 +244,20 @@ private fun TransactionPreviewListItem(
                         badgeSize = sizes.categoryBadge
                     )
                 } else {
-                    BrandIcon(
-                        merchantName = transaction.merchantName,
-                        size = sizes.categoryBadge,
-                        showBackground = true,
-                        category = transaction.categoryName,
-                        subcategory = transaction.subcategoryName
+                    val context = LocalContext.current
+                    val iconSpec = remember(transaction.merchantName, transaction.categoryName, transaction.subcategoryName) {
+                        IconProvider.getIconForTransaction(
+                            context = context,
+                            merchantName = transaction.merchantName,
+                            category = transaction.categoryName,
+                            subcategory = transaction.subcategoryName
+                        ).toVittifyIconSpec()
+                    }
+                    VittifyCategoryBadge(
+                        iconSpec = iconSpec,
+                        tone = if (isIncome) VittifyBadgeTone.GREEN else VittifyBadgeTone.RED,
+                        badgeShape = VittifyBadgeShape.Squircle,
+                        badgeSize = sizes.categoryBadge
                     )
                 }
             }

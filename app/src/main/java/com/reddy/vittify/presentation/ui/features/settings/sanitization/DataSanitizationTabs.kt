@@ -68,7 +68,7 @@ import com.reddy.vittify.data.model.DuplicateTransactionGroup
 import com.reddy.vittify.data.model.OwnershipIssue
 import com.reddy.vittify.data.model.SystemJunkIssue
 import com.reddy.vittify.data.model.TransactionAnomalyIssue
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
