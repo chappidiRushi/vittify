@@ -262,11 +262,6 @@ fun HomeScreen(
     VittifyScreenScaffold(
         scrollBehavior = scrollBehavior,
         containerColor = Color.Transparent,
-        isRefreshing = uiState.isScanning,
-        onRefresh = {
-            homeViewModel.refreshAccountBalances()
-            homeViewModel.scanSmsMessages(forceResync = false)
-        },
         topBar = {
             VittifyTopAppBar(
                 scrollBehavior = scrollBehavior,
@@ -351,7 +346,7 @@ fun HomeScreen(
                             onFocusChange = { focused ->
                                 if (focused) isSearchActive = true
                             },
-                            trailingContent = if (isNormalNav) {
+                            trailingContent = if (isNormalNav && isCollapsed) {
                                 {
                                     VittifyIconButton(
                                         icon = Icons.Rounded.MoreVert,

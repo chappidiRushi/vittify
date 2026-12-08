@@ -74,13 +74,14 @@ fun EditWidgetsSheet(
                 reorderableWidgets = updated
                 onReorder(updated.map { it.widget })
             },
-            contentPadding = PaddingValues(horizontal = spacing.none, vertical = spacing.micro),
+            contentPadding = PaddingValues(horizontal = spacing.standard, vertical = spacing.micro),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = spacing.hero)
         ) { widgetModel, position, dragHandleModifier, _ ->
             VittifyListItem(
                 position = position,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 onClick = { onToggleVisibility(widgetModel.widget, !widgetModel.isVisible) },
                 leading = {
                     Icon(

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.DialogProperties
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
@@ -81,7 +83,11 @@ fun VittifyDialog(
 
     BasicAlertDialog(
         onDismissRequest = { if (!isConfirmLoading) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.standard)
+            .widthIn(max = sizes.dialogMaxWidth)
     ) {
         Surface(
             shape = shapes.dialog,
@@ -95,7 +101,7 @@ fun VittifyDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(spacing.section),
+                    .padding(horizontal = spacing.compact, vertical = spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(spacing.standard)
             ) {

@@ -66,6 +66,11 @@ fun VittifyScreenScaffold(
 ) {
     val sizes = VittifyTheme.sizes
     val spacing = VittifyTheme.spacing
+    val resolvedContainerColor = if (VittifyTheme.current.isPlayfulBackground) {
+        Color.Transparent
+    } else {
+        containerColor
+    }
 
     val scrollModifier = if (scrollBehavior != null) {
         Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
@@ -89,7 +94,7 @@ fun VittifyScreenScaffold(
                 floatingActionButton()
             }
         },
-        containerColor = containerColor
+        containerColor = resolvedContainerColor
     ) { scaffoldPadding ->
         val mergedPadding = PaddingValues(
             top = scaffoldPadding.calculateTopPadding(),

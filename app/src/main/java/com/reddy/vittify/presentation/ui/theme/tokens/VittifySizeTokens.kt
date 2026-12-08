@@ -61,6 +61,7 @@ data class VittifySizeTokens(
 
     // Adaptive Layout & Containers
     val maxContentWidth: Dp = 640.dp,
+    val dialogMaxWidth: Dp = 480.dp,
     val toastMinWidth: Dp = 200.dp,
     val toastMaxWidth: Dp = 400.dp,
     val carouselCardWidth: Dp = 260.dp,
