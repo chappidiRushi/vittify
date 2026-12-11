@@ -261,8 +261,8 @@ data class ThemePreferences(
     @SerializedName("profile_switcher_in_footer")
     val profileSwitcherInFooter: Boolean? = null,
 
-    @SerializedName("blur_effects")
-    val blurEffects: Boolean? = null,
+    @SerializedName("shadow_scale")
+    val shadowScale: Float? = null,
 
     @SerializedName("app_icon")
     val appIcon: String? = null

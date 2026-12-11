@@ -294,11 +294,21 @@ class TransactionRepository @Inject constructor(
     suspend fun getItemsForTransactionSync(transactionId: Long): List<TransactionItemEntity> =
         transactionItemDao.getItemsForTransactionSync(transactionId)
 
-    suspend fun getItemsForTransactions(transactionIds: List<Long>): List<TransactionItemEntity> =
-        transactionItemDao.getItemsForTransactions(transactionIds)
+    suspend fun getItemsForTransactions(transactionIds: List<Long>): List<TransactionItemEntity> {
+        if (transactionIds.isEmpty()) return emptyList()
+        if (transactionIds.size <= 500) return transactionItemDao.getItemsForTransactions(transactionIds)
+        return transactionIds.chunked(500).flatMap { chunk ->
+            transactionItemDao.getItemsForTransactions(chunk)
+        }
+    }
 
-    suspend fun getSplitTransactionIds(transactionIds: List<Long>): List<Long> =
-        transactionItemDao.getSplitTransactionIds(transactionIds)
+    suspend fun getSplitTransactionIds(transactionIds: List<Long>): List<Long> {
+        if (transactionIds.isEmpty()) return emptyList()
+        if (transactionIds.size <= 500) return transactionItemDao.getSplitTransactionIds(transactionIds)
+        return transactionIds.chunked(500).flatMap { chunk ->
+            transactionItemDao.getSplitTransactionIds(chunk)
+        }
+    }
 
     suspend fun insertTransactionItem(item: TransactionItemEntity) =
         transactionItemDao.insertItem(item)

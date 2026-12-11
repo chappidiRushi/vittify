@@ -1,55 +1,67 @@
 package com.reddy.vittify.presentation.ui.features.settings.applock
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.reddy.vittify.domain.security.BiometricCapability
-import androidx.compose.ui.res.stringResource
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.reddy.vittify.domain.security.BiometricCapability
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Padlock
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppLockScreen(
     modifier: Modifier = Modifier,
     onUnlocked: () -> Unit,
-    appLockViewModel: AppLockViewModel = hiltViewModel(),
+    appLockViewModel: AppLockViewModel = hiltViewModel()
 ) {
     val uiState by appLockViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
 
-    // Prevent back navigation when app is locked
-    BackHandler(enabled = true) {
-        // Do nothing - prevent back navigation
-        // User must authenticate to proceed
-    }
+    BackHandler(enabled = true) {}
 
-    // Auto-trigger authentication when screen is shown
     LaunchedEffect(Unit) {
         if (uiState.canUseBiometric && context is FragmentActivity) {
-            triggerAuthentication(context, appLockViewModel)
+            appLockViewModel.triggerAuthentication(context)
         }
     }
 
-    // Navigate away only on explicit authentication success
     LaunchedEffect(uiState.authenticationSucceeded) {
         if (uiState.authenticationSucceeded) {
             appLockViewModel.resetAuthenticationSucceeded()
@@ -57,28 +69,22 @@ fun AppLockScreen(
         }
     }
 
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
-
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    VittifyScreenScaffold(
+        modifier = modifier,
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.app_lock),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehaviorSmall,
-                hazeState = hazeState,
-                hasBackButton = false
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.app_lock),
+                    showBackButton = false
+                )
             )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
-                        .fillMaxSize()
-                        .padding(bottom = innerPadding.calculateBottomPadding())
-                .hazeSource(state = hazeState)
-                .padding(Spacing.lg),
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(spacing.section),
             contentAlignment = Alignment.Center
         ) {
             Column(
@@ -86,26 +92,26 @@ fun AppLockScreen(
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Lock icon
-                Icon(
-                    imageVector = Iconax.Padlock,
-                    contentDescription = stringResource(R.string.app_locked_title),
-                    modifier = Modifier.size(120.dp),
-                    tint = MaterialTheme.colorScheme.primary
+                VittifyCategoryBadge(
+                    iconSpec = VittifyIconSpec.Vector(Iconax.Padlock),
+                    tone = VittifyBadgeTone.BLUE,
+                    badgeShape = VittifyBadgeShape.Squircle,
+                    badgeSize = sizes.emptyIllustration,
+                    iconSize = sizes.avatarMd,
+                    contentDescription = stringResource(R.string.app_locked_title)
                 )
 
-                Spacer(modifier = Modifier.height(Spacing.xl))
+                Spacer(modifier = Modifier.height(spacing.hero))
 
-                // Title
                 Text(
                     text = stringResource(R.string.app_locked_title),
                     style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
 
-                Spacer(modifier = Modifier.height(Spacing.md))
+                Spacer(modifier = Modifier.height(spacing.compact))
 
-                // Description
                 Text(
                     text = stringResource(R.string.authenticate_desc),
                     style = MaterialTheme.typography.bodyLarge,
@@ -113,84 +119,52 @@ fun AppLockScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(Spacing.xl))
+                Spacer(modifier = Modifier.height(spacing.hero))
 
-                // Show error if authentication failed
-                if (uiState.authenticationError != null) {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
-                        ),
+                uiState.authenticationError?.let { errorMsg ->
+                    VittifyInlineBanner(
+                        message = errorMsg,
+                        tone = VittifyBannerTone.Error,
+                        icon = Iconax.Padlock,
+                        onDismiss = appLockViewModel::clearAuthError,
                         modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = uiState.authenticationError!!,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(Spacing.md),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(Spacing.md))
+                    )
+                    Spacer(modifier = Modifier.height(spacing.standard))
                 }
 
-                // Show capability-specific message
                 when (uiState.biometricCapability) {
                     BiometricCapability.Available -> {
-                        // Unlock button
-                        Button(
+                        VittifyButton(
+                            text = stringResource(R.string.unlock),
+                            variant = VittifyButtonVariant.Primary,
+                            size = VittifyButtonSize.Large,
+                            modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 if (context is FragmentActivity) {
                                     appLockViewModel.clearAuthError()
-                                    triggerAuthentication(context, appLockViewModel)
+                                    appLockViewModel.triggerAuthentication(context)
                                 }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(stringResource(R.string.unlock))
-                        }
+                            }
+                        )
                     }
                     else -> {
-                        // Show error for unavailable biometric
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer
-                            ),
+                        VittifyInlineBanner(
+                            title = stringResource(R.string.biometric_unavailable_title),
+                            message = "${uiState.biometricCapability.getErrorMessage()}\n${stringResource(R.string.biometric_setup_desc)}",
+                            tone = VittifyBannerTone.Error,
+                            icon = Iconax.Padlock,
                             modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(Spacing.md)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.biometric_unavailable_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                Spacer(modifier = Modifier.height(Spacing.sm))
-                                Text(
-                                    text = uiState.biometricCapability.getErrorMessage(),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                                Spacer(modifier = Modifier.height(Spacing.sm))
-                                Text(
-                                    text = stringResource(R.string.biometric_setup_desc),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(Spacing.md))
+                Spacer(modifier = Modifier.height(spacing.standard))
 
-                // Privacy note
                 Text(
-                    text = stringResource(R.string.data_protected_format,
+                    text = stringResource(
+                        R.string.data_protected_format,
                         when (uiState.timeoutMinutes) {
                             0 -> stringResource(R.string.immediate_locking)
-                            1 -> stringResource(R.string.minute_timeout_format, 1)
                             else -> stringResource(R.string.minute_timeout_format, uiState.timeoutMinutes)
                         }
                     ),
@@ -201,12 +175,4 @@ fun AppLockScreen(
             }
         }
     }
-}
-
-private fun triggerAuthentication(
-    activity: FragmentActivity,
-    appLockViewModel: AppLockViewModel
-) {
-    // Trigger authentication through the ViewModel
-    appLockViewModel.triggerAuthentication(activity)
 }

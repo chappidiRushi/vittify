@@ -284,7 +284,7 @@ class BackupExporter @Inject constructor(
                     hideNavigationLabels = if (config.includeAppPreferences) prefs.hideNavigationLabels else null,
                     hidePillIndicator = if (config.includeAppPreferences) prefs.hidePillIndicator else null,
                     profileSwitcherInFooter = if (config.includeAppPreferences) prefs.profileSwitcherInFooter else null,
-                    blurEffects = if (config.includeAppPreferences) prefs.blurEffects else null,
+                    shadowScale = if (config.includeAppPreferences) prefs.shadowScale else null,
                     appIcon = if (config.includeAppPreferences) prefs.appIcon.name else null
                 ),
                 sms = SmsPreferences(

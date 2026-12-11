@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,7 +104,8 @@ fun PlayfulBackgroundCanvas(
     blobAlphaMultiplier: Float = 1f,
     currencyParticleCount: Int = 18,
     enableFallingCurrencies: Boolean = true,
-    enableBlobs: Boolean = true
+    enableBlobs: Boolean = true,
+    isPaused: Boolean = false
 ) {
     val isDark = isSystemInDarkTheme()
     val topPaddingPx = with(LocalDensity.current) { topHeaderPadding.toPx() }
@@ -274,59 +277,70 @@ fun PlayfulBackgroundCanvas(
         )
     }
 
+    val constellationX = remember(constellationNodes.size) { FloatArray(constellationNodes.size) }
+    val constellationY = remember(constellationNodes.size) { FloatArray(constellationNodes.size) }
+    val density = LocalDensity.current
+    val constellationThresholdPx = remember(density) { with(density) { 115.dp.toPx() } }
+    val constellationStrokePx = remember(density) { with(density) { 1.2.dp.toPx() } }
+    val constellationRadiiPx = remember(density, constellationNodes) {
+        FloatArray(constellationNodes.size) { i -> with(density) { constellationNodes[i].radiusDp.dp.toPx() } }
+    }
+
     var animationTime by remember { mutableFloatStateOf(0f) }
-    val shouldAnimate = isStarted && isAppResumed && effectiveOpacity > 0.01f &&
+    val shouldAnimate = !isPaused && isStarted && isAppResumed && effectiveOpacity > 0.01f &&
             currentStyle != "STATIC" && currentStyle != "OFF" && currentStyle != "NONE"
 
     LaunchedEffect(shouldAnimate, currentStyle) {
         if (!shouldAnimate) return@LaunchedEffect
-        var lastTime = System.nanoTime()
+        var lastTime = 0L
         while (isActive) {
-            val now = System.nanoTime()
-            val dt = ((now - lastTime) / 1_000_000_000f).coerceIn(0.016f, 0.066f)
-            lastTime = now
-            animationTime += dt
+            withFrameNanos { now ->
+                if (lastTime == 0L) {
+                    lastTime = now
+                } else if (now - lastTime >= 30_000_000L) {
+                    val dt = ((now - lastTime) / 1_000_000_000f).coerceIn(0.016f, 0.066f)
+                    lastTime = now
+                    animationTime += dt
 
-            when (currentStyle) {
-                "PARTICLES" -> {
-                    particles.forEach { p ->
-                        p.yRatio -= p.speedY * dt
-                        if (p.yRatio < -0.05f) {
-                            p.yRatio = 1.05f
-                            p.xRatio = Random.nextFloat()
-                        }
-                    }
-                }
-                "SHOOTING_STARS" -> {
-                    meteors.forEach { m ->
-                        if (!m.active) {
-                            m.waitTime -= dt
-                            if (m.waitTime <= 0f) {
-                                m.active = true
-                                m.progress = 0f
-                                m.startXRatio = 0.05f + Random.nextFloat() * 0.70f
-                                m.startYRatio = 0.02f + Random.nextFloat() * 0.40f
-                                m.angleRad = 0.55f + Random.nextFloat() * 0.25f
-                                m.speed = 0.75f + Random.nextFloat() * 0.60f
-                                m.lengthPx = 140f + Random.nextFloat() * 120f
+                    when (currentStyle) {
+                        "PARTICLES" -> {
+                            particles.forEach { p ->
+                                p.yRatio -= p.speedY * dt
+                                if (p.yRatio < -0.05f) {
+                                    p.yRatio = 1.05f
+                                    p.xRatio = Random.nextFloat()
+                                }
                             }
-                        } else {
-                            m.progress += m.speed * dt
-                            if (m.progress >= 1.25f) {
-                                m.active = false
-                                m.waitTime = 0.6f + Random.nextFloat() * 2.2f
+                        }
+                        "SHOOTING_STARS" -> {
+                            meteors.forEach { m ->
+                                if (!m.active) {
+                                    m.waitTime -= dt
+                                    if (m.waitTime <= 0f) {
+                                        m.active = true
+                                        m.progress = 0f
+                                        m.startXRatio = 0.05f + Random.nextFloat() * 0.70f
+                                        m.startYRatio = 0.02f + Random.nextFloat() * 0.40f
+                                        m.angleRad = 0.55f + Random.nextFloat() * 0.25f
+                                        m.speed = 0.75f + Random.nextFloat() * 0.60f
+                                        m.lengthPx = 140f + Random.nextFloat() * 120f
+                                    }
+                                } else {
+                                    m.progress += m.speed * dt
+                                    if (m.progress >= 1.25f) {
+                                        m.active = false
+                                        m.waitTime = 0.6f + Random.nextFloat() * 2.2f
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
-
-            // Throttle animation loop to ~30 FPS (32ms delay) to keep CPU at 20-30% instead of 100%+
-            delay(32L)
         }
     }
 
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(modifier = modifier.fillMaxSize().graphicsLayer()) {
         val width = size.width
         val height = size.height
 
@@ -579,48 +593,54 @@ fun PlayfulBackgroundCanvas(
             // 6. CONSTELLATION WEB
             "CONSTELLATION" -> {
                 val baseAlpha = (if (isDark) 0.65f else 0.45f) * effectiveOpacity
-                val thresholdPx = 115.dp.toPx()
+                val thresholdPx = constellationThresholdPx
                 val thresholdSq = thresholdPx * thresholdPx
+                val nodeCount = constellationNodes.size
 
-                // Calculate positions for nodes
-                val nodePositions = constellationNodes.map { node ->
-                    val x = width * (node.baseXRatio + node.ampXRatio * sin(animationTime * node.speedX + node.phaseX))
-                    val y = height * (node.baseYRatio + node.ampYRatio * cos(animationTime * node.speedY + node.phaseY))
-                    Offset(x, y)
+                // Update pre-allocated coordinates in place (zero per-frame heap allocation)
+                for (i in 0 until nodeCount) {
+                    val node = constellationNodes[i]
+                    constellationX[i] = width * (node.baseXRatio + node.ampXRatio * sin(animationTime * node.speedX + node.phaseX))
+                    constellationY[i] = height * (node.baseYRatio + node.ampYRatio * cos(animationTime * node.speedY + node.phaseY))
                 }
 
                 // Draw connection lines between nearby nodes
-                for (i in 0 until nodePositions.size) {
-                    val p1 = nodePositions[i]
-                    for (j in i + 1 until nodePositions.size) {
-                        val p2 = nodePositions[j]
-                        val dx = p1.x - p2.x
-                        val dy = p1.y - p2.y
+                for (i in 0 until nodeCount) {
+                    val x1 = constellationX[i]
+                    val y1 = constellationY[i]
+                    for (j in i + 1 until nodeCount) {
+                        val x2 = constellationX[j]
+                        val y2 = constellationY[j]
+                        val dx = x1 - x2
+                        val dy = y1 - y2
                         val distSq = dx * dx + dy * dy
                         if (distSq < thresholdSq) {
                             val dist = sqrt(distSq)
-                            val lineAlpha = (1f - dist / thresholdPx) * (baseAlpha * 0.55f)
+                            val lineAlpha = ((1f - dist / thresholdPx) * (baseAlpha * 0.55f)).coerceIn(0f, 1f)
                             drawLine(
-                                color = blobColor.copy(alpha = lineAlpha.coerceIn(0f, 1f)),
-                                start = p1,
-                                end = p2,
-                                strokeWidth = 1.2.dp.toPx()
+                                color = blobColor.copy(alpha = lineAlpha),
+                                start = Offset(x1, y1),
+                                end = Offset(x2, y2),
+                                strokeWidth = constellationStrokePx
                             )
                         }
                     }
                 }
 
                 // Draw node stars
-                for (i in 0 until nodePositions.size) {
-                    val pos = nodePositions[i]
-                    val r = constellationNodes[i].radiusDp.dp.toPx()
+                val haloAlpha = (baseAlpha * 0.35f).coerceIn(0f, 1f)
+                val coreColor = blobColor.copy(alpha = baseAlpha.coerceIn(0f, 1f))
+                val haloColor = secondaryColor.copy(alpha = haloAlpha)
+                for (i in 0 until nodeCount) {
+                    val pos = Offset(constellationX[i], constellationY[i])
+                    val r = constellationRadiiPx[i]
                     drawCircle(
-                        color = blobColor.copy(alpha = baseAlpha),
+                        color = coreColor,
                         radius = r,
                         center = pos
                     )
                     drawCircle(
-                        color = secondaryColor.copy(alpha = baseAlpha * 0.35f),
+                        color = haloColor,
                         radius = r * 2.2f,
                         center = pos
                     )

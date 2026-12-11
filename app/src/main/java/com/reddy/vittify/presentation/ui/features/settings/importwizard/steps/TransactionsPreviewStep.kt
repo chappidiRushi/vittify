@@ -1,39 +1,24 @@
 package com.reddy.vittify.presentation.ui.features.settings.importwizard.steps
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,23 +27,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.data.backup.importwizard.ImportAccountItem
 import com.reddy.vittify.data.backup.importwizard.ImportTransactionItem
 import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
 import com.reddy.vittify.data.database.entity.TransactionType
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.components.VittifyCheckbox
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuItem
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.components.SelectionActionBar
-import com.reddy.vittify.presentation.ui.theme.green_dark
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 import java.time.format.DateTimeFormatter
+
+private val TXN_PREVIEW_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy")
 
 @Composable
 fun TransactionsPreviewStep(
@@ -76,15 +75,18 @@ fun TransactionsPreviewStep(
     onMapToAccount: (index: Int, toAccountId: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
     var bulkDropdownExpanded by remember { mutableStateOf(false) }
+    val selectedCount = remember(transactions) { transactions.count { it.isSelected } }
+    val accountMap = remember(accounts) { accounts.associateBy { it.id } }
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.compact)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = spacing.standard, vertical = spacing.micro),
+            verticalArrangement = Arrangement.spacedBy(spacing.micro)
         ) {
             Text(
                 text = "Preview Transactions",
@@ -93,82 +95,50 @@ fun TransactionsPreviewStep(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Review transactions and tap the account pill to map them.",
+                text = "Review transactions and tap the account chip to map them.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        // Selection Action Bar
-        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+        Box(modifier = Modifier.padding(horizontal = spacing.standard)) {
             SelectionActionBar(
                 totalCount = transactions.size,
-                selectedCount = transactions.count { it.isSelected },
+                selectedCount = selectedCount,
                 rangeTracker = rangeTracker,
                 onSelectAll = onSelectAll,
                 onDeselectAll = onDeselectAll,
-                onApplyRange = onApplyRange,
-                itemNameSingular = "transaction",
-                itemNamePlural = "transactions"
+                onApplyRange = onApplyRange
             )
         }
 
-        // Responsive Bulk mapping banner for unmapped transactions
         if (hasUnmappedTransactions && accounts.isNotEmpty()) {
-            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.medium,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
-                    ),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Warning,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(18.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = spacing.standard),
+                verticalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                VittifyInlineBanner(
+                    message = "$unmappedTransactionsCount transactions need an account",
+                    tone = VittifyBannerTone.Error,
+                    actions = {
+                        Box {
+                            VittifyButton(
+                                text = "Assign All",
+                                variant = VittifyButtonVariant.Tonal,
+                                size = VittifyButtonSize.Compact,
+                                leadingIcon = Icons.Rounded.AccountBalance,
+                                trailingIcon = Icons.Rounded.ArrowDropDown,
+                                onClick = { bulkDropdownExpanded = true }
                             )
-                            Text(
-                                text = "$unmappedTransactionsCount transactions need an account",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = { bulkDropdownExpanded = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Icon(Icons.Rounded.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Assign All to Account...", style = MaterialTheme.typography.labelMedium)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                            }
-
-                            DropdownMenu(
+                            VittifyDropdownMenu(
                                 expanded = bulkDropdownExpanded,
                                 onDismissRequest = { bulkDropdownExpanded = false }
                             ) {
-                                accounts.forEach { acc ->
-                                    DropdownMenuItem(
-                                        text = { Text(acc.displayTitle) },
-                                        leadingIcon = { Icon(Icons.Rounded.AccountBalance, contentDescription = null) },
+                                accounts.forEachIndexed { idx, acc ->
+                                    VittifyDropdownMenuItem(
+                                        text = acc.displayTitle,
+                                        leadingIcon = Icons.Rounded.AccountBalance,
+                                        position = ListItemPosition.from(idx, accounts.size),
                                         onClick = {
                                             onBulkMapUnmapped(acc.id)
                                             bulkDropdownExpanded = false
@@ -178,31 +148,27 @@ fun TransactionsPreviewStep(
                             }
                         }
                     }
-                }
+                )
             }
         }
-
-        // Transactions List styled like TransactionsScreen (responsive and robust)
-        val accountMap = remember(accounts) { accounts.associateBy { it.id } }
-        val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM dd, yyyy") }
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+            contentPadding = PaddingValues(horizontal = spacing.standard, vertical = spacing.micro)
         ) {
-            itemsIndexed(transactions) { index, txn ->
+            itemsIndexed(transactions, key = { index, txn -> "${index}_${txn.merchantName}_${txn.dateTime}" }) { index, txn ->
                 val mappedAccount = txn.mappedAccountId?.let { accountMap[it] }
-                val position = ListItemPosition.from(index, transactions.size)
+                val mappedToAccount = txn.mappedToAccountId?.let { accountMap[it] }
 
                 TransactionPreviewListItem(
                     transaction = txn,
                     mappedAccount = mappedAccount,
+                    mappedToAccount = mappedToAccount,
                     accounts = accounts,
-                    dateFormatter = dateFormatter,
-                    position = position,
+                    position = ListItemPosition.from(index, transactions.size),
                     onToggle = { onToggleTransaction(index) },
                     onMapAccount = { accountId -> onMapAccount(index, accountId) },
                     onMapToAccount = { toAccountId -> onMapToAccount(index, toAccountId) }
@@ -216,70 +182,82 @@ fun TransactionsPreviewStep(
 private fun TransactionPreviewListItem(
     transaction: ImportTransactionItem,
     mappedAccount: ImportAccountItem?,
+    mappedToAccount: ImportAccountItem?,
     accounts: List<ImportAccountItem>,
-    dateFormatter: DateTimeFormatter,
     position: ListItemPosition,
     onToggle: () -> Unit,
     onMapAccount: (String) -> Unit,
-    onMapToAccount: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onMapToAccount: (String) -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val semanticColors = VittifyTheme.colors
+
     var accountDropdownExpanded by remember { mutableStateOf(false) }
     var toAccountDropdownExpanded by remember { mutableStateOf(false) }
 
     val isTransfer = transaction.transactionType == TransactionType.TRANSFER
     val isIncome = transaction.transactionType == TransactionType.INCOME
+
     val amountColor = when {
-        isTransfer -> Color(0xFF9C27B0)
-        isIncome -> green_dark
-        else -> MaterialTheme.colorScheme.onSurface
+        isTransfer -> semanticColors.transfer
+        isIncome -> semanticColors.income
+        else -> semanticColors.expense
     }
     val prefix = when {
-        isTransfer -> ""
-        isIncome -> "+ "
-        else -> "- "
+        isTransfer -> "⇄ "
+        isIncome -> "↑ "
+        else -> "↓ "
     }
 
-    val mappedToAccount = transaction.mappedToAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+    val amountDisplay = remember(transaction) {
+        if (isTransfer && transaction.targetAmount != null &&
+            transaction.targetCurrency != null &&
+            !transaction.targetCurrency.equals(transaction.currency, ignoreCase = true)
+        ) {
+            "${CurrencyFormatter.formatCurrency(transaction.amount, transaction.currency)} → ${
+                CurrencyFormatter.formatCurrency(transaction.targetAmount, transaction.targetCurrency)
+            }"
+        } else {
+            prefix + CurrencyFormatter.formatCurrency(transaction.amount, transaction.currency)
+        }
+    }
 
-    ListItem(
-        shape = position.toShape(),
-        padding = PaddingValues(horizontal = 16.dp, vertical = 1.dp),
+    VittifyListItem(
+        position = position,
+        isHighlighted = transaction.isSelected,
         onClick = onToggle,
         leading = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
                 VittifyCheckbox(
                     checked = transaction.isSelected,
                     onCheckedChange = { onToggle() }
                 )
-
                 if (isTransfer) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .background(
-                                color = Color(0xFF9C27B0).copy(alpha = 0.15f),
-                                shape = androidx.compose.foundation.shape.CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SwapHoriz,
-                            contentDescription = null,
-                            tint = Color(0xFF9C27B0),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.SwapHoriz),
+                        tone = VittifyBadgeTone.PURPLE,
+                        badgeShape = VittifyBadgeShape.Squircle,
+                        badgeSize = sizes.categoryBadge
+                    )
                 } else {
-                    BrandIcon(
-                        merchantName = transaction.merchantName,
-                        size = 36.dp,
-                        showBackground = true,
-                        category = transaction.categoryName,
-                        subcategory = transaction.subcategoryName
+                    val context = LocalContext.current
+                    val iconSpec = remember(transaction.merchantName, transaction.categoryName, transaction.subcategoryName) {
+                        IconProvider.getIconForTransaction(
+                            context = context,
+                            merchantName = transaction.merchantName,
+                            category = transaction.categoryName,
+                            subcategory = transaction.subcategoryName
+                        ).toVittifyIconSpec()
+                    }
+                    VittifyCategoryBadge(
+                        iconSpec = iconSpec,
+                        tone = if (isIncome) VittifyBadgeTone.GREEN else VittifyBadgeTone.RED,
+                        badgeShape = VittifyBadgeShape.Squircle,
+                        badgeSize = sizes.categoryBadge
                     )
                 }
             }
@@ -294,25 +272,25 @@ private fun TransactionPreviewListItem(
             )
         },
         supporting = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.micro)
                 ) {
                     Text(
-                        text = transaction.dateTime.format(dateFormatter),
+                        text = transaction.dateTime.format(TXN_PREVIEW_DATE_FORMATTER),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = "•",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
                         text = transaction.categoryName,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isTransfer) Color(0xFF9C27B0) else MaterialTheme.colorScheme.primary,
+                        color = if (isTransfer) semanticColors.transfer else MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -322,133 +300,58 @@ private fun TransactionPreviewListItem(
                 if (isTransfer) {
                     val fromTitle = mappedAccount?.displayTitle ?: (transaction.originalBankName ?: "From")
                     val toTitle = mappedToAccount?.displayTitle ?: (transaction.toBankName ?: "To")
-                    val transferColor = Color(0xFF9C27B0)
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(spacing.micro)
                     ) {
-                        // From Account Pill
                         Box(modifier = Modifier.weight(1f, fill = false)) {
-                            Surface(
-                                shape = MaterialTheme.shapes.extraSmall,
-                                color = if (mappedAccount != null) transferColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.clickable { accountDropdownExpanded = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = fromTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (mappedAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowDropDown,
-                                        contentDescription = "Select source account",
-                                        modifier = Modifier.size(14.dp),
-                                        tint = if (mappedAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                            }
-
-                            DropdownMenu(
+                            VittifyChip(
+                                label = fromTitle,
+                                selected = mappedAccount != null,
+                                accentColor = if (mappedAccount != null) semanticColors.transfer else MaterialTheme.colorScheme.error,
+                                trailingIcon = Icons.Rounded.ArrowDropDown,
+                                compact = true,
+                                onClick = { accountDropdownExpanded = true }
+                            )
+                            AccountPickerDropdown(
                                 expanded = accountDropdownExpanded,
-                                onDismissRequest = { accountDropdownExpanded = false }
-                            ) {
-                                accounts.forEach { acc ->
-                                    val isSelected = acc.id == transaction.mappedAccountId
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = acc.displayTitle,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.AccountBalance,
-                                                contentDescription = null,
-                                                tint = if (isSelected) transferColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        },
-                                        onClick = {
-                                            onMapAccount(acc.id)
-                                            accountDropdownExpanded = false
-                                        }
-                                    )
+                                accounts = accounts,
+                                selectedId = transaction.mappedAccountId,
+                                onDismiss = { accountDropdownExpanded = false },
+                                onSelect = {
+                                    onMapAccount(it)
+                                    accountDropdownExpanded = false
                                 }
-                            }
+                            )
                         }
 
                         Icon(
-                            imageVector = Icons.Rounded.ArrowForward,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = transferColor
+                            modifier = Modifier.size(sizes.iconXs),
+                            tint = semanticColors.transfer
                         )
 
-                        // To Account Pill
                         Box(modifier = Modifier.weight(1f, fill = false)) {
-                            Surface(
-                                shape = MaterialTheme.shapes.extraSmall,
-                                color = if (mappedToAccount != null) transferColor.copy(alpha = 0.12f) else MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.clickable { toAccountDropdownExpanded = true }
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = toTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (mappedToAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowDropDown,
-                                        contentDescription = "Select destination account",
-                                        modifier = Modifier.size(14.dp),
-                                        tint = if (mappedToAccount != null) transferColor else MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                            }
-
-                            DropdownMenu(
+                            VittifyChip(
+                                label = toTitle,
+                                selected = mappedToAccount != null,
+                                accentColor = if (mappedToAccount != null) semanticColors.transfer else MaterialTheme.colorScheme.error,
+                                trailingIcon = Icons.Rounded.ArrowDropDown,
+                                compact = true,
+                                onClick = { toAccountDropdownExpanded = true }
+                            )
+                            AccountPickerDropdown(
                                 expanded = toAccountDropdownExpanded,
-                                onDismissRequest = { toAccountDropdownExpanded = false }
-                            ) {
-                                accounts.forEach { acc ->
-                                    val isSelected = acc.id == transaction.mappedToAccountId
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = acc.displayTitle,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = if (isSelected) Icons.Rounded.Check else Icons.Rounded.AccountBalance,
-                                                contentDescription = null,
-                                                tint = if (isSelected) transferColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        },
-                                        onClick = {
-                                            onMapToAccount(acc.id)
-                                            toAccountDropdownExpanded = false
-                                        }
-                                    )
+                                accounts = accounts,
+                                selectedId = transaction.mappedToAccountId,
+                                onDismiss = { toAccountDropdownExpanded = false },
+                                onSelect = {
+                                    onMapToAccount(it)
+                                    toAccountDropdownExpanded = false
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -457,16 +360,8 @@ private fun TransactionPreviewListItem(
         trailing = {
             Column(
                 horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.spacedBy(spacing.micro)
             ) {
-                val amountDisplay = if (isTransfer && transaction.targetAmount != null &&
-                    transaction.targetCurrency != null && !transaction.targetCurrency.equals(transaction.currency, true)
-                ) {
-                    "${CurrencyFormatter.formatCurrency(transaction.amount, transaction.currency)} → ${CurrencyFormatter.formatCurrency(transaction.targetAmount, transaction.targetCurrency)}"
-                } else {
-                    prefix + CurrencyFormatter.formatCurrency(transaction.amount, transaction.currency)
-                }
-
                 Text(
                     text = amountDisplay,
                     style = MaterialTheme.typography.bodyMedium,
@@ -475,55 +370,28 @@ private fun TransactionPreviewListItem(
                 )
 
                 if (!isTransfer) {
-                    // Non-transfer single account pill
                     Box {
-                        Surface(
-                            shape = MaterialTheme.shapes.extraSmall,
-                            color = if (mappedAccount != null) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f) else MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .clickable { accountDropdownExpanded = true }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = 110.dp)
-                                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(
-                                    text = mappedAccount?.accountLast4?.takeIf { it.isNotBlank() }?.let { "•••• $it" }
-                                        ?: (mappedAccount?.displayTitle ?: "⚠️ Account"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (mappedAccount != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onErrorContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDropDown,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = if (mappedAccount != null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onErrorContainer
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
+                        val chipLabel = mappedAccount?.accountLast4?.takeIf { it.isNotBlank() }?.let { "•••• $it" }
+                            ?: (mappedAccount?.displayTitle ?: "Select Account")
+                        VittifyChip(
+                            label = chipLabel,
+                            selected = mappedAccount != null,
+                            variant = VittifyChipVariant.StatusTag,
+                            accentColor = if (mappedAccount != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            trailingIcon = Icons.Rounded.ArrowDropDown,
+                            compact = true,
+                            onClick = { accountDropdownExpanded = true }
+                        )
+                        AccountPickerDropdown(
                             expanded = accountDropdownExpanded,
-                            onDismissRequest = { accountDropdownExpanded = false }
-                        ) {
-                            accounts.forEach { acc ->
-                                DropdownMenuItem(
-                                    text = { Text(acc.displayTitle) },
-                                    leadingIcon = { Icon(Icons.Rounded.AccountBalance, contentDescription = null) },
-                                    onClick = {
-                                        onMapAccount(acc.id)
-                                        accountDropdownExpanded = false
-                                    }
-                                )
+                            accounts = accounts,
+                            selectedId = transaction.mappedAccountId,
+                            onDismiss = { accountDropdownExpanded = false },
+                            onSelect = {
+                                onMapAccount(it)
+                                accountDropdownExpanded = false
                             }
-                        }
+                        )
                     }
                 }
             }
@@ -531,3 +399,26 @@ private fun TransactionPreviewListItem(
     )
 }
 
+@Composable
+private fun AccountPickerDropdown(
+    expanded: Boolean,
+    accounts: List<ImportAccountItem>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    VittifyDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss
+    ) {
+        accounts.forEachIndexed { idx, acc ->
+            val isSelected = acc.id == selectedId
+            VittifyDropdownMenuItem(
+                text = acc.displayTitle,
+                leadingIcon = if (isSelected) Icons.Rounded.Check else Icons.Rounded.AccountBalance,
+                position = ListItemPosition.from(idx, accounts.size),
+                onClick = { onSelect(acc.id) }
+            )
+        }
+    }
+}

@@ -1,12 +1,38 @@
 package com.reddy.vittify.presentation.ui.features.transactions
 
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionItemEntity
+import com.reddy.vittify.presentation.common.core.MoneyDisplay
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import java.math.BigDecimal
 import java.time.LocalDate
 
+@Immutable
+data class ReceiptSplitItemDisplay(
+    val id: Long,
+    val name: String,
+    val category: String,
+    val subcategory: String?,
+    val iconSpec: VittifyIconSpec,
+    val badgeTone: VittifyBadgeTone,
+    val money: MoneyDisplay
+)
+
+@Immutable
+data class MatchPreviewRowUiModel(
+    val transaction: TransactionEntity,
+    val formattedDate: String,
+    val money: MoneyDisplay
+)
+
+@Immutable
 data class TransactionDetailUiState(
+    val isInitialLoading: Boolean = true,
     val transaction: TransactionEntity? = null,
     val primaryCurrency: String = "INR",
     val convertedAmount: BigDecimal? = null,
@@ -28,18 +54,29 @@ data class TransactionDetailUiState(
     val customCycleCount: Int = 1,
     val customCycleUnit: String = "month",
     val customCycleEndDate: LocalDate? = null,
-    // Preview match sheet state
     val showMatchPreviewSheet: Boolean = false,
     val matchedTransactions: List<TransactionEntity> = emptyList(),
+    val matchedRows: ImmutableList<MatchPreviewRowUiModel> = persistentListOf(),
     val selectedMatchIds: Set<Long> = emptySet(),
-    val isLoadingMatches: Boolean = false,
     val matchSearchQuery: String = "",
     val matchSearchResults: List<TransactionEntity> = emptyList(),
+    val matchSearchRows: ImmutableList<MatchPreviewRowUiModel> = persistentListOf(),
     val isAmoledMode: Boolean = false,
     val darkThemeConfig: Boolean? = null,
     val transactionItems: List<TransactionItemEntity> = emptyList(),
     val editableItems: List<TransactionItemEntity> = emptyList(),
-    val transferExchangeRate: BigDecimal? = null,
-    val targetAmount: BigDecimal? = null,
-    val isLoadingTransferRate: Boolean = false
+    // Precomputed off-main-thread view/receipt presentation models
+    val merchantIconSpec: VittifyIconSpec? = null,
+    val categoryIconSpec: VittifyIconSpec? = null,
+    val subcategoryIconSpec: VittifyIconSpec? = null,
+    val badgeTone: VittifyBadgeTone = VittifyBadgeTone.NEUTRAL,
+    val amountMoney: MoneyDisplay? = null,
+    val convertedMoney: MoneyDisplay? = null,
+    val balanceAfterMoney: MoneyDisplay? = null,
+    val formattedDate: String = "",
+    val formattedHour: String = "",
+    val formattedMinute: String = "",
+    val isAm: Boolean = true,
+    val formattedNextBillingDate: String? = null,
+    val receiptItems: ImmutableList<ReceiptSplitItemDisplay> = persistentListOf()
 )

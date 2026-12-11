@@ -246,7 +246,7 @@ dependencies {
     
     // Color Picker for Compose
     implementation(libs.colorpicker.compose)
-    // Haze library removed in favor of zero-overhead lightweight glassmorphism (no-op blur passes)
+    // Zero-overhead lightweight glassmorphism with native drop shadows (no Haze offscreen blur passes)
     
     // Splash Screen API
     implementation(libs.androidx.core.splashscreen)
@@ -261,6 +261,7 @@ dependencies {
     
     // Kotlin Serialization
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.collections.immutable)
 
     // Ktor for HTTP requests
     implementation(libs.ktor.client.core)

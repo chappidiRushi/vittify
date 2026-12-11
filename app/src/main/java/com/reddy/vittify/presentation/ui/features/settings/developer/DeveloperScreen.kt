@@ -5,39 +5,25 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Dataset
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.Webhook
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -47,83 +33,73 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.font.FontWeight
-import kotlinx.coroutines.launch
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.PreferenceSwitch
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
+import com.reddy.vittify.presentation.ui.components.RandomDataConfigSheet
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifySnackbarHost
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.features.settings.SettingsViewModel
-import com.reddy.vittify.presentation.ui.icons.Glass
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.NotificationBing
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.grey_dark
-import com.reddy.vittify.presentation.ui.theme.grey_light
-import androidx.compose.material.icons.rounded.Webhook
-import androidx.compose.material.icons.rounded.Code
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeveloperScreen(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
+    onNavigateToComponentPreview: () -> Unit = {},
     settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
-    val isWebhookModeEnabled by
-            settingsViewModel.isWebhookModeEnabled.collectAsStateWithLifecycle(
-                initialValue = false
-            )
-
-
-    val isTestNotificationAlertsEnabled by
-        settingsViewModel.isTestNotificationAlertsEnabled.collectAsStateWithLifecycle(
-            initialValue = false
-        )
-
-    val isSampleDataSeeded by
-        settingsViewModel.isSampleDataSeeded.collectAsStateWithLifecycle(
-            initialValue = false
-        )
-
+    val isWebhookModeEnabled by settingsViewModel.isWebhookModeEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val isTestNotificationAlertsEnabled by settingsViewModel.isTestNotificationAlertsEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val isSampleDataSeeded by settingsViewModel.isSampleDataSeeded.collectAsStateWithLifecycle(initialValue = false)
     val uiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
     val context = LocalContext.current
-    val bottomNavPadding = LocalBottomNavPadding.current
 
     var isSimulating by remember { mutableStateOf(false) }
     var pendingSimulation by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showRandomConfigSheet by remember { mutableStateOf(false) }
+    var simSender by remember { mutableStateOf("HDFCBK") }
+    var simBody by remember { mutableStateOf("") }
 
     val executeSimulation: (String, String) -> Unit = { sender, body ->
         isSimulating = true
         scope.launch {
             try {
                 val result = settingsViewModel.simulateSmsTransaction(sender, body)
-                if (result.success) {
-                    snackbarHostState.showSnackbar("Processed transaction #${result.transactionId}")
-                } else if (result.reason == "Duplicate transaction") {
-                    snackbarHostState.showSnackbar("Transaction already exists, notification posted")
-                } else {
-                    snackbarHostState.showSnackbar(result.reason ?: "Could not parse SMS")
+                when {
+                    result.success -> snackbarHostState.showSnackbar("Processed transaction #${result.transactionId}")
+                    result.reason == "Duplicate transaction" -> snackbarHostState.showSnackbar("Transaction already exists, notification posted")
+                    else -> snackbarHostState.showSnackbar(result.reason ?: "Could not parse SMS")
                 }
             } catch (e: Exception) {
                 snackbarHostState.showSnackbar("Error: ${e.message}")
@@ -136,13 +112,11 @@ fun DeveloperScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { isGranted ->
-        if (isGranted) {
-            pendingSimulation?.let { (sender, body) ->
-                pendingSimulation = null
-                executeSimulation(sender, body)
-            }
-        } else {
-            pendingSimulation = null
+        val pending = pendingSimulation
+        pendingSimulation = null
+        if (isGranted && pending != null) {
+            executeSimulation(pending.first, pending.second)
+        } else if (!isGranted) {
             scope.launch {
                 snackbarHostState.showSnackbar("Notification permission is required to display transaction alerts")
             }
@@ -156,249 +130,180 @@ fun DeveloperScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    VittifyScreenScaffold(
+        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        snackbarHost = { VittifySnackbarHost(snackbarHostState) },
         topBar = {
-                CustomTitleTopAppBar(
-                title = stringResource(R.string.developer_options),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent(onNavigateBack) }
-            )
-        },
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = bottomNavPadding)
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.developer_options),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack
+                ),
+                scrollBehavior = scrollBehavior
             )
         }
-    ) { paddingValues ->
-        Surface(
-            modifier = modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
+    ) { contentPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(contentPadding),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.compact,
+                bottom = (sizes.fabSize + spacing.hero)
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .overScrollVertical()
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = Dimensions.Padding.content,
-                        end = Dimensions.Padding.content,
-                        top = Dimensions.Padding.content + paddingValues.calculateTopPadding(),
-                        bottom = Dimensions.Padding.content + paddingValues.calculateBottomPadding()
-                    ),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
-            ) {
-                PreferenceSwitch(
-                    title = stringResource(R.string.webhook_mode),
-                    subtitle = stringResource(R.string.webhook_mode_desc),
-                    checked = isWebhookModeEnabled,
-                    onCheckedChange = { settingsViewModel.toggleWebhookMode(it) },
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(
-                                    color = grey_light,
-                                    shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.SCALLOP_12.composeShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.Webhook,
-                                contentDescription = null,
-                                tint = grey_dark
-                            )
-                        }
-                    },
-                    padding = PaddingValues(0.dp),
-                    isSingle = false,
-                    isFirst = true
-                )
-                
-                PreferenceSwitch(
-                    title = stringResource(R.string.test_notification_alerts),
-                    subtitle = stringResource(R.string.test_notification_alerts_desc),
-                    checked = isTestNotificationAlertsEnabled,
-                    onCheckedChange = { settingsViewModel.toggleTestNotificationAlerts(it) },
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(
-                                    color = grey_light,
-                                    shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.COOKIE_8.composeShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Iconax.NotificationBing,
-                                contentDescription = null,
-                                tint = grey_dark
-                            )
-                        }
-                    },
-                    padding = PaddingValues(0.dp),
-                    isSingle = false,
-                    isLast = false
-                )
-
-                var showRandomConfigSheet by remember { mutableStateOf(false) }
-
-                PreferenceSwitch(
-                    title = stringResource(R.string.sample_data),
-                    subtitle = "Generate configurable 2-year random financial history with verified balances",
-                    checked = isSampleDataSeeded,
-                    onCheckedChange = { wantEnabled ->
-                        if (!uiState.isSeeding) {
-                            if (wantEnabled) {
-                                showRandomConfigSheet = true
-                            } else {
-                                settingsViewModel.toggleSampleData(false)
-                            }
-                        }
-                    },
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .background(
-                                    color = grey_light,
-                                    shape = com.reddy.vittify.presentation.ui.components.VittifySvgShape.PENTAGON.composeShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (uiState.isSeeding) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
-                                    strokeWidth = 2.dp,
-                                    color = grey_dark
-                                )
-                            } else {
-                                Icon(
-                                    Iconax.Glass,
-                                    contentDescription = null,
-                                    tint = grey_dark
-                                )
-                            }
-                        }
-                    },
-                    padding = PaddingValues(0.dp),
-                    isSingle = false,
-                    isLast = true
-                )
-
-                if (isSampleDataSeeded) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = { if (!uiState.isSeeding) showRandomConfigSheet = true },
-                        enabled = !uiState.isSeeding,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = VittifyShapes.button
-                    ) {
-                        Text("Configure & Regenerate Random Data")
-                    }
-                }
-
-                if (showRandomConfigSheet) {
-                    com.reddy.vittify.presentation.ui.components.RandomDataConfigSheet(
-                        onDismiss = { showRandomConfigSheet = false },
-                        onGenerate = { config ->
-                            showRandomConfigSheet = false
-                            settingsViewModel.seedSampleData(config)
-                        }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Simulate SMS Transaction Card
-                var simSender by remember { mutableStateOf("HDFCBK") }
-                var simBody by remember { mutableStateOf("") }
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = VittifyShapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = VittifySurface.surfaceContainerLowColor()
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.simulate_sms_transaction),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+            item(key = "component_showcase") {
+                VittifyListItem(
+                    position = ListItemPosition.Single,
+                    onClick = onNavigateToComponentPreview,
+                    leading = {
+                        VittifyCategoryBadge(
+                            iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Widgets),
+                            tone = VittifyBadgeTone.NEUTRAL,
+                            badgeShape = VittifyBadgeShape.Clover
                         )
+                    },
+                    headline = { Text("Generic Component Showcase") },
+                    supporting = { Text("Interactive preview of all token-only generic UI components") },
+                    trailing = {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                )
+            }
+
+            item(key = "developer_toggles") {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+                    VittifyPreferenceSwitch(
+                        title = stringResource(R.string.webhook_mode),
+                        subtitle = stringResource(R.string.webhook_mode_desc),
+                        checked = isWebhookModeEnabled,
+                        onCheckedChange = settingsViewModel::toggleWebhookMode,
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Webhook),
+                        badgeTone = VittifyBadgeTone.PURPLE,
+                        badgeShape = VittifyBadgeShape.Scallop,
+                        position = ListItemPosition.Top
+                    )
+                    VittifyPreferenceSwitch(
+                        title = stringResource(R.string.test_notification_alerts),
+                        subtitle = stringResource(R.string.test_notification_alerts_desc),
+                        checked = isTestNotificationAlertsEnabled,
+                        onCheckedChange = settingsViewModel::toggleTestNotificationAlerts,
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.NotificationsActive),
+                        badgeTone = VittifyBadgeTone.ORANGE,
+                        badgeShape = VittifyBadgeShape.Flower,
+                        position = ListItemPosition.Middle
+                    )
+                    VittifyPreferenceSwitch(
+                        title = stringResource(R.string.sample_data),
+                        subtitle = "Generate configurable 2-year random financial history with verified balances",
+                        checked = isSampleDataSeeded,
+                        enabled = !uiState.isSeeding,
+                        onCheckedChange = { wantEnabled ->
+                            if (!uiState.isSeeding) {
+                                if (wantEnabled) showRandomConfigSheet = true
+                                else settingsViewModel.toggleSampleData(false)
+                            }
+                        },
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Dataset),
+                        badgeTone = VittifyBadgeTone.CYAN,
+                        badgeShape = VittifyBadgeShape.Pentagon,
+                        position = ListItemPosition.Bottom
+                    )
+                }
+            }
+
+            if (isSampleDataSeeded) {
+                item(key = "regenerate_sample_data") {
+                    VittifyButton(
+                        text = "Configure & Regenerate Random Data",
+                        onClick = { showRandomConfigSheet = true },
+                        variant = VittifyButtonVariant.Tonal,
+                        size = VittifyButtonSize.Medium,
+                        state = if (uiState.isSeeding) VittifyButtonState.Loading else VittifyButtonState.Default,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            item(key = "simulate_sms_header") {
+                VittifySectionHeader(
+                    title = stringResource(R.string.simulate_sms_transaction),
+                    modifier = Modifier.padding(top = spacing.tight)
+                )
+            }
+
+            item(key = "simulate_sms_card") {
+                VittifyPlatter {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
                         Text(
                             text = stringResource(R.string.simulate_sms_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
 
-                        OutlinedTextField(
+                        VittifyTextField(
                             value = simSender,
                             onValueChange = { simSender = it },
-                            label = { Text(stringResource(R.string.sender_address)) },
-                            singleLine = true,
-                            shape = VittifyShapes.input,
-                            modifier = Modifier.fillMaxWidth()
+                            label = stringResource(R.string.sender_address),
+                            leadingIcon = Icons.Rounded.Sms,
+                            singleLine = true
                         )
 
-                        OutlinedTextField(
+                        VittifyTextField(
                             value = simBody,
                             onValueChange = { simBody = it },
-                            label = { Text(stringResource(R.string.sample_message)) },
-                            placeholder = { Text("e.g. Sent Rs.450.00 from HDFC Bank AC **1234 to SWIGGY on 15-09-24") },
-                            minLines = 3,
-                            maxLines = 5,
-                            shape = VittifyShapes.input,
-                            modifier = Modifier.fillMaxWidth()
+                            label = stringResource(R.string.sample_message),
+                            placeholder = "e.g. Sent Rs.450.00 from HDFC Bank AC **1234 to SWIGGY on 15-09-24",
+                            singleLine = false,
+                            maxLines = 5
                         )
 
-                        Button(
+                        VittifyButton(
+                            text = stringResource(R.string.simulate_button),
                             onClick = {
-                                if (simBody.isNotBlank() && !isSimulating) {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.POST_NOTIFICATIONS
-                                        ) != PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        pendingSimulation = Pair(simSender, simBody)
-                                        permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        executeSimulation(simSender, simBody)
-                                    }
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    pendingSimulation = simSender to simBody
+                                    permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    executeSimulation(simSender, simBody)
                                 }
                             },
-                            enabled = simBody.isNotBlank() && !isSimulating,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = VittifyShapes.button
-                        ) {
-                            if (isSimulating) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary
-                                )
-                            } else {
-                                Text(stringResource(R.string.simulate_button))
-                            }
-                        }
+                            variant = VittifyButtonVariant.Primary,
+                            size = VittifyButtonSize.Medium,
+                            state = when {
+                                isSimulating -> VittifyButtonState.Loading
+                                simBody.isBlank() -> VittifyButtonState.Disabled
+                                else -> VittifyButtonState.Default
+                            },
+                            leadingIcon = Icons.Rounded.PlayArrow,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(110.dp + bottomNavPadding + 32.dp))
             }
         }
+    }
+
+    if (showRandomConfigSheet) {
+        RandomDataConfigSheet(
+            onDismiss = { showRandomConfigSheet = false },
+            onGenerate = { config ->
+                showRandomConfigSheet = false
+                settingsViewModel.seedSampleData(config)
+            }
+        )
     }
 }

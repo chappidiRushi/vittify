@@ -1,30 +1,19 @@
 package com.reddy.vittify.presentation.ui.features.budgets
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -33,196 +22,183 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.LoadingCircle
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.features.analytics.SpendingLineChart
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.utils.CurrencyFormatter
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
-import androidx.compose.ui.res.stringResource
 import com.reddy.vittify.R
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.charts.VittifyBalanceChart
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
+import com.reddy.vittify.presentation.ui.components.charts.VittifyProgressBar
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyChartCardSkeleton
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyTransactionPlatterSkeleton
+import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.toImmutableList
+import java.time.LocalDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BudgetHistoryScreen(
     budgetId: Long,
     onNavigateBack: () -> Unit,
-    onNavigateToDetail: (Long, java.time.LocalDateTime?, java.time.LocalDateTime?) -> Unit = { _, _, _ -> },
+    onNavigateToDetail: (Long, LocalDateTime?, LocalDateTime?) -> Unit = { _, _, _ -> },
     viewModel: BudgetHistoryViewModel = hiltViewModel()
 ) {
+    val spacing = VittifyTheme.spacing
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
     val lazyListState = rememberLazyListState()
 
     LaunchedEffect(budgetId) {
         viewModel.loadBudgetHistory(budgetId)
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+    val chartPoints = remember(uiState.chartPoints) {
+        uiState.chartPoints.toImmutableList()
+    }
+
+    VittifyScreenScaffold(
+        scrollBehavior = scrollBehavior,
+        bottomPadding = spacing.none,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        isLoading = uiState.isLoading,
+        isEmpty = !uiState.isLoading && uiState.periods.isEmpty(),
+        loadingContent = {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = spacing.standard, vertical = spacing.standard),
+                verticalArrangement = Arrangement.spacedBy(spacing.standard)
+            ) {
+                VittifyChartCardSkeleton()
+                VittifyTransactionPlatterSkeleton(count = 4)
+            }
+        },
+        emptyContent = {
+            VittifyStateView(
+                mode = VittifyStateMode.Empty,
+                title = stringResource(R.string.budget_history),
+                message = stringResource(R.string.no_transactions_yet),
+                icon = Icons.Rounded.History
+            )
+        },
         topBar = {
-            CustomTitleTopAppBar(
-                title = uiState.budget?.name?.let { stringResource(R.string.budget_history_format, it) } ?: stringResource(R.string.budget_history),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = {
-                    NavigationContent { onNavigateBack() }
-                },
+            VittifyTopAppBar(
+                scrollBehavior = scrollBehavior,
+                mode = VittifyTopBarMode.CollapsingLarge(
+                    title = uiState.budget?.name ?: stringResource(R.string.budget_history),
+                    onBackClick = onNavigateBack
+                )
             )
         }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
+    ) { innerPadding ->
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = innerPadding.calculateTopPadding() + spacing.tight,
+                bottom = innerPadding.calculateBottomPadding() + spacing.hero
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
         ) {
-            if (uiState.isLoading) {
-                LoadingCircle(modifier = Modifier.align(Alignment.Center))
-            } else if (uiState.error != null) {
-                Text(
-                    text = uiState.error!!,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-            } else {
-                LazyColumn(
-                    state = lazyListState,
-                    flingBehavior = rememberOverscrollFlingBehavior { lazyListState },
-                    modifier = Modifier.fillMaxSize().overScrollVertical(),
-                    contentPadding = PaddingValues(
-                        top = paddingValues.calculateTopPadding() + Spacing.md,
-                        bottom = 100.dp
-                    ),
-                ) {
-                    // Line Chart
-                    if (uiState.chartPoints.isNotEmpty()) {
-                        item {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = Spacing.md),
-                                shape = VittifyShapes.large,
-                                color = VittifySurface.surfaceContainerLowColor(),
-                                border = VittifySurface.platterBorder()
-                            ) {
-                                Column(modifier = Modifier.padding(Spacing.md)) {
-                                    SpendingLineChart(
-                                        data = uiState.chartPoints,
-                                        currency = uiState.budget?.currency ?: "INR"
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(Spacing.lg))
-                        }
-                    }
-
-                    // Periods List
-                    itemsIndexed(
-                        items = uiState.periods,
-                        key = { _, item -> item.startDate.toString() }
-                    ) { index, period ->
-                        val position = ListItemPosition.from(index, uiState.periods.size)
-                        BudgetHistoryItem(
-                            period = period,
-                            modifier = Modifier
-                                .padding(horizontal = Spacing.md)
-                                .clickable { onNavigateToDetail(budgetId, period.startDate, period.endDate) },
-                            shape = position.toShape()
+            if (chartPoints.isNotEmpty()) {
+                item(key = "history_chart") {
+                    VittifyPlatter(modifier = Modifier.padding(bottom = spacing.compact)) {
+                        VittifyBalanceChart(
+                            points = chartPoints,
+                            currencyCode = uiState.budget?.currency ?: "INR",
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
+            }
+
+            itemsIndexed(
+                items = uiState.periods,
+                key = { _, period -> period.startDate.toString() }
+            ) { index, period ->
+                BudgetHistoryItem(
+                    period = period,
+                    position = ListItemPosition.from(index, uiState.periods.size),
+                    onClick = {
+                        uiState.budget?.let { budget ->
+                            onNavigateToDetail(budget.id, period.startDate, period.endDate)
+                        }
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun BudgetHistoryItem(
+private fun BudgetHistoryItem(
     period: BudgetPeriodHistory,
-    modifier: Modifier = Modifier,
-    shape: Shape
+    position: ListItemPosition,
+    onClick: () -> Unit
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth().padding(bottom = 1.5.dp),
-        shape = shape,
-        color = VittifySurface.surfaceContainerLowColor(),
-        border = VittifySurface.platterBorder()
+    val spacing = VittifyTheme.spacing
+    val colors = VittifyTheme.colors
+    val percent = (period.percentUsed * 100).toInt()
+    val tone = if (period.isOverBudget) FinancialTone.EXPENSE else FinancialTone.NEUTRAL
+
+    VittifyPlatter(
+        shape = VittifyTheme.shapes.forListPosition(position),
+        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+        onClick = onClick
     ) {
-        Row(
-            modifier = Modifier
-                .padding(Spacing.md)
-                .fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = period.name,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f)
                 )
-                
-                val statusText = if (period.isOverBudget) {
-                    val overspent = period.spent - period.amount
-                    stringResource(R.string.budget_overspent_format, CurrencyFormatter.formatCurrency(overspent, period.currency), CurrencyFormatter.formatCurrency(period.amount, period.currency))
-                } else {
-                    val left = period.amount - period.spent
-                    stringResource(R.string.budget_left_format, CurrencyFormatter.formatCurrency(left, period.currency), CurrencyFormatter.formatCurrency(period.amount, period.currency))
-                }
-                
-                Text(
-                    text = statusText.replace(".00", ""),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                VittifyChip(
+                    label = "$percent%",
+                    variant = VittifyChipVariant.StatusTag,
+                    accentColor = if (period.isOverBudget) colors.expense else colors.income,
+                    compact = true
                 )
             }
 
-            Spacer(modifier = Modifier.width(Spacing.md))
+            VittifyProgressBar(progress = period.percentUsed)
 
-            // Percentage Circle
-            val percentage = (period.percentUsed * 100).toInt()
-            val progressColor = when {
-                period.isOverBudget -> MaterialTheme.colorScheme.error
-                period.percentUsed > 0.8f -> MaterialTheme.colorScheme.tertiary
-                else -> MaterialTheme.colorScheme.primary
-            }
-
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(progressColor.copy(alpha = 0.1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                CircularProgressIndicator(
-                    progress = { period.percentUsed.coerceIn(0f, 1f) },
-                    modifier = Modifier.size(56.dp),
-                    color = progressColor,
-                    strokeWidth = 4.dp,
-                    trackColor = progressColor.copy(alpha = 0.1f)
-                )
-                Text(
-                    text = if (percentage < 1 && percentage > 0) stringResource(R.string.less_than_one_percent) else "$percentage%",
-                    style = MaterialTheme.typography.labelMedium,
+                VittifyMoneyText(
+                    money = MoneyFormatter.format(period.spent, period.currency, tone = tone),
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = progressColor
+                    showDirection = false
+                )
+                VittifyMoneyText(
+                    money = MoneyFormatter.format(period.amount, period.currency),
+                    style = MaterialTheme.typography.bodySmall,
+                    showDirection = false,
+                    colorOverride = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

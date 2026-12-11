@@ -6,31 +6,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,13 +31,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.MainActivity
 import com.reddy.vittify.R
+import com.reddy.vittify.data.nlp.ParsedTransactionDraft
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyCircularProgress
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.theme.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme as VittifyTokens
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
@@ -55,8 +54,6 @@ class QuickAddWidgetActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        
-        // This makes the activity finish when clicking outside the content
         setFinishOnTouchOutside(true)
 
         setContent {
@@ -90,15 +87,17 @@ class QuickAddWidgetActivity : ComponentActivity() {
 fun QuickAddOverlayScreen(
     viewModel: QuickAddWidgetViewModel,
     onDismiss: () -> Unit,
-    onDraftParsed: (com.reddy.vittify.data.nlp.ParsedTransactionDraft) -> Unit
+    onDraftParsed: (ParsedTransactionDraft) -> Unit
 ) {
-    val isProcessing by viewModel.isProcessing.collectAsState()
-    val parsedDraft by viewModel.parsedDraft.collectAsState()
-    
+    val isProcessing by viewModel.isProcessing.collectAsStateWithLifecycle()
+    val parsedDraft by viewModel.parsedDraft.collectAsStateWithLifecycle()
+    val spacing = VittifyTokens.spacing
+    val shapes = VittifyTokens.shapes
+    val alpha = VittifyTokens.alpha
+    val elevation = VittifyTokens.elevation
+
     LaunchedEffect(parsedDraft) {
-        parsedDraft?.let {
-            onDraftParsed(it)
-        }
+        parsedDraft?.let(onDraftParsed)
     }
 
     var inputText by remember { mutableStateOf("") }
@@ -111,39 +110,45 @@ fun QuickAddOverlayScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.4f)),
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = alpha.scrim))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            ),
         contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
+        VittifyPlatter(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
-                .imePadding(),
-            shape = VittifyShapes.large,
-            color = VittifySurface.surfaceContainerColor(),
-            tonalElevation = 8.dp
+                .padding(spacing.standard)
+                .imePadding()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                ),
+            shape = shapes.hero,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = elevation.toast
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
                 Text(
                     text = stringResource(R.string.quick_add_title),
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                
-                Spacer(modifier = Modifier.padding(8.dp))
-                
-                OutlinedTextField(
+
+                VittifyTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester),
-                    placeholder = { Text("e.g. Spent $5 on coffee") },
-                    shape = VittifyShapes.input,
+                    placeholder = "e.g. Spent ₹250 on coffee",
+                    enabled = !isProcessing,
+                    showClearButton = false,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
@@ -152,34 +157,28 @@ fun QuickAddOverlayScreen(
                             }
                         }
                     ),
-                    trailingIcon = {
+                    trailingContent = {
                         if (isProcessing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.padding(8.dp),
-                                strokeWidth = 2.dp
-                            )
+                            VittifyCircularProgress()
                         } else {
-                            IconButton(
+                            VittifyIconButton(
+                                icon = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send",
                                 onClick = {
                                     if (inputText.isNotBlank()) {
                                         viewModel.parseInput(inputText)
                                     }
                                 },
-                                enabled = inputText.isNotBlank()
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Send",
-                                    tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                                enabled = inputText.isNotBlank(),
+                                variant = VittifyIconButtonVariant.Tonal,
+                                tintOverride = if (inputText.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
                         }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    enabled = !isProcessing
+                    }
                 )
             }
         }

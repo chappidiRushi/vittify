@@ -1,53 +1,86 @@
 package com.reddy.vittify.presentation.ui.features.transactions
 
-import com.reddy.vittify.utils.SubscriptionUtils
-
 import android.content.Context
+import android.net.Uri
 import android.util.Log
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Category
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.data.ai.AiPreferencesRepository
 import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.dao.RecentSubcategoryInfo
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.CategoryType
-import com.reddy.vittify.data.repository.CurrencyRepository
-import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.data.database.entity.TransactionType
-import com.reddy.vittify.data.repository.AccountBalanceRepository
-import com.reddy.vittify.data.repository.CategoryRepository
-import com.reddy.vittify.data.repository.MerchantMappingRepository
-import com.reddy.vittify.data.repository.TransactionRepository
-import com.reddy.vittify.data.repository.SubcategoryRepository
-import com.reddy.vittify.data.repository.SubscriptionRepository
-import com.reddy.vittify.data.preferences.UserPreferencesRepository
+import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.SubscriptionState
-import com.reddy.vittify.data.service.AttachmentService
-import com.reddy.vittify.domain.service.TransactionBalanceService
-import com.reddy.vittify.core.Constants
-import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.data.database.entity.SubcategoryEntity
+import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionItemEntity
-import com.reddy.vittify.utils.CurrencyFormatter
-import com.reddy.vittify.utils.DeviceEncryption
+import com.reddy.vittify.data.database.entity.TransactionType
+import com.reddy.vittify.data.nlp.ParsedTransactionDraft
+import com.reddy.vittify.data.nlp.ReceiptTransactionParser
+import com.reddy.vittify.data.preferences.UserPreferencesRepository
+import com.reddy.vittify.data.repository.AccountBalanceRepository
+import com.reddy.vittify.data.repository.CategoryRepository
+import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.MerchantMappingRepository
+import com.reddy.vittify.data.repository.SubcategoryRepository
+import com.reddy.vittify.data.repository.SubscriptionRepository
+import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.service.AttachmentService
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.domain.service.TransactionBalanceService
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
+import com.reddy.vittify.presentation.common.icons.CategoryMapping
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.utils.IconResolutionUtils
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.vittify.utils.capitalizeFirst
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.math.BigDecimal
-import android.net.Uri
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 import javax.inject.Inject
-import com.reddy.vittify.data.ai.AiPreferencesRepository
-import com.reddy.vittify.data.nlp.ParsedTransactionDraft
-import com.reddy.vittify.data.nlp.ReceiptTransactionParser
-import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+
+private val RECEIPT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val MATCH_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd MMM • hh:mm a")
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -75,7 +108,6 @@ class TransactionDetailViewModel @Inject constructor(
     val isAiEnabled: StateFlow<Boolean> = aiPreferencesRepository.isAiEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    // Receipt scanning states
     private val _isScanningReceipt = MutableStateFlow(false)
     val isScanningReceipt: StateFlow<Boolean> = _isScanningReceipt.asStateFlow()
 
@@ -88,49 +120,41 @@ class TransactionDetailViewModel @Inject constructor(
     val directFieldEditing: StateFlow<Boolean> = userPreferencesRepository.directFieldEditing
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    init {
-        viewModelScope.launch {
-            userPreferencesRepository.userPreferences.collect { prefs ->
-                _uiState.update { it.copy(
-                    isAmoledMode = prefs.isAmoledMode,
-                    darkThemeConfig = prefs.isDarkThemeEnabled
-                ) }
-            }
-        }
-    }
-
-    // Categories should be based on transaction type
-    val categories: StateFlow<List<CategoryEntity>> = _uiState.map { state ->
-        val transaction = state.editableTransaction ?: state.transaction
-        val txType = transaction?.transactionType ?: TransactionType.EXPENSE
-        CategoryType.fromTransactionType(txType)
-    }.distinctUntilChanged()
-    .flatMapLatest { catType ->
-        if (catType != null) {
-            categoryRepository.getCategoriesByType(catType)
-        } else {
-            flowOf(emptyList())
-        }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-
-    // Available accounts for linking (excluding hidden accounts and filtered by transaction owner)
     private val sharedPrefs =
         context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
 
+    val categories: StateFlow<List<CategoryEntity>> = _uiState
+        .map { state ->
+            val transaction = state.editableTransaction ?: state.transaction
+            val txType = transaction?.transactionType ?: TransactionType.EXPENSE
+            CategoryType.fromTransactionType(txType)
+        }
+        .distinctUntilChanged()
+        .flatMapLatest { catType ->
+            if (catType != null) {
+                categoryRepository.getCategoriesByType(catType)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val activeOwnerIdFlow = _uiState
+        .map { (it.editableTransaction ?: it.transaction)?.ownerId ?: "" }
+        .distinctUntilChanged()
+
     val availableAccounts: StateFlow<List<AccountBalanceEntity>> = combine(
-        accountBalanceRepository.getAllLatestBalances(),
-        userPreferencesRepository.preserveAccountOrder,
-        _uiState
-    ) { balances, preserveOrder, state ->
-        val hiddenAccounts =
-            sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
-        val transaction = state.editableTransaction ?: state.transaction
+        accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
+        userPreferencesRepository.preserveAccountOrder.distinctUntilChanged(),
+        activeOwnerIdFlow
+    ) { balances, preserveOrder, txnOwnerId ->
+        val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
         val myDeviceId = p2pPreferences.getDeviceId()
-        val isPartnerTxn = transaction != null && transaction.ownerId.isNotBlank() && transaction.ownerId != myDeviceId
+        val isPartnerTxn = txnOwnerId.isNotBlank() && txnOwnerId != myDeviceId
 
         val filtered = balances
             .filter { balance ->
@@ -151,34 +175,51 @@ class TransactionDetailViewModel @Inject constructor(
         } else {
             filtered
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val activeAccountKeysFlow = _uiState
+        .map { state ->
+            val txn = state.editableTransaction ?: state.transaction
+            QuadKey(txn?.accountId, txn?.fromAccountId, txn?.fromAccount, txn?.toAccountId to txn?.toAccount)
+        }
+        .distinctUntilChanged()
+
+    private data class QuadKey(
+        val accountId: String?,
+        val fromAccountId: String?,
+        val fromAccount: String?,
+        val toPair: Pair<String?, String?>
     )
 
     val selectedAccount: StateFlow<AccountBalanceEntity?> = combine(
-        _uiState,
+        activeAccountKeysFlow,
         availableAccounts
-    ) { state, accounts ->
-        val transaction = state.editableTransaction ?: state.transaction
-        if (transaction == null) return@combine null
+    ) { keys, accounts ->
         accounts.find {
-            (transaction.accountId != null && it.id == transaction.accountId) ||
-            (transaction.fromAccountId != null && it.id == transaction.fromAccountId) ||
-            (transaction.fromAccount != null && it.accountLast4 == transaction.fromAccount)
+            (keys.accountId != null && it.id == keys.accountId) ||
+                (keys.fromAccountId != null && it.id == keys.fromAccountId) ||
+                (keys.fromAccount != null && it.accountLast4 == keys.fromAccount)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val targetAccount: StateFlow<AccountBalanceEntity?> = combine(
-        _uiState,
+        activeAccountKeysFlow,
         availableAccounts
-    ) { state, accounts ->
-        val transaction = state.editableTransaction ?: state.transaction
-        if (transaction == null) return@combine null
-        accounts.find { it.id == transaction.toAccountId || it.accountLast4 == transaction.toAccount }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
+    ) { keys, accounts ->
+        val (toId, toLast4) = keys.toPair
+        if (toId == null && toLast4 == null) null
+        else accounts.find { it.id == toId || it.accountLast4 == toLast4 }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val allSubcategories: StateFlow<Map<Long, List<SubcategoryEntity>>> =
         subcategoryRepository.subcategoriesMap
@@ -191,7 +232,7 @@ class TransactionDetailViewModel @Inject constructor(
             categories,
             allSubcategories,
             recentlyUsedSubcategoriesFlow
-        ) { catList: List<CategoryEntity>, subMap: Map<Long, List<SubcategoryEntity>>, recentInfos: List<RecentSubcategoryInfo> ->
+        ) { catList, subMap, recentInfos ->
             val result = mutableListOf<Pair<CategoryEntity, SubcategoryEntity>>()
             for (info in recentInfos) {
                 val cat = catList.find { it.name.equals(info.category, ignoreCase = true) }
@@ -203,77 +244,309 @@ class TransactionDetailViewModel @Inject constructor(
                 }
             }
             result
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
-    // Attachment state for edit mode
     private val _editableAttachments = MutableStateFlow<List<String>>(emptyList())
     val editableAttachments: StateFlow<List<String>> = _editableAttachments.asStateFlow()
 
+    private var searchJob: Job? = null
+
+    init {
+        userPreferencesRepository.userPreferences
+            .onEach { prefs ->
+                _uiState.update {
+                    it.copy(
+                        isAmoledMode = prefs.isAmoledMode,
+                        darkThemeConfig = prefs.isDarkThemeEnabled
+                    )
+                }
+            }
+            .launchIn(viewModelScope)
+
+        // Keep precomputed receipt/view display models derived cleanly off the Main thread.
+        combine(
+            _uiState.map {
+                Triple(it.transaction, it.primaryCurrency to it.convertedAmount, it.transactionItems to it.subscription)
+            }.distinctUntilChanged(),
+            categories,
+            allSubcategories
+        ) { (txn, currencyPair, extras), cats, subMap ->
+            val (primaryCurrency, convertedAmount) = currencyPair
+            val (items, subscription) = extras
+            buildViewPresentation(txn, primaryCurrency, convertedAmount, items, subscription, cats, subMap)
+        }
+            .flowOn(Dispatchers.Default)
+            .onEach { presentation ->
+                _uiState.update { state ->
+                    state.copy(
+                        merchantIconSpec = presentation.merchantIconSpec,
+                        categoryIconSpec = presentation.categoryIconSpec,
+                        subcategoryIconSpec = presentation.subcategoryIconSpec,
+                        badgeTone = presentation.badgeTone,
+                        amountMoney = presentation.amountMoney,
+                        convertedMoney = presentation.convertedMoney,
+                        balanceAfterMoney = presentation.balanceAfterMoney,
+                        formattedDate = presentation.formattedDate,
+                        formattedHour = presentation.formattedHour,
+                        formattedMinute = presentation.formattedMinute,
+                        isAm = presentation.isAm,
+                        formattedNextBillingDate = presentation.formattedNextBillingDate,
+                        receiptItems = presentation.receiptItems
+                    )
+                }
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private data class ViewPresentation(
+        val merchantIconSpec: VittifyIconSpec? = null,
+        val categoryIconSpec: VittifyIconSpec? = null,
+        val subcategoryIconSpec: VittifyIconSpec? = null,
+        val badgeTone: VittifyBadgeTone = VittifyBadgeTone.NEUTRAL,
+        val amountMoney: com.reddy.vittify.presentation.common.core.MoneyDisplay? = null,
+        val convertedMoney: com.reddy.vittify.presentation.common.core.MoneyDisplay? = null,
+        val balanceAfterMoney: com.reddy.vittify.presentation.common.core.MoneyDisplay? = null,
+        val formattedDate: String = "",
+        val formattedHour: String = "",
+        val formattedMinute: String = "",
+        val isAm: Boolean = true,
+        val formattedNextBillingDate: String? = null,
+        val receiptItems: kotlinx.collections.immutable.ImmutableList<ReceiptSplitItemDisplay> = kotlinx.collections.immutable.persistentListOf()
+    )
+
+    private fun buildViewPresentation(
+        transaction: TransactionEntity?,
+        primaryCurrency: String,
+        convertedAmount: BigDecimal?,
+        items: List<TransactionItemEntity>,
+        subscription: SubscriptionEntity?,
+        cats: List<CategoryEntity>,
+        subMap: Map<Long, List<SubcategoryEntity>>
+    ): ViewPresentation {
+        if (transaction == null) return ViewPresentation()
+        val categoryEntity = cats.find { it.name == transaction.category }
+        val subcategoryEntity = categoryEntity?.let { cat ->
+            subMap[cat.id]?.find { it.name == transaction.subcategory }
+        }
+        val merchantIconSpec = IconProvider.getIconForTransaction(
+            context = context,
+            merchantName = transaction.merchantName,
+            categoryEntity = categoryEntity,
+            subcategoryEntity = subcategoryEntity,
+            category = transaction.category,
+            subcategory = transaction.subcategory
+        ).toVittifyIconSpec()
+
+        val catIconSpec = resolveCategoryOrSubcategoryIcon(
+            name = transaction.category,
+            iconName = categoryEntity?.iconName,
+            iconResId = categoryEntity?.iconResId ?: 0
+        )
+        val subIconSpec = transaction.subcategory?.let { subName ->
+            resolveCategoryOrSubcategoryIcon(
+                name = subName,
+                iconName = subcategoryEntity?.iconName,
+                iconResId = subcategoryEntity?.iconResId ?: 0
+            )
+        }
+
+        val badgeTone = when (transaction.transactionType) {
+            TransactionType.INCOME -> VittifyBadgeTone.GREEN
+            TransactionType.EXPENSE -> VittifyBadgeTone.RED
+            TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
+            TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
+            TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
+            TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
+        }
+
+        val hourInt = if (transaction.dateTime.hour % 12 == 0) 12 else transaction.dateTime.hour % 12
+        val receiptItems = items.map { item ->
+            val itemCat = cats.find { it.name == item.category }
+            val itemIcon = resolveCategoryOrSubcategoryIcon(
+                name = item.category,
+                iconName = itemCat?.iconName,
+                iconResId = itemCat?.iconResId ?: 0
+            )
+            ReceiptSplitItemDisplay(
+                id = item.id,
+                name = item.name,
+                category = item.category,
+                subcategory = item.subcategory,
+                iconSpec = itemIcon,
+                badgeTone = badgeTone,
+                money = MoneyFormatter.format(item.amount, transaction.currency, FinancialTone.NEUTRAL)
+            )
+        }.toImmutableList()
+
+        return ViewPresentation(
+            merchantIconSpec = merchantIconSpec,
+            categoryIconSpec = catIconSpec,
+            subcategoryIconSpec = subIconSpec,
+            badgeTone = badgeTone,
+            amountMoney = MoneyFormatter.forTransaction(
+                transaction.amount,
+                transaction.currency,
+                transaction.transactionType
+            ),
+            convertedMoney = convertedAmount?.takeIf {
+                transaction.currency.isNotEmpty() && !transaction.currency.equals(primaryCurrency, ignoreCase = true)
+            }?.let { MoneyFormatter.format(it, primaryCurrency, FinancialTone.NEUTRAL) },
+            balanceAfterMoney = transaction.balanceAfter?.let {
+                MoneyFormatter.format(it, transaction.currency, FinancialTone.NEUTRAL)
+            },
+            formattedDate = transaction.dateTime.format(RECEIPT_DATE_FORMATTER),
+            formattedHour = "%02d".format(hourInt),
+            formattedMinute = "%02d".format(transaction.dateTime.minute),
+            isAm = transaction.dateTime.hour < 12,
+            formattedNextBillingDate = if (transaction.isRecurring) {
+                subscription?.nextPaymentDate?.format(RECEIPT_DATE_FORMATTER)
+            } else null,
+            receiptItems = receiptItems
+        )
+    }
+
+    private fun resolveCategoryOrSubcategoryIcon(
+        name: String,
+        iconName: String?,
+        iconResId: Int
+    ): VittifyIconSpec {
+        val resolved = when {
+            !iconName.isNullOrEmpty() -> {
+                val res = IconResolutionUtils.nameToResId(context, iconName)
+                if (res != 0) res else IconResolutionUtils.getSafeResId(context, iconResId, 0)
+            }
+            iconResId != 0 -> IconResolutionUtils.getSafeResId(context, iconResId, 0)
+            else -> CategoryMapping.categories[name]?.iconResId ?: 0
+        }
+        return if (resolved != 0) {
+            VittifyIconSpec.Drawable(resId = resolved, preserveOriginalTint = true)
+        } else {
+            VittifyIconSpec.Vector(Icons.Rounded.Category)
+        }
+    }
+
     fun loadTransaction(transactionId: Long) {
         viewModelScope.launch {
-            val transaction = transactionRepository.getTransactionById(transactionId)
-            val items = transactionRepository.getItemsForTransactionSync(transactionId)
-            _uiState.update { it.copy(
-                transaction = transaction,
-                transactionItems = items
-            ) }
-            val accountIconName = transaction?.accountId?.let { accId ->
-                accountBalanceRepository.getAccountById(accId)?.iconName
+            _uiState.update {
+                if (it.transaction?.id == transactionId) it.copy(isInitialLoading = false)
+                else it.copy(isInitialLoading = true)
             }
-            _uiState.update { it.copy(accountIconName = accountIconName) }
-            transaction?.let {
-                determinePrimaryCurrency(it)
-                calculateConvertedAmount(it)
-                findLinkedSubscription(it)
+            withContext(Dispatchers.Default) {
+                val txnDeferred = async(Dispatchers.IO) { transactionRepository.getTransactionById(transactionId) }
+                val itemsDeferred = async(Dispatchers.IO) { transactionRepository.getItemsForTransactionSync(transactionId) }
+                val currencyDeferred = async(Dispatchers.IO) { currencyRepository.effectiveBaseCurrencyCode.first() }
+
+                val transaction = txnDeferred.await()
+                val items = itemsDeferred.await()
+                val primaryCurrency = currencyDeferred.await()
+
+                val accountIconDeferred = transaction?.accountId?.let { accId ->
+                    async(Dispatchers.IO) { accountBalanceRepository.getAccountById(accId)?.iconName }
+                }
+                val convertedDeferred = if (
+                    transaction != null &&
+                    transaction.currency.isNotEmpty() &&
+                    !transaction.currency.equals(primaryCurrency, ignoreCase = true)
+                ) {
+                    async(Dispatchers.IO) {
+                        currencyConversionService.convertAmount(
+                            amount = transaction.amount,
+                            fromCurrency = transaction.currency,
+                            toCurrency = primaryCurrency
+                        )
+                    }
+                } else null
+                val subscriptionDeferred = if (transaction?.isRecurring == true) {
+                    async(Dispatchers.IO) {
+                        subscriptionRepository.matchTransactionToSubscription(
+                            transaction.merchantName,
+                            transaction.amount
+                        )
+                    }
+                } else null
+
+                val accountIconName = accountIconDeferred?.await()
+                val converted = convertedDeferred?.await()
+                val subscription = subscriptionDeferred?.await()
+                val cats = categories.value
+                val subs = allSubcategories.value
+                val presentation = buildViewPresentation(
+                    transaction = transaction,
+                    primaryCurrency = primaryCurrency,
+                    convertedAmount = converted,
+                    items = items,
+                    subscription = subscription,
+                    cats = cats,
+                    subMap = subs
+                )
+
+                _uiState.update {
+                    it.copy(
+                        isInitialLoading = false,
+                        transaction = transaction,
+                        transactionItems = items,
+                        accountIconName = accountIconName,
+                        primaryCurrency = primaryCurrency,
+                        convertedAmount = converted,
+                        subscription = subscription,
+                        merchantIconSpec = presentation.merchantIconSpec,
+                        categoryIconSpec = presentation.categoryIconSpec,
+                        subcategoryIconSpec = presentation.subcategoryIconSpec,
+                        badgeTone = presentation.badgeTone,
+                        amountMoney = presentation.amountMoney,
+                        convertedMoney = presentation.convertedMoney,
+                        balanceAfterMoney = presentation.balanceAfterMoney,
+                        formattedDate = presentation.formattedDate,
+                        formattedHour = presentation.formattedHour,
+                        formattedMinute = presentation.formattedMinute,
+                        isAm = presentation.isAm,
+                        formattedNextBillingDate = presentation.formattedNextBillingDate,
+                        receiptItems = presentation.receiptItems
+                    )
+                }
             }
         }
     }
 
     private suspend fun findLinkedSubscription(transaction: TransactionEntity) {
-        if (transaction.isRecurring) {
-            val linked = subscriptionRepository.matchTransactionToSubscription(
-                transaction.merchantName,
-                transaction.amount
-            )
-            _uiState.update { it.copy(subscription = linked) }
-        } else {
-            _uiState.update { it.copy(subscription = null) }
-        }
-    }
-
-    private suspend fun determinePrimaryCurrency(transaction: TransactionEntity) {
-        val effectiveCurrency = currencyRepository.effectiveBaseCurrencyCode.first()
-        _uiState.update { it.copy(primaryCurrency = effectiveCurrency) }
+        val linked = if (transaction.isRecurring) {
+            withContext(Dispatchers.IO) {
+                subscriptionRepository.matchTransactionToSubscription(
+                    transaction.merchantName,
+                    transaction.amount
+                )
+            }
+        } else null
+        _uiState.update { it.copy(subscription = linked) }
     }
 
     private suspend fun calculateConvertedAmount(transaction: TransactionEntity) {
         val primaryCurrency = _uiState.value.primaryCurrency
-        if (transaction.currency.isNotEmpty() && !transaction.currency.equals(
-                primaryCurrency,
-                ignoreCase = true
-            )
+        val converted = if (
+            transaction.currency.isNotEmpty() &&
+            !transaction.currency.equals(primaryCurrency, ignoreCase = true)
         ) {
-            // Convert the amount to the primary currency
-            val converted = currencyConversionService.convertAmount(
-                amount = transaction.amount,
-                fromCurrency = transaction.currency,
-                toCurrency = primaryCurrency
-            )
-            _uiState.update { it.copy(convertedAmount = converted) }
-        } else {
-            // No conversion needed if currencies are the same
-            _uiState.update { it.copy(convertedAmount = null) }
-        }
+            withContext(Dispatchers.IO) {
+                currencyConversionService.convertAmount(
+                    amount = transaction.amount,
+                    fromCurrency = transaction.currency,
+                    toCurrency = primaryCurrency
+                )
+            }
+        } else null
+        _uiState.update { it.copy(convertedAmount = converted) }
     }
 
     fun enterEditMode() {
         val currentTransaction = _uiState.value.transaction
         val billingCycle = currentTransaction?.billingCycle
-        
+
         var isCustom = false
         var count = 1
         var unit = "month"
@@ -286,7 +559,7 @@ class TransactionDetailViewModel @Inject constructor(
             unit = parts.getOrNull(2) ?: "month"
             val endDateStr = parts.getOrNull(3)
             if (endDateStr != null && endDateStr != "forever") {
-                endDate = try { LocalDate.parse(endDateStr) } catch (e: Exception) { null }
+                endDate = try { LocalDate.parse(endDateStr) } catch (_: Exception) { null }
             }
         }
 
@@ -302,28 +575,38 @@ class TransactionDetailViewModel @Inject constructor(
                 editableItems = state.transactionItems.map { it.copy() }
             )
         }
-        // Initialize editable attachments from transaction
         _uiState.value.transaction?.let { txn ->
             _editableAttachments.value = attachmentService.parseAttachments(txn.attachments)
-        }
-
-        // Load count of other transactions from same merchant (always, not just for SMS)
-        _uiState.value.transaction?.let { txn ->
             viewModelScope.launch {
-                val matches = transactionRepository.getTransactionsByMerchantContains(
-                    txn.merchantName,
-                    txn.id
-                )
-                _uiState.update { it.copy(
-                    existingTransactionCount = matches.size,
-                    matchedTransactions = matches,
-                    selectedMatchIds = matches.map { m -> m.id }.toSet()
-                ) }
+                val (matches, rows) = withContext(Dispatchers.Default) {
+                    val found = transactionRepository.getTransactionsByMerchantContains(
+                        txn.merchantName,
+                        txn.id
+                    )
+                    found to mapMatchRows(found)
+                }
+                _uiState.update {
+                    it.copy(
+                        existingTransactionCount = matches.size,
+                        matchedTransactions = matches,
+                        matchedRows = rows,
+                        selectedMatchIds = matches.map { m -> m.id }.toSet()
+                    )
+                }
             }
         }
     }
 
+    private fun mapMatchRows(transactions: List<TransactionEntity>) = transactions.map { tx ->
+        MatchPreviewRowUiModel(
+            transaction = tx,
+            formattedDate = tx.dateTime.format(MATCH_DATE_FORMATTER),
+            money = MoneyFormatter.forTransaction(tx.amount, tx.currency, tx.transactionType)
+        )
+    }.toImmutableList()
+
     fun exitEditMode() {
+        searchJob?.cancel()
         _uiState.update {
             it.copy(
                 editableTransaction = null,
@@ -332,6 +615,12 @@ class TransactionDetailViewModel @Inject constructor(
                 applyToAllFromMerchant = false,
                 updateExistingTransactions = false,
                 existingTransactionCount = 0,
+                matchedTransactions = emptyList(),
+                matchedRows = kotlinx.collections.immutable.persistentListOf(),
+                selectedMatchIds = emptySet(),
+                matchSearchQuery = "",
+                matchSearchResults = emptyList(),
+                matchSearchRows = kotlinx.collections.immutable.persistentListOf(),
                 editableItems = emptyList()
             )
         }
@@ -356,8 +645,7 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun toggleMatchSelection(transactionId: Long) {
         val current = _uiState.value.selectedMatchIds
-        val updated = if (current.contains(transactionId)) current - transactionId
-                      else current + transactionId
+        val updated = if (current.contains(transactionId)) current - transactionId else current + transactionId
         _uiState.update { it.copy(selectedMatchIds = updated) }
     }
 
@@ -370,40 +658,64 @@ class TransactionDetailViewModel @Inject constructor(
         _uiState.update { it.copy(selectedMatchIds = emptySet()) }
     }
 
-    /** Adds a transaction found via the Transactions search screen to the match preview list. */
     fun addTransactionToMatchList(transaction: TransactionEntity) {
         val current = _uiState.value.matchedTransactions
         if (current.any { it.id == transaction.id }) return
+        val updated = current + transaction
+        val row = MatchPreviewRowUiModel(
+            transaction = transaction,
+            formattedDate = transaction.dateTime.format(MATCH_DATE_FORMATTER),
+            money = MoneyFormatter.forTransaction(
+                transaction.amount,
+                transaction.currency,
+                transaction.transactionType
+            )
+        )
         _uiState.update { state ->
             state.copy(
-                matchedTransactions = current + transaction,
+                matchedTransactions = updated,
+                matchedRows = (state.matchedRows + row).toImmutableList(),
                 selectedMatchIds = state.selectedMatchIds + transaction.id,
                 matchSearchQuery = "",
-                matchSearchResults = emptyList()
+                matchSearchResults = emptyList(),
+                matchSearchRows = kotlinx.collections.immutable.persistentListOf()
             )
         }
     }
 
     fun updateMatchSearchQuery(query: String) {
         _uiState.update { it.copy(matchSearchQuery = query) }
+        searchJob?.cancel()
         if (query.isBlank()) {
-            _uiState.update { it.copy(matchSearchResults = emptyList()) }
+            _uiState.update {
+                it.copy(
+                    matchSearchResults = emptyList(),
+                    matchSearchRows = kotlinx.collections.immutable.persistentListOf()
+                )
+            }
             return
         }
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
+            delay(250)
             try {
-                val results = transactionRepository.searchTransactionsList(query)
-                val existingIds = _uiState.value.matchedTransactions.map { it.id }.toSet()
-                val currentId = _uiState.value.transaction?.id ?: -1L
-                val filtered = results.filter { it.id !in existingIds && it.id != currentId }
-                _uiState.update { it.copy(matchSearchResults = filtered) }
-            } catch (e: Exception) {
-                // Ignore search errors
+                val (filtered, rows) = withContext(Dispatchers.Default) {
+                    val results = transactionRepository.searchTransactionsList(query)
+                    val existingIds = _uiState.value.matchedTransactions.map { it.id }.toSet()
+                    val currentId = _uiState.value.transaction?.id ?: -1L
+                    val list = results.filter { it.id !in existingIds && it.id != currentId }
+                    list to mapMatchRows(list)
+                }
+                _uiState.update {
+                    it.copy(
+                        matchSearchResults = filtered,
+                        matchSearchRows = rows
+                    )
+                }
+            } catch (_: Exception) {
             }
         }
     }
 
-    /** Applies the current editable category to only the user-selected transactions. */
     fun applyToSelectedMatches() {
         val state = _uiState.value
         val category = state.editableTransaction?.category ?: return
@@ -412,10 +724,12 @@ class TransactionDetailViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val toUpdate = state.matchedTransactions
-                    .filter { it.id in ids }
-                    .map { it.copy(category = category) }
-                toUpdate.forEach { transactionRepository.updateTransaction(it) }
+                withContext(Dispatchers.IO) {
+                    val toUpdate = state.matchedTransactions
+                        .filter { it.id in ids }
+                        .map { it.copy(category = category) }
+                    toUpdate.forEach { transactionRepository.updateTransaction(it) }
+                }
                 _uiState.update { it.copy(showMatchPreviewSheet = false) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update transactions: ${e.message}") }
@@ -439,22 +753,17 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun updateTransactionType(type: TransactionType) {
         _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(transactionType = type)) }
-
-        // Auto-select category based on type
         val newCategory = when (type) {
             TransactionType.INCOME -> "Salary"
-            TransactionType.INCOME -> "Income"
             TransactionType.EXPENSE -> "Miscellaneous"
             TransactionType.CREDIT -> "Credit Bill"
             TransactionType.TRANSFER -> {
                 val targetAccount = _uiState.value.editableTransaction?.toAccount
                 if (targetAccount == "wallet") "Cash Withdrawal" else "Self Transfer"
             }
-
             TransactionType.INVESTMENT -> "Investment"
             TransactionType.BALANCE_UPDATE -> "Miscellaneous"
         }
-
         updateCategory(newCategory)
     }
 
@@ -463,8 +772,10 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun removeAttachment(path: String) {
-        attachmentService.deleteAttachment(path)
         _editableAttachments.update { it - path }
+        viewModelScope.launch(Dispatchers.IO) {
+            attachmentService.deleteAttachment(path)
+        }
     }
 
     fun saveSubcategory(
@@ -474,7 +785,7 @@ class TransactionDetailViewModel @Inject constructor(
         iconName: String,
         color: String
     ) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 subcategoryRepository.createSubcategory(
                     categoryId = categoryId,
@@ -493,16 +804,16 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
             _uiState.update { state ->
-                val current = state.editableTransaction
-                val effectiveSub = subcategory ?: if (current?.category != category) null else current?.subcategory
+                val current = state.editableTransaction ?: return@update state
+                val effectiveSub = subcategory ?: if (current.category != category) null else current.subcategory
                 val newMerchant = if (useCatAsMerchant) {
                     val preferred = effectiveSub?.takeIf { it.isNotBlank() } ?: category
-                    if (preferred.isNotBlank()) preferred else (current?.merchantName ?: "")
+                    if (preferred.isNotBlank()) preferred else current.merchantName
                 } else {
-                    current?.merchantName ?: ""
+                    current.merchantName
                 }
                 state.copy(
-                    editableTransaction = current?.copy(
+                    editableTransaction = current.copy(
                         category = category.ifEmpty { "Miscellaneous" },
                         subcategory = effectiveSub,
                         merchantName = newMerchant
@@ -516,16 +827,16 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
             _uiState.update { state ->
-                val current = state.editableTransaction
+                val current = state.editableTransaction ?: return@update state
                 val newMerchant = if (useCatAsMerchant && !subcategory.isNullOrBlank()) {
                     subcategory
-                } else if (useCatAsMerchant && !current?.category.isNullOrBlank()) {
-                    current!!.category
+                } else if (useCatAsMerchant && current.category.isNotBlank()) {
+                    current.category
                 } else {
-                    current?.merchantName ?: ""
+                    current.merchantName
                 }
                 state.copy(
-                    editableTransaction = current?.copy(
+                    editableTransaction = current.copy(
                         subcategory = subcategory,
                         merchantName = newMerchant
                     )
@@ -539,7 +850,13 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun updateDescription(description: String?) {
-        _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(description = if (description.isNullOrEmpty()) null else description)) }
+        _uiState.update {
+            it.copy(
+                editableTransaction = it.editableTransaction?.copy(
+                    description = if (description.isNullOrEmpty()) null else description
+                )
+            )
+        }
     }
 
     fun updateRecurringStatus(isRecurring: Boolean) {
@@ -556,10 +873,12 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun updateBillingCycle(cycle: String) {
-        _uiState.update { it.copy(
-            editableTransaction = it.editableTransaction?.copy(billingCycle = cycle),
-            isCustomCycle = cycle == "Custom"
-        ) }
+        _uiState.update {
+            it.copy(
+                editableTransaction = it.editableTransaction?.copy(billingCycle = cycle),
+                isCustomCycle = cycle == "Custom"
+            )
+        }
     }
 
     fun updateSubscriptionCustomCycleCount(count: Int) {
@@ -574,10 +893,6 @@ class TransactionDetailViewModel @Inject constructor(
         _uiState.update { it.copy(customCycleEndDate = date) }
     }
 
-    fun updateAccountNumber(accountNumber: String?) {
-        _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(fromAccount = if (accountNumber.isNullOrEmpty()) null else accountNumber)) }
-    }
-
     fun updateTransactionAccount(account: AccountBalanceEntity?) {
         _uiState.update { state ->
             val current = state.editableTransaction
@@ -588,15 +903,21 @@ class TransactionDetailViewModel @Inject constructor(
                     fromAccount = account?.accountLast4,
                     currency = account?.currency ?: current.currency
                 ),
-                accountIconName = account?.iconName // Update the icon name in state too
+                accountIconName = account?.iconName
             )
         }
     }
 
     fun updateTransactionTargetAccount(account: AccountBalanceEntity?) {
-        _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(toAccount = account?.accountLast4, toAccountId = account?.id)) }
+        _uiState.update {
+            it.copy(
+                editableTransaction = it.editableTransaction?.copy(
+                    toAccount = account?.accountLast4,
+                    toAccountId = account?.id
+                )
+            )
+        }
 
-        // Update category if type is TRANSFER
         _uiState.value.editableTransaction?.let { txn ->
             if (txn.transactionType == TransactionType.TRANSFER) {
                 val newCategory = if (account?.accountLast4 == "wallet") {
@@ -605,16 +926,6 @@ class TransactionDetailViewModel @Inject constructor(
                     "Self Transfer"
                 }
                 updateCategory(newCategory)
-            }
-        }
-    }
-
-    fun updateCurrency(currency: String) {
-        _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(currency = currency)) }
-        // Recalculate converted amount when currency changes
-        _uiState.value.editableTransaction?.let { transaction ->
-            viewModelScope.launch {
-                calculateConvertedAmount(transaction)
             }
         }
     }
@@ -661,7 +972,6 @@ class TransactionDetailViewModel @Inject constructor(
         val state = _uiState.value
         val toSave = state.editableTransaction ?: return
 
-        // Validate before saving
         if (toSave.merchantName.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Merchant name is required") }
             return
@@ -675,79 +985,72 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                // Handle custom cycle serialization
-                val finalBillingCycle = if (state.isCustomCycle) {
-                    val endDateStr = state.customCycleEndDate?.toString() ?: "forever"
-                    "custom_${state.customCycleCount}_${state.customCycleUnit}_$endDateStr"
-                } else toSave.billingCycle
+                val normalizedTransaction = withContext(Dispatchers.IO) {
+                    val finalBillingCycle = if (state.isCustomCycle) {
+                        val endDateStr = state.customCycleEndDate?.toString() ?: "forever"
+                        "custom_${state.customCycleCount}_${state.customCycleUnit}_$endDateStr"
+                    } else toSave.billingCycle
 
-                val originalTransaction = state.transaction ?: transactionRepository.getTransactionById(toSave.id)
+                    val originalTransaction = state.transaction ?: transactionRepository.getTransactionById(toSave.id)
 
-                // For transfer transactions, recalculate target amount if different currencies
-                val finalTargetAmount = if (toSave.transactionType == TransactionType.TRANSFER) {
-                    val toAcc = toSave.toAccountId?.let { accountBalanceRepository.getAccountById(it) }
-                        ?: toSave.toAccount?.let { accountBalanceRepository.getAccountByLast4(it) }
-                    if (toAcc != null && !toAcc.currency.equals(toSave.currency, ignoreCase = true)) {
-                        currencyConversionService.convertAmount(
-                            amount = toSave.amount,
-                            fromCurrency = toSave.currency,
-                            toCurrency = toAcc.currency,
-                            date = toSave.dateTime.toLocalDate()
-                        )
-                    } else {
-                        toSave.amount
+                    val finalTargetAmount = if (toSave.transactionType == TransactionType.TRANSFER) {
+                        val toAcc = toSave.toAccountId?.let { accountBalanceRepository.getAccountById(it) }
+                            ?: toSave.toAccount?.let { accountBalanceRepository.getAccountByLast4(it) }
+                        if (toAcc != null && !toAcc.currency.equals(toSave.currency, ignoreCase = true)) {
+                            currencyConversionService.convertAmount(
+                                amount = toSave.amount,
+                                fromCurrency = toSave.currency,
+                                toCurrency = toAcc.currency,
+                                date = toSave.dateTime.toLocalDate()
+                            )
+                        } else {
+                            toSave.amount
+                        }
+                    } else null
+
+                    val stableUuid = if (toSave.uuid.isBlank()) UUID.randomUUID().toString() else toSave.uuid
+                    val finalCategory = if (state.editableItems.size > 1) "Split" else toSave.category
+                    val finalSubcategory = if (state.editableItems.size > 1) null else toSave.subcategory
+                    val updatedTxn = toSave.copy(
+                        category = finalCategory,
+                        subcategory = finalSubcategory,
+                        merchantName = normalizeMerchantName(toSave.merchantName),
+                        billingCycle = finalBillingCycle,
+                        targetAmount = finalTargetAmount,
+                        updatedAt = LocalDateTime.now(),
+                        uuid = stableUuid,
+                        attachments = attachmentService.joinAttachments(_editableAttachments.value)
+                    )
+
+                    if (originalTransaction != null) {
+                        transactionBalanceService.updateTransaction(originalTransaction, updatedTxn)
                     }
-                } else null
+                    transactionRepository.updateTransaction(updatedTxn)
 
-                // Normalize merchant name before saving
-                // Also lazily assign a UUID if this is an old transaction that doesn't have one yet
-                val stableUuid = if (toSave.uuid.isBlank()) UUID.randomUUID().toString() else toSave.uuid
-                val finalCategory = if (state.editableItems.size > 1) "Split" else toSave.category
-                val finalSubcategory = if (state.editableItems.size > 1) null else toSave.subcategory
-                val normalizedTransaction = toSave.copy(
-                    category = finalCategory,
-                    subcategory = finalSubcategory,
-                    merchantName = normalizeMerchantName(toSave.merchantName),
-                    billingCycle = finalBillingCycle,
-                    targetAmount = finalTargetAmount,
-                    updatedAt = LocalDateTime.now(),
-                    uuid = stableUuid,
-                    attachments = attachmentService.joinAttachments(_editableAttachments.value)
-                )
+                    transactionRepository.deleteItemsForTransaction(updatedTxn.id)
+                    if (state.editableItems.isNotEmpty()) {
+                        transactionRepository.insertTransactionItems(
+                            state.editableItems.map { it.copy(id = 0, transactionId = updatedTxn.id) }
+                        )
+                    }
 
-                // Handle Balance Updates before saving to repository
-                if (originalTransaction != null) {
-                    transactionBalanceService.updateTransaction(originalTransaction, normalizedTransaction)
-                }
+                    syncSubscriptionForTransaction(updatedTxn)
 
-                transactionRepository.updateTransaction(normalizedTransaction)
+                    if (state.applyToAllFromMerchant) {
+                        merchantMappingRepository.setMapping(
+                            updatedTxn.merchantName,
+                            updatedTxn.category
+                        )
+                    }
 
-                // Update items
-                transactionRepository.deleteItemsForTransaction(normalizedTransaction.id)
-                if (state.editableItems.isNotEmpty()) {
-                    transactionRepository.insertTransactionItems(state.editableItems.map { 
-                        it.copy(id = 0, transactionId = normalizedTransaction.id) 
-                    })
-                }
-
-                // Sync with subscriptions if recurring
-                syncSubscriptionForTransaction(normalizedTransaction)
-
-                // Save merchant mapping if checkbox is checked
-                if (state.applyToAllFromMerchant) {
-                    merchantMappingRepository.setMapping(
-                        normalizedTransaction.merchantName,
-                        normalizedTransaction.category
-                    )
-                }
-
-                // Update existing transactions if checkbox is checked (fuzzy/contains match)
-                if (state.updateExistingTransactions) {
-                    transactionRepository.updateCategoryAndSubcategoryForMerchantContains(
-                        normalizedTransaction.merchantName,
-                        normalizedTransaction.category,
-                        normalizedTransaction.subcategory
-                    )
+                    if (state.updateExistingTransactions) {
+                        transactionRepository.updateCategoryAndSubcategoryForMerchantContains(
+                            updatedTxn.merchantName,
+                            updatedTxn.category,
+                            updatedTxn.subcategory
+                        )
+                    }
+                    updatedTxn
                 }
 
                 _uiState.update {
@@ -762,11 +1065,12 @@ class TransactionDetailViewModel @Inject constructor(
                         updateExistingTransactions = false,
                         existingTransactionCount = 0,
                         matchedTransactions = emptyList(),
+                        matchedRows = kotlinx.collections.immutable.persistentListOf(),
                         selectedMatchIds = emptySet(),
                         showMatchPreviewSheet = false
                     )
                 }
-                findLinkedSubscription(normalizedTransaction) // Refresh linked subscription
+                findLinkedSubscription(normalizedTransaction)
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to save changes: ${e.message}") }
             } finally {
@@ -784,25 +1088,28 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
-                val newMerchant = if (useCatAsMerchant) {
-                    val preferred = subcategory?.takeIf { it.isNotBlank() } ?: category
-                    if (preferred.isNotBlank()) preferred else currentTxn.merchantName
-                } else {
-                    currentTxn.merchantName
+                val updated = withContext(Dispatchers.IO) {
+                    val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
+                    val newMerchant = if (useCatAsMerchant) {
+                        val preferred = subcategory?.takeIf { it.isNotBlank() } ?: category
+                        if (preferred.isNotBlank()) preferred else currentTxn.merchantName
+                    } else {
+                        currentTxn.merchantName
+                    }
+                    val next = currentTxn.copy(
+                        category = category,
+                        subcategory = subcategory,
+                        merchantName = newMerchant,
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
+                    )
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
                 }
-                val updated = currentTxn.copy(
-                    category = category,
-                    subcategory = subcategory,
-                    merchantName = newMerchant,
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
                 _uiState.update { it.copy(transaction = updated) }
                 findLinkedSubscription(updated)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update category") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -816,16 +1123,19 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val updated = currentTxn.copy(
-                    merchantName = merchant.trim(),
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
+                val updated = withContext(Dispatchers.IO) {
+                    val next = currentTxn.copy(
+                        merchantName = merchant.trim(),
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
+                    )
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
+                }
                 _uiState.update { it.copy(transaction = updated) }
                 findLinkedSubscription(updated)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update merchant") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -838,16 +1148,19 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val newDateTime = LocalDateTime.of(date, currentTxn.dateTime.toLocalTime())
-                val updated = currentTxn.copy(
-                    dateTime = newDateTime,
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
+                val updated = withContext(Dispatchers.IO) {
+                    val newDateTime = LocalDateTime.of(date, currentTxn.dateTime.toLocalTime())
+                    val next = currentTxn.copy(
+                        dateTime = newDateTime,
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
+                    )
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
+                }
                 _uiState.update { it.copy(transaction = updated) }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update date") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -860,16 +1173,19 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val newDateTime = LocalDateTime.of(currentTxn.dateTime.toLocalDate(), LocalTime.of(hour, minute))
-                val updated = currentTxn.copy(
-                    dateTime = newDateTime,
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
+                val updated = withContext(Dispatchers.IO) {
+                    val newDateTime = LocalDateTime.of(currentTxn.dateTime.toLocalDate(), LocalTime.of(hour, minute))
+                    val next = currentTxn.copy(
+                        dateTime = newDateTime,
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
+                    )
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
+                }
                 _uiState.update { it.copy(transaction = updated) }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update time") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -882,16 +1198,19 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val updated = currentTxn.copy(
-                    transactionType = type,
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionBalanceService.updateTransaction(currentTxn, updated)
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
+                val updated = withContext(Dispatchers.IO) {
+                    val next = currentTxn.copy(
+                        transactionType = type,
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
+                    )
+                    transactionBalanceService.updateTransaction(currentTxn, next)
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
+                }
                 _uiState.update { it.copy(transaction = updated) }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update transaction type") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -905,23 +1224,29 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val updated = currentTxn.copy(
-                    accountId = account.id,
-                    fromAccountId = account.id,
-                    fromAccount = account.accountLast4,
-                    currency = account.currency,
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionBalanceService.updateTransaction(currentTxn, updated)
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
-                _uiState.update { it.copy(
-                    transaction = updated,
-                    accountIconName = account.iconName
-                ) }
+                val updated = withContext(Dispatchers.IO) {
+                    val next = currentTxn.copy(
+                        accountId = account.id,
+                        fromAccountId = account.id,
+                        fromAccount = account.accountLast4,
+                        currency = account.currency,
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
+                    )
+                    transactionBalanceService.updateTransaction(currentTxn, next)
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
+                }
+                _uiState.update {
+                    it.copy(
+                        transaction = updated,
+                        accountIconName = account.iconName
+                    )
+                }
+                calculateConvertedAmount(updated)
                 findLinkedSubscription(updated)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update account") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -935,29 +1260,32 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
-                val targetAmount = if (!account.currency.equals(currentTxn.currency, ignoreCase = true)) {
-                    currencyConversionService.convertAmount(
-                        amount = currentTxn.amount,
-                        fromCurrency = currentTxn.currency,
-                        toCurrency = account.currency,
-                        date = currentTxn.dateTime.toLocalDate()
+                val updated = withContext(Dispatchers.IO) {
+                    val targetAmount = if (!account.currency.equals(currentTxn.currency, ignoreCase = true)) {
+                        currencyConversionService.convertAmount(
+                            amount = currentTxn.amount,
+                            fromCurrency = currentTxn.currency,
+                            toCurrency = account.currency,
+                            date = currentTxn.dateTime.toLocalDate()
+                        )
+                    } else {
+                        currentTxn.amount
+                    }
+                    val next = currentTxn.copy(
+                        toAccountId = account.id,
+                        toAccount = account.accountLast4,
+                        targetAmount = targetAmount,
+                        uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
+                        updatedAt = LocalDateTime.now()
                     )
-                } else {
-                    currentTxn.amount
+                    transactionBalanceService.updateTransaction(currentTxn, next)
+                    transactionRepository.updateTransaction(next)
+                    syncSubscriptionForTransaction(next)
+                    next
                 }
-                val updated = currentTxn.copy(
-                    toAccountId = account.id,
-                    toAccount = account.accountLast4,
-                    targetAmount = targetAmount,
-                    uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionBalanceService.updateTransaction(currentTxn, updated)
-                transactionRepository.updateTransaction(updated)
-                syncSubscriptionForTransaction(updated)
                 _uiState.update { it.copy(transaction = updated) }
                 findLinkedSubscription(updated)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update target account") }
             } finally {
                 _uiState.update { it.copy(isSaving = false) }
@@ -973,27 +1301,17 @@ class TransactionDetailViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = if (name.isBlank()) "Merchant name is required" else null) }
     }
 
-    /**
-     * Normalizes merchant name to consistent format.
-     * Converts all-caps to proper case, preserves already mixed case.
-     */
     private fun normalizeMerchantName(name: String): String {
         val trimmed = name.trim()
-
-        // If it's all uppercase, convert to proper case
         return if (trimmed == trimmed.uppercase()) {
-            trimmed.lowercase().split(" ").joinToString(" ") { word ->
-                word.capitalizeFirst()
-            }
+            trimmed.lowercase().split(" ").joinToString(" ") { word -> word.capitalizeFirst() }
         } else {
-            // Already has mixed case, keep as is
             trimmed
         }
     }
 
     fun getReportUrl(): String {
         val txn = _uiState.value.transaction ?: return ""
-
         val smsBody = txn.smsBody ?: "Transaction: ${txn.merchantName} - ${txn.amount}"
         val sender = txn.smsSender ?: "Unknown Sender"
         val bank = txn.accountId?.let { id -> availableAccounts.value.find { it.id == id }?.bankName } ?: "Manual"
@@ -1006,19 +1324,18 @@ class TransactionDetailViewModel @Inject constructor(
             - **Type:** ${txn.transactionType}
             - **Bank:** $bank
             - **Sender:** $sender
-            
+
             ### Original SMS
             ```
             $smsBody
             ```
-            
+
             ### Expected Behavior
             _Describe what was wrong (e.g., wrong category, wrong date, etc.)_
         """.trimIndent()
 
         val encodedTitle = URLEncoder.encode(issueTitle, "UTF-8")
         val encodedBody = URLEncoder.encode(issueBody, "UTF-8")
-
         return "https://github.com/chappidiRushi/Vittify/issues/new?title=$encodedTitle&body=$encodedBody"
     }
 
@@ -1034,11 +1351,12 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value.transaction?.let { txn ->
                 _uiState.update { it.copy(isDeleting = true, showDeleteDialog = false) }
-
                 try {
-                    transactionRepository.deleteTransaction(txn)
+                    withContext(Dispatchers.IO) {
+                        transactionRepository.deleteTransaction(txn)
+                    }
                     _uiState.update { it.copy(deleteSuccess = true) }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     _uiState.update { it.copy(errorMessage = "Failed to delete transaction") }
                 } finally {
                     _uiState.update { it.copy(isDeleting = false) }
@@ -1051,15 +1369,17 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value.transaction?.let { txn ->
                 try {
-                    val duplicate = txn.copy(
-                        id = 0,
-                        uuid = UUID.randomUUID().toString(),
-                        createdAt = LocalDateTime.now(),
-                        updatedAt = LocalDateTime.now()
-                    )
-                    transactionRepository.insertTransaction(duplicate)
+                    withContext(Dispatchers.IO) {
+                        val duplicate = txn.copy(
+                            id = 0,
+                            uuid = UUID.randomUUID().toString(),
+                            createdAt = LocalDateTime.now(),
+                            updatedAt = LocalDateTime.now()
+                        )
+                        transactionRepository.insertTransaction(duplicate)
+                    }
                     _uiState.update { it.copy(duplicateSuccess = true) }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     _uiState.update { it.copy(errorMessage = "Failed to duplicate transaction") }
                 }
             }
@@ -1077,12 +1397,10 @@ class TransactionDetailViewModel @Inject constructor(
                 transaction.merchantName,
                 transaction.amount
             )
-
             val nextPaymentDate = SubscriptionUtils.calculateNextPaymentDate(
-                (transaction.dateTime ?: LocalDateTime.now()).toLocalDate(),
+                transaction.dateTime.toLocalDate(),
                 transaction.billingCycle
             )
-
             val subscription = existing?.copy(
                 amount = transaction.amount,
                 nextPaymentDate = nextPaymentDate,
@@ -1093,23 +1411,21 @@ class TransactionDetailViewModel @Inject constructor(
                 billingCycle = transaction.billingCycle,
                 state = SubscriptionState.ACTIVE,
                 updatedAt = LocalDateTime.now()
+            ) ?: SubscriptionEntity(
+                merchantName = transaction.merchantName,
+                amount = transaction.amount,
+                nextPaymentDate = nextPaymentDate,
+                state = SubscriptionState.ACTIVE,
+                bankName = bankName,
+                category = transaction.category,
+                subcategory = transaction.subcategory,
+                currency = transaction.currency,
+                billingCycle = transaction.billingCycle,
+                createdAt = LocalDateTime.now(),
+                updatedAt = LocalDateTime.now()
             )
-                ?: SubscriptionEntity(
-                    merchantName = transaction.merchantName,
-                    amount = transaction.amount,
-                    nextPaymentDate = nextPaymentDate,
-                    state = SubscriptionState.ACTIVE,
-                    bankName = bankName,
-                    category = transaction.category,
-                    subcategory = transaction.subcategory,
-                    currency = transaction.currency,
-                    billingCycle = transaction.billingCycle,
-                    createdAt = LocalDateTime.now(),
-                    updatedAt = LocalDateTime.now()
-                )
             subscriptionRepository.insertSubscription(subscription)
         } else {
-            // Find existing matching subscription and hide it
             val existing = subscriptionRepository.matchTransactionToSubscription(
                 transaction.merchantName,
                 transaction.amount
@@ -1120,17 +1436,6 @@ class TransactionDetailViewModel @Inject constructor(
         }
     }
 
-
-
-
-    private suspend fun findAccountByLast4(last4: String): AccountBalanceEntity? {
-        return accountBalanceRepository.getAllLatestBalances().first()
-            .find { it.accountLast4 == last4 }
-    }
-
-    /**
-     * Checks AI configuration before initiating receipt scanning.
-     */
     fun onScanReceiptClicked(onLaunchScanner: () -> Unit) {
         viewModelScope.launch {
             if (receiptTransactionParser.isAiConfigured()) {
@@ -1141,18 +1446,18 @@ class TransactionDetailViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Analyzes a scanned receipt image with Gemini AI and auto-fills transaction fields & items in edit mode.
-     */
     fun processScannedReceipt(uri: Uri) {
         viewModelScope.launch {
             _isScanningReceipt.value = true
             _receiptScanError.value = null
             try {
                 val currentId = _uiState.value.editableTransaction?.id ?: _uiState.value.transaction?.id ?: 0L
-                val savedPath = attachmentService.saveAttachment(uri, currentId)
-                val savedFile = savedPath?.let { java.io.File(context.filesDir, it) }
-                val parseResult = receiptTransactionParser.parseReceipt(uri, savedFile)
+                val (savedPath, parseResult) = withContext(Dispatchers.IO) {
+                    val saved = attachmentService.saveAttachment(uri, currentId)
+                    val savedFile = saved?.let { File(context.filesDir, it) }
+                    val parsed = receiptTransactionParser.parseReceipt(uri, savedFile)
+                    saved to parsed
+                }
                 parseResult.fold(
                     onSuccess = { draft ->
                         applyReceiptDraft(draft, savedPath)
@@ -1204,16 +1509,15 @@ class TransactionDetailViewModel @Inject constructor(
             )
         }
 
-        // Match bank name / account
         if (draft.bankName.isNotBlank()) {
             viewModelScope.launch {
                 val accounts = availableAccounts.filter { it.isNotEmpty() }.first()
                 val lowerBank = draft.bankName.lowercase()
                 val matched = accounts.firstOrNull { account ->
                     account.customId?.lowercase() == lowerBank ||
-                    account.accountLast4.lowercase() == lowerBank ||
-                    account.bankName.lowercase().contains(lowerBank) ||
-                    lowerBank.contains(account.bankName.lowercase())
+                        account.accountLast4.lowercase() == lowerBank ||
+                        account.bankName.lowercase().contains(lowerBank) ||
+                        lowerBank.contains(account.bankName.lowercase())
                 }
                 if (matched != null) {
                     updateTransactionAccount(matched)
@@ -1221,7 +1525,6 @@ class TransactionDetailViewModel @Inject constructor(
             }
         }
 
-        // Match category & subcategory
         if (hasMultipleItems) {
             updateCategory("Split", null)
         } else if (draft.category.isNotBlank()) {
@@ -1229,37 +1532,35 @@ class TransactionDetailViewModel @Inject constructor(
                 val availableCats = categoryRepository.getAllCategories().first()
                 val cat = availableCats.firstOrNull {
                     it.name.equals(draft.category, ignoreCase = true) ||
-                    it.name.contains(draft.category, ignoreCase = true)
+                        it.name.contains(draft.category, ignoreCase = true)
                 }
                 if (cat != null) {
                     val subName = if (draft.subcategory.isNotBlank()) {
                         val subList = subcategoryRepository.getSubcategoriesByCategoryId(cat.id).first()
                         subList.firstOrNull {
                             it.name.equals(draft.subcategory, ignoreCase = true) ||
-                            it.name.contains(draft.subcategory, ignoreCase = true)
+                                it.name.contains(draft.subcategory, ignoreCase = true)
                         }?.name ?: draft.subcategory
                     } else null
-
                     updateCategory(cat.name, subName)
                 }
             }
         }
 
-        // Populate items
         if (draft.items.isNotEmpty()) {
             viewModelScope.launch {
                 val availableCats = categoryRepository.getAllCategories().first()
                 val convertedItems = draft.items.map { itemDraft ->
                     val cat = availableCats.firstOrNull {
                         it.name.equals(itemDraft.category, ignoreCase = true) ||
-                        it.name.contains(itemDraft.category, ignoreCase = true)
+                            it.name.contains(itemDraft.category, ignoreCase = true)
                     }
                     val catName = cat?.name ?: itemDraft.category.ifBlank { "Miscellaneous" }
                     val subName = if (cat != null && itemDraft.subcategory.isNotBlank()) {
                         val subList = subcategoryRepository.getSubcategoriesByCategoryId(cat.id).first()
                         subList.firstOrNull {
                             it.name.equals(itemDraft.subcategory, ignoreCase = true) ||
-                            it.name.contains(itemDraft.subcategory, ignoreCase = true)
+                                it.name.contains(itemDraft.subcategory, ignoreCase = true)
                         }?.name ?: itemDraft.subcategory
                     } else itemDraft.subcategory.ifBlank { null }
 

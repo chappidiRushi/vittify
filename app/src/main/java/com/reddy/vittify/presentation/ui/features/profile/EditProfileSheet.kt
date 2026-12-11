@@ -2,6 +2,7 @@ package com.reddy.vittify.presentation.ui.features.profile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,297 +17,285 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Done
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.PersonOutline
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
-import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.ColorPickerContent
-import com.reddy.vittify.presentation.ui.icons.Camera
-import com.reddy.vittify.presentation.ui.icons.CloseCircle
-import com.reddy.vittify.presentation.ui.icons.Edit2
-import com.reddy.vittify.presentation.ui.icons.GalleryExport
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import com.reddy.vittify.presentation.ui.components.ProfileAvatarImage
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import com.reddy.vittify.R
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.AvatarUtils
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditProfileSheet(
-        state: EditProfileState,
-        onNameChange: (String) -> Unit,
-        onProfileImageChange: (Uri?) -> Unit,
-        onBackgroundColorChange: (Color) -> Unit,
-        onSave: () -> Unit,
-        onCancel: () -> Unit
+    editState: EditProfileState,
+    onNameChange: (String) -> Unit,
+    onImageChange: (Uri?) -> Unit,
+    onBackgroundColorChange: (Color) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val haptic = rememberAppHapticFeedback()
+    val scrollState = rememberScrollState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // Launchers for image picking
-    val profileImageLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.GetContent()
-        ) { uri: Uri? ->
-            if (uri != null) onProfileImageChange(uri)
+    val singlePhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onImageChange(uri)
         }
+    }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
+    VittifyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .clip(VittifyShapes.large)
-                .padding(vertical = Spacing.md)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(scrollState)
+                .padding(horizontal = spacing.standard)
+                .padding(bottom = spacing.hero),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
             Text(
                 text = stringResource(R.string.edit_profile),
-                style = MaterialTheme.typography.titleMediumEmphasized,
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = Dimensions.Padding.content)
+                color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Preview Card
-            ProfileCardPreview(
-                profileImageUri = state.editedProfileImageUri,
-                backgroundColor = state.editedProfileBackgroundColor,
-                modifier = Modifier.padding(horizontal = Dimensions.Padding.content)
-            )
-
-            // Name Input
-            TextField(
-                value = state.editedUserName,
-                onValueChange = onNameChange,
-                label = { Text(stringResource(R.string.name_label), fontWeight = FontWeight.SemiBold) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Padding.content),
-                shape = VittifyShapes.input,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                    unfocusedContainerColor = VittifySurface.surfaceContainerLowColor(),
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    focusedLabelColor = MaterialTheme.colorScheme.primary,
-                    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                        0.7f
-                    )
-                ),
-                leadingIcon = { Icon(Iconax.Edit2, contentDescription = null)
-                }
-            )
-
-            // Profile Image Selection
-            Column(
+            // Live identity preview platter
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.hero,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
-                PresetAvatarSelection(
-                    selectedUri = state.editedProfileImageUri,
-                    onSelect = onProfileImageChange
-                )
-
-                Spacer(Modifier.height(Spacing.md))
-
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.Padding.content),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.standard)
                 ) {
-                    Button(
-                        onClick = { profileImageLauncher.launch("image/*") },
-                        modifier = Modifier.weight(1f),
-                        shape = VittifyShapes.scaled(
-                            topStart = 16.dp,
-                            topEnd = 4.dp,
-                            bottomEnd = 4.dp,
-                            bottomStart = 16.dp
-                        ),
-                        colors = ButtonDefaults.filledTonalButtonColors()
-                    ) {
-                        Icon(Iconax.GalleryExport, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.gallery))
-                    }
-
-                    Button(
-                        onClick = { onProfileImageChange(null) },
-                        modifier = Modifier.weight(1f),
-                        shape = VittifyShapes.scaled(
-                            topStart = 4.dp,
-                            topEnd = 16.dp,
-                            bottomEnd = 16.dp,
-                            bottomStart = 4.dp
-                        ),
-                        colors = ButtonDefaults.filledTonalButtonColors()
-                    ) {
-                        Icon(Iconax.CloseCircle, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.clear))
+                    VittifyProfileAvatar(
+                        profileImageUri = editState.editedProfileImageUri,
+                        backgroundColor = editState.editedProfileBackgroundColor,
+                        size = sizes.avatarLg,
+                        shape = shapes.hero,
+                        contentDescription = stringResource(R.string.profile)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                        Text(
+                            text = editState.editedUserName.ifBlank { stringResource(R.string.profile_default_user) },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.profile_preview_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
 
-            // Background Color Selection
-            Box(
+            VittifyTextField(
+                value = editState.editedUserName,
+                onValueChange = onNameChange,
+                label = stringResource(R.string.name_label),
+                placeholder = stringResource(R.string.profile_default_user),
+                leadingIcon = Icons.Rounded.PersonOutline,
+                isRequired = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-                modifier = Modifier
-                    .padding(horizontal = Dimensions.Padding.content)
-                    .background(
-                        color = VittifySurface.surfaceContainerLowColor(),
-                        shape = VittifyShapes.input
-                    )
-            ) {
-                ColorPickerContent(
-                    initialColor = state.editedProfileBackgroundColor.toArgb(),
-                    onColorChanged = { onBackgroundColorChange(Color(it)) }
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                Text(
+                    text = stringResource(R.string.profile_choose_avatar),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                PresetAvatarSelection(
+                    selectedUri = editState.editedProfileImageUri,
+                    onSelect = onImageChange
                 )
             }
 
-
-
-            Spacer(Modifier.height(160.dp))
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            MaterialTheme.colorScheme.surface,
-                            MaterialTheme.colorScheme.surface
-                        )
-                    )
-                ),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            Button(
-                onClick = onSave,
-                modifier = Modifier
-                    .padding(horizontal = Dimensions.Padding.content)
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .height(56.dp),
-                shapes = ButtonDefaults.shapes(),
-                enabled = state.hasChanges
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                Icon(Icons.Default.Done, contentDescription = null)
-                Spacer(Modifier.width(Spacing.sm))
-                Text(stringResource(R.string.save), style = MaterialTheme.typography.titleMedium)
+                VittifyButton(
+                    text = stringResource(R.string.gallery),
+                    variant = VittifyButtonVariant.Tonal,
+                    size = VittifyButtonSize.Medium,
+                    leadingIcon = Icons.Rounded.PhotoLibrary,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        singlePhotoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                )
+
+                VittifyButton(
+                    text = stringResource(R.string.clear),
+                    variant = VittifyButtonVariant.Outlined,
+                    size = VittifyButtonSize.Medium,
+                    leadingIcon = Icons.Rounded.DeleteOutline,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onImageChange(null)
+                        onBackgroundColorChange(Color.Transparent)
+                    }
+                )
             }
-        }
-    }
-}
 
-@Composable
-fun ProfileCardPreview(
-    modifier: Modifier = Modifier,
-    profileImageUri: Uri?,
-    backgroundColor: Color
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(120.dp)
-            .clip(VittifyShapes.input)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-    ) {
+            VittifyColorPicker(
+                initialColor = editState.editedProfileBackgroundColor.toArgb(),
+                onColorChanged = { colorInt ->
+                    onBackgroundColorChange(Color(colorInt))
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        // Profile Image
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 16.dp, bottom = 16.dp)
-                .size(70.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                .background(backgroundColor),
-            contentAlignment = Alignment.Center
-        ) {
-            ProfileAvatarImage(
-                profileImageUri = profileImageUri,
-                contentDescription = stringResource(R.string.profile),
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
+            Spacer(modifier = Modifier.height(spacing.tight))
+
+            VittifyButton(
+                text = stringResource(R.string.save),
+                variant = VittifyButtonVariant.Primary,
+                size = VittifyButtonSize.Large,
+                state = if (editState.editedUserName.isNotBlank()) {
+                    VittifyButtonState.Default
+                } else {
+                    VittifyButtonState.Disabled
+                },
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    haptic.success()
+                    onSave()
+                }
             )
         }
     }
 }
 
 @Composable
-fun PresetAvatarSelection(selectedUri: Uri?, onSelect: (Uri) -> Unit) {
+fun PresetAvatarSelection(
+    selectedUri: Uri?,
+    onSelect: (Uri) -> Unit
+) {
     val context = LocalContext.current
-    val avatars = remember { AvatarUtils.PRESET_AVATARS }
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val haptic = rememberAppHapticFeedback()
+    val isInspectionMode = LocalInspectionMode.current
+    val avatarBoxSize = sizes.fabSize
+    val targetPx = with(LocalDensity.current) { avatarBoxSize.roundToPx().coerceAtLeast(1) }
+
+    val resolvedSelectedRes = remember(selectedUri, context) {
+        AvatarUtils.resolvePresetAvatarRes(context, selectedUri)
+    }
 
     LazyRow(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(vertical = 8.dp)
+        horizontalArrangement = Arrangement.spacedBy(spacing.compact),
+        contentPadding = PaddingValues(vertical = spacing.micro)
     ) {
-        item { Spacer(Modifier.width(8.dp)) }
-        items(avatars) { avatarRes ->
-            val avatarUri = remember(avatarRes, context) {
-                AvatarUtils.getAvatarUri(context, avatarRes)
+        items(AvatarUtils.PRESET_AVATARS, key = { it }) { avatarRes ->
+            val isSelected = resolvedSelectedRes == avatarRes
+            val borderColor = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHighest
             }
-            val isSelected = remember(selectedUri, avatarRes, context) {
-                AvatarUtils.isAvatarSelected(selectedUri, avatarRes, context)
-            }
+            val borderWidth = if (isSelected) sizes.borderSelected else sizes.borderThin
 
-            Box(modifier = Modifier
-                .size(90.dp)
-                .clip(CircleShape)
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerLow
-                )
-                .border(
-                    width = if (isSelected) 3.dp else 0.dp,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary
-                    else Color.Transparent,
-                    shape = CircleShape
-                )
-                .clickable { onSelect(avatarUri) },
+            Box(
+                modifier = Modifier
+                    .size(avatarBoxSize)
+                    .clip(shapes.pill)
+                    .border(width = borderWidth, color = borderColor, shape = shapes.pill)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .semantics { role = Role.Button }
+                    .clickable {
+                        haptic.selection()
+                        onSelect(AvatarUtils.getAvatarUri(context, avatarRes))
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(id = avatarRes),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize().clip(CircleShape),
-                    contentScale = ContentScale.Crop
-                )
+                if (isInspectionMode) {
+                    Image(
+                        painter = painterResource(id = avatarRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    val request = remember(context, avatarRes, targetPx) {
+                        ImageRequest.Builder(context)
+                            .data(avatarRes)
+                            .size(targetPx)
+                            .crossfade(true)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
-        item { Spacer(Modifier.width(16.dp)) }
     }
 }

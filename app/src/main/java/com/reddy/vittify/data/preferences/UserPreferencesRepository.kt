@@ -60,6 +60,7 @@ constructor(@ApplicationContext private val context: Context) {
         val BORDER_OPACITY = androidx.datastore.preferences.core.floatPreferencesKey("border_opacity")
         val CORNER_RADIUS_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("corner_radius_scale")
         val PADDING_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("padding_scale")
+        val SHADOW_SCALE = androidx.datastore.preferences.core.floatPreferencesKey("shadow_scale")
 
         // App Lock preferences
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
@@ -94,7 +95,6 @@ constructor(@ApplicationContext private val context: Context) {
         val HIDE_NAVIGATION_LABELS = booleanPreferencesKey("hide_navigation_labels")
         val HIDE_PILL_INDICATOR = booleanPreferencesKey("hide_pill_indicator")
         val PROFILE_SWITCHER_IN_FOOTER = booleanPreferencesKey("profile_switcher_in_footer")
-        val BLUR_EFFECTS = booleanPreferencesKey("blur_effects")
         val PLAYFUL_ANIMATION_ENABLED = booleanPreferencesKey("playful_animation_enabled")
         val IS_SAMPLE_DATA_SEEDED = booleanPreferencesKey("is_sample_data_seeded")
         val APP_ICON = stringPreferencesKey("app_icon")
@@ -199,7 +199,6 @@ constructor(@ApplicationContext private val context: Context) {
                 hideNavigationLabels = preferences[PreferencesKeys.HIDE_NAVIGATION_LABELS] ?: false,
                 hidePillIndicator = preferences[PreferencesKeys.HIDE_PILL_INDICATOR] ?: false,
                 profileSwitcherInFooter = preferences[PreferencesKeys.PROFILE_SWITCHER_IN_FOOTER] ?: false,
-                blurEffects = preferences[PreferencesKeys.BLUR_EFFECTS] ?: (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
                 isPlayfulAnimationEnabled = preferences[PreferencesKeys.PLAYFUL_ANIMATION_ENABLED] ?: true,
                 backgroundStyle = when (val style = preferences[PreferencesKeys.BACKGROUND_STYLE]) {
                     "MINIMAL_GEOMETRIC" -> "CONSTELLATION"
@@ -210,8 +209,9 @@ constructor(@ApplicationContext private val context: Context) {
                 surfaceOpacity = preferences[PreferencesKeys.SURFACE_OPACITY] ?: 1.0f,
                 borderThickness = preferences[PreferencesKeys.BORDER_THICKNESS] ?: 0.5f,
                 borderOpacity = preferences[PreferencesKeys.BORDER_OPACITY] ?: 0.15f,
-                cornerRadiusScale = preferences[PreferencesKeys.CORNER_RADIUS_SCALE] ?: 0.75f,
+                cornerRadiusScale = preferences[PreferencesKeys.CORNER_RADIUS_SCALE] ?: 0.50f,
                 paddingScale = preferences[PreferencesKeys.PADDING_SCALE] ?: 1.0f,
+                shadowScale = (preferences[PreferencesKeys.SHADOW_SCALE] ?: 1.0f).coerceIn(0.0f, 2.0f),
                 isSampleDataSeeded = preferences[PreferencesKeys.IS_SAMPLE_DATA_SEEDED] ?: false,
                 appIcon = try {
                     AppIcon.valueOf(
@@ -468,6 +468,12 @@ constructor(@ApplicationContext private val context: Context) {
     suspend fun updatePaddingScale(scale: Float) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.PADDING_SCALE] = scale
+        }
+    }
+
+    suspend fun updateShadowScale(scale: Float) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SHADOW_SCALE] = scale.coerceIn(0.0f, 2.0f)
         }
     }
 
@@ -921,12 +927,6 @@ constructor(@ApplicationContext private val context: Context) {
         }
     }
 
-    suspend fun updateBlurEffects(enabled: Boolean) {
-        context.dataStore.edit { preferences ->
-            preferences[PreferencesKeys.BLUR_EFFECTS] = enabled
-        }
-    }
-
     suspend fun updatePlayfulAnimationEnabled(enabled: Boolean) {
         context.dataStore.edit { preferences ->
             preferences[PreferencesKeys.PLAYFUL_ANIMATION_ENABLED] = enabled
@@ -1165,15 +1165,15 @@ data class UserPreferences(
         val hideNavigationLabels: Boolean = false,
         val hidePillIndicator: Boolean = false,
         val profileSwitcherInFooter: Boolean = false,
-        val blurEffects: Boolean = true,
         val isPlayfulAnimationEnabled: Boolean = true,
         val backgroundStyle: String = "CONSTELLATION",
         val backgroundOpacity: Float = 0.90f,
         val surfaceOpacity: Float = 1.0f,
         val borderThickness: Float = 0.5f,
         val borderOpacity: Float = 0.15f,
-        val cornerRadiusScale: Float = 0.75f,
+        val cornerRadiusScale: Float = 0.50f,
         val paddingScale: Float = 1.0f,
+        val shadowScale: Float = 1.0f,
         val isSampleDataSeeded: Boolean = false,
         val appIcon: AppIcon = AppIcon.ORIGINAL,
         // Currency Settings preferences

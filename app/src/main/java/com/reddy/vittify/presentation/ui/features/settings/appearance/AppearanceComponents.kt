@@ -1,12 +1,9 @@
 package com.reddy.vittify.presentation.ui.features.settings.appearance
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -17,162 +14,128 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dock
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.reddy.vittify.R
 import com.reddy.vittify.data.preferences.AccentColor
 import com.reddy.vittify.data.preferences.AppFont
-import com.reddy.vittify.data.preferences.AppIcon
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.theme.*
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
-/**
- * Spring specifications matching homepage bank cards overshoot & bouncy physics.
- */
-object AppearanceSprings {
-    val BankCardBouncyFloat = spring<Float>(
-        dampingRatio = 0.62f,
-        stiffness = 340f
-    )
-    val BankCardBouncyDp = spring<androidx.compose.ui.unit.Dp>(
-        dampingRatio = 0.62f,
-        stiffness = 340f
-    )
-    val PressSpringFloat = spring<Float>(
-        dampingRatio = 0.62f,
-        stiffness = 380f
-    )
-}
+@Immutable
+data class FontOptionItem(
+    val font: AppFont,
+    @StringRes val nameRes: Int,
+    @StringRes val subRes: Int,
+    val fontFamily: FontFamily
+)
 
-/**
- * Expressive tactile spring press micro-interaction modifier.
- * Mimics bank cards: compresses on press with bouncy spring,
- * springs back on release with juicy overshoot and light haptic feedback.
- */
-@Composable
-fun Modifier.springPress(
-    targetScale: Float = 0.96f,
-    onClick: (() -> Unit)? = null
-): Modifier {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) targetScale else 1f,
-        animationSpec = AppearanceSprings.PressSpringFloat,
-        label = "spring_press_scale"
-    )
-    val haptic = rememberAppHapticFeedback()
-
-    return this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
-        .then(
-            if (onClick != null) {
-                Modifier.clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = {
-                        haptic.click()
-                        onClick()
-                    }
-                )
-            } else Modifier
-        )
-}
-
-/**
- * Clean grouped platter container following Material 3 Expressive squircle geometry.
- */
 @Composable
 fun AppearancePlatter(
     title: String? = null,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(Spacing.md),
-    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(Spacing.sm),
+    contentPadding: PaddingValues = PaddingValues(VittifyTheme.spacing.standard),
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(VittifyTheme.spacing.compact),
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+
+    VittifyPlatter(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+        shape = shapes.hero,
+        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+        contentPadding = contentPadding
     ) {
-        if (title != null) {
-            Column(
-                modifier = Modifier.padding(horizontal = Spacing.md, vertical = 2.dp)
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = verticalArrangement
+        ) {
+            if (title != null || subtitle != null) {
+                Column(
+                    modifier = Modifier.padding(
+                        horizontal = if (contentPadding == PaddingValues(spacing.none)) spacing.standard else spacing.none,
+                        vertical = if (contentPadding == PaddingValues(spacing.none)) spacing.compact else spacing.none
                     )
+                ) {
+                    if (title != null) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = spacing.hairline)
+                        )
+                    }
                 }
             }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(VittifyShapes.platter)
-                .background(VittifySurface.platterContainerColor())
-                .then(
-                    VittifySurface.platterBorder()?.let { Modifier.border(it, VittifyShapes.platter) }
-                        ?: Modifier.border(
-                            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)),
-                            VittifyShapes.platter
-                        )
-                )
-                .animateContentSize(
-                    spring(
-                        dampingRatio = 0.68f,
-                        stiffness = 400f
-                    )
-                )
-                .padding(contentPadding)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = verticalArrangement
-            ) {
-                content()
-            }
+            content()
         }
     }
 }
 
-/**
- * Top Segmented Tab Bar for switching Appearance categories.
- * Features a real sliding squircle indicator with refined spring bounce and tactile press.
- */
 @Composable
 fun AppearanceSegmentedTabBar(
     selectedTab: Int,
@@ -180,215 +143,125 @@ fun AppearanceSegmentedTabBar(
     onTabSelected: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (tabs.isEmpty()) return
+
+    val sizes = VittifyTheme.sizes
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    val alpha = VittifyTheme.alpha
     val haptic = rememberAppHapticFeedback()
-    val trackShape = VittifyShapes.input
-    val indicatorShape = RoundedCornerShape(12.dp)
+
+    val tabIcons = remember {
+        listOf(
+            Icons.Rounded.Palette,
+            Icons.Rounded.Dock,
+            Icons.Rounded.Tune
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .clip(trackShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .then(
-                VittifySurface.platterBorder()?.let { Modifier.border(it, trackShape) }
-                    ?: Modifier.border(
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                        trackShape
-                    )
+            .defaultMinSize(minHeight = sizes.fabSize)
+            .vittifySurface(
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowTier = VittifyShadowTier.Standard
             )
-            .padding(4.dp)
+            .padding(spacing.micro)
     ) {
-        val totalWidth = maxWidth
-        val tabCount = tabs.size
-        val tabWidth = totalWidth / tabCount
-
+        val slotWidth = maxWidth / tabs.size
         val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selectedTab,
-            animationSpec = AppearanceSprings.BankCardBouncyDp,
-            label = "tab_indicator_offset"
+            targetValue = slotWidth * selectedTab.coerceIn(0, tabs.lastIndex),
+            animationSpec = motion.snappyDpSpec,
+            label = "appearance_tab_offset"
+        )
+        val indicatorColor by animateColorAsState(
+            targetValue = MaterialTheme.colorScheme.primaryContainer,
+            animationSpec = motion.snappyColorSpec,
+            label = "appearance_tab_color"
         )
 
-        // Sliding indicator squircle
         Box(
             modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(tabWidth)
-                .height(42.dp)
-                .clip(indicatorShape)
-                .background(MaterialTheme.colorScheme.primary)
-        )
-
-        // Interactive tab buttons
-        Row(
-            modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(IntrinsicSize.Min)
         ) {
-            tabs.forEachIndexed { index, title ->
-                val isSelected = selectedTab == index
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .clip(shapes.button)
+                    .background(indicatorColor)
+                    .border(
+                        BorderStroke(
+                            sizes.borderThin,
+                            MaterialTheme.colorScheme.primary.copy(alpha = alpha.borderOpacity)
+                        ),
+                        shapes.button
+                    )
+            )
 
-                val contentColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                    label = "tab_content_$index"
-                )
-                val tabTextScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.03f else 1.0f,
-                    animationSpec = AppearanceSprings.BankCardBouncyFloat,
-                    label = "tab_text_scale_$index"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(indicatorShape)
-                        .springPress(targetScale = 0.96f) {
-                            if (!isSelected) {
-                                haptic.click()
-                                onTabSelected(index)
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = tabTextScale
-                            scaleY = tabTextScale
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { idx, label ->
+                    val isSelected = idx == selectedTab
+                    val contentColor = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val formattedLabel = remember(label) {
+                        when {
+                            label.contains(" & ") -> label.replace(" & ", " &\n")
+                            else -> label
                         }
-                    )
-                }
-            }
-        }
-    }
-}
+                    }
+                    val icon = tabIcons.getOrNull(idx)
 
-/**
- * 3-Way Segmented Button Row (System | Light | Dark).
- * Features a sliding bouncy container and squircle geometry matching settings pages.
- */
-@Composable
-fun ThemeModeSegmentedControl(
-    selectedMode: Boolean?,
-    onModeSelected: (Boolean?) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val haptic = rememberAppHapticFeedback()
-    val trackShape = VittifyShapes.input
-    val indicatorShape = RoundedCornerShape(12.dp)
-
-    val options = listOf(
-        ThemeModeOption(null, stringResource(R.string.theme_system), Icons.Filled.AutoAwesome),
-        ThemeModeOption(false, stringResource(R.string.theme_light), Icons.Filled.LightMode),
-        ThemeModeOption(true, stringResource(R.string.theme_dark), Icons.Filled.DarkMode)
-    )
-
-    val selectedIndex = when (selectedMode) {
-        null -> 0
-        false -> 1
-        true -> 2
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(trackShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(
-                VittifySurface.platterBorder()?.let { Modifier.border(it, trackShape) }
-                    ?: Modifier.border(
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                        trackShape
-                    )
-            )
-            .padding(4.dp)
-    ) {
-        val tabWidth = maxWidth / options.size
-
-        val indicatorOffset by animateDpAsState(
-            targetValue = tabWidth * selectedIndex,
-            animationSpec = AppearanceSprings.BankCardBouncyDp,
-            label = "theme_mode_indicator"
-        )
-
-        // Sliding indicator squircle
-        Box(
-            modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(tabWidth)
-                .height(44.dp)
-                .clip(indicatorShape)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)),
-                    indicatorShape
-                )
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-        ) {
-            options.forEachIndexed { index, option ->
-                val isSelected = selectedIndex == index
-
-                val tintColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                    label = "theme_mode_tint_${option.label}"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.12f else 1.0f,
-                    animationSpec = AppearanceSprings.BankCardBouncyFloat,
-                    label = "theme_mode_icon_scale_${option.label}"
-                )
-                val iconRotation by animateFloatAsState(
-                    targetValue = if (isSelected) 0f else -10f,
-                    animationSpec = AppearanceSprings.BankCardBouncyFloat,
-                    label = "theme_mode_icon_rot_${option.label}"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(indicatorShape)
-                        .springPress(targetScale = 0.96f) {
-                            if (!isSelected) {
-                                haptic.click()
-                                onModeSelected(option.mode)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .defaultMinSize(minHeight = sizes.fabSize)
+                            .clip(shapes.button)
+                            .semantics {
+                                role = Role.Tab
+                                selected = isSelected
                             }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = option.icon,
-                            contentDescription = null,
-                            tint = tintColor,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                    rotationZ = iconRotation
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {
+                                if (!isSelected) {
+                                    haptic.selection()
+                                    onTabSelected(idx)
                                 }
-                        )
+                            }
+                            .padding(horizontal = spacing.tight, vertical = spacing.tight),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(spacing.micro, Alignment.CenterVertically)
+                    ) {
+                        if (icon != null) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(sizes.iconSm)
+                            )
+                        }
                         Text(
-                            text = option.label,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = formattedLabel,
+                            style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = tintColor
+                            color = contentColor,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -397,16 +270,33 @@ fun ThemeModeSegmentedControl(
     }
 }
 
-data class ThemeModeOption(
-    val mode: Boolean?,
-    val label: String,
-    val icon: ImageVector
-)
+@Composable
+fun ThemeModeSegmentedControl(
+    selectedMode: Boolean?,
+    onModeSelected: (Boolean?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val systemLabel = stringResource(R.string.theme_system)
+    val lightLabel = stringResource(R.string.theme_light)
+    val darkLabel = stringResource(R.string.theme_dark)
 
-/**
- * 2-Way Squircle Switch (e.g. Dynamic vs Curated or Floating vs Standard).
- * Features a sliding indicator squircle with refined spring tactile feel.
- */
+    val options = remember(systemLabel, lightLabel, darkLabel) {
+        persistentListOf(
+            VittifySwitcherOption<Boolean?>(null, systemLabel, Icons.Rounded.AutoAwesome),
+            VittifySwitcherOption<Boolean?>(false, lightLabel, Icons.Rounded.LightMode),
+            VittifySwitcherOption<Boolean?>(true, darkLabel, Icons.Rounded.DarkMode)
+        )
+    }
+
+    VittifySegmentedSwitcher(
+        options = options,
+        selected = selectedMode,
+        onSelect = onModeSelected,
+        style = VittifySwitcherStyle.Standard,
+        modifier = modifier
+    )
+}
+
 @Composable
 fun TwoWaySegmentedPill(
     firstOption: String,
@@ -418,144 +308,22 @@ fun TwoWaySegmentedPill(
     firstIcon: ImageVector? = null,
     secondIcon: ImageVector? = null
 ) {
-    val haptic = rememberAppHapticFeedback()
-    val trackShape = VittifyShapes.input
-    val indicatorShape = RoundedCornerShape(12.dp)
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(trackShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .then(
-                VittifySurface.platterBorder()?.let { Modifier.border(it, trackShape) }
-                    ?: Modifier.border(
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                        trackShape
-                    )
-            )
-            .padding(4.dp)
-    ) {
-        val tabWidth = maxWidth / 2
-
-        val indicatorOffset by animateDpAsState(
-            targetValue = if (isFirstSelected) 0.dp else tabWidth,
-            animationSpec = AppearanceSprings.BankCardBouncyDp,
-            label = "twoway_indicator"
+    val options = remember(firstOption, secondOption, firstIcon, secondIcon) {
+        persistentListOf(
+            VittifySwitcherOption(true, firstOption, firstIcon),
+            VittifySwitcherOption(false, secondOption, secondIcon)
         )
-
-        // Sliding indicator squircle
-        Box(
-            modifier = Modifier
-                .offset(x = indicatorOffset)
-                .width(tabWidth)
-                .height(42.dp)
-                .clip(indicatorShape)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)),
-                    indicatorShape
-                )
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-        ) {
-            // First option
-            val firstContent by animateColorAsState(
-                targetValue = if (isFirstSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                label = "twoway_first_content"
-            )
-            val firstScale by animateFloatAsState(
-                targetValue = if (isFirstSelected) 1.03f else 1.0f,
-                animationSpec = AppearanceSprings.BankCardBouncyFloat,
-                label = "twoway_first_scale"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(indicatorShape)
-                    .springPress(targetScale = 0.96f) {
-                        if (!isFirstSelected) {
-                            haptic.click()
-                            onFirstSelected()
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = firstScale
-                        scaleY = firstScale
-                    }
-                ) {
-                    if (firstIcon != null) {
-                        Icon(firstIcon, null, modifier = Modifier.size(16.dp), tint = firstContent)
-                    }
-                    Text(
-                        text = firstOption,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (isFirstSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = firstContent
-                    )
-                }
-            }
-
-            // Second option
-            val secondContent by animateColorAsState(
-                targetValue = if (!isFirstSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                label = "twoway_second_content"
-            )
-            val secondScale by animateFloatAsState(
-                targetValue = if (!isFirstSelected) 1.03f else 1.0f,
-                animationSpec = AppearanceSprings.BankCardBouncyFloat,
-                label = "twoway_second_scale"
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(indicatorShape)
-                    .springPress(targetScale = 0.96f) {
-                        if (isFirstSelected) {
-                            haptic.click()
-                            onSecondSelected()
-                        }
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = secondScale
-                        scaleY = secondScale
-                    }
-                ) {
-                    if (secondIcon != null) {
-                        Icon(secondIcon, null, modifier = Modifier.size(16.dp), tint = secondContent)
-                    }
-                    Text(
-                        text = secondOption,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (!isFirstSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = secondContent
-                    )
-                }
-            }
-        }
     }
+
+    VittifySegmentedSwitcher(
+        options = options,
+        selected = isFirstSelected,
+        onSelect = { firstSelected -> if (firstSelected) onFirstSelected() else onSecondSelected() },
+        style = VittifySwitcherStyle.Standard,
+        modifier = modifier
+    )
 }
 
-/**
- * Refined Curated Palette Card for the grid and horizontal preview.
- * Includes bank-card bouncy spring scale on selection and animated check badge.
- */
 @Composable
 fun CuratedPaletteCard(
     accent: AccentColor,
@@ -564,111 +332,113 @@ fun CuratedPaletteCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    val haptic = rememberAppHapticFeedback()
+    val interactionSource = remember { MutableInteractionSource() }
+
     val name = getAccentThemeName(accent)
-    val color = getAccentColorForDisplay(accent, isDark)
-    val secondary = getSecondaryColorForDisplay(accent, isDark)
-    val tertiary = getTertiaryColorForDisplay(accent, isDark)
+    val primaryColor = getAccentColorForDisplay(accent, isDark)
+    val secondaryColor = getSecondaryColorForDisplay(accent, isDark)
+    val tertiaryColor = getTertiaryColorForDisplay(accent, isDark)
 
-    val shape = VittifyShapes.input
-    val defaultBorder = VittifySurface.platterBorder()
-        ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-    val border = if (isSelected) BorderStroke(2.dp, color) else defaultBorder
-    val cardScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.04f else 1.0f,
-        animationSpec = AppearanceSprings.BankCardBouncyFloat,
-        label = "palette_card_scale"
-    )
-
-    Box(
+    Surface(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
+            .vittifyPressScale(
+                interactionSource = interactionSource,
+                pressedScale = motion.cardPressScale,
+                reducedMotion = motion.reducedMotion
+            )
+            .clip(shapes.large)
+            .semantics {
+                role = Role.Button
+                selected = isSelected
             }
-            .clip(shape)
-            .background(
-                if (isSelected) color.copy(alpha = 0.12f)
-                else MaterialTheme.colorScheme.surfaceContainerHigh
-            )
-            .then(
-                Modifier.border(border, shape)
-            )
-            .springPress(targetScale = 0.94f) {
+            .clickable(interactionSource = interactionSource, indication = null) {
+                haptic.click()
                 onClick()
-            }
-            .padding(12.dp)
+            },
+        shape = shapes.large,
+        color = if (isSelected) {
+            primaryColor.copy(alpha = VittifyTheme.alpha.badgeContainer)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        border = BorderStroke(
+            width = if (isSelected) sizes.borderSelected else sizes.borderThin,
+            color = if (isSelected) primaryColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = VittifyTheme.alpha.divider)
+        )
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            modifier = Modifier.padding(spacing.compact),
+            verticalArrangement = Arrangement.spacedBy(spacing.tight)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isSelected) color else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconMd)
+                            .clip(shapes.pill)
+                            .background(primaryColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconMd)
+                            .clip(shapes.pill)
+                            .background(secondaryColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconMd)
+                            .clip(shapes.pill)
+                            .background(tertiaryColor)
+                    )
+                }
+
                 AnimatedVisibility(
                     visible = isSelected,
-                    enter = scaleIn(
-                        initialScale = 0f,
-                        animationSpec = AppearanceSprings.BankCardBouncyFloat
-                    ) + fadeIn(),
-                    exit = scaleOut(
-                        targetScale = 0f,
-                        animationSpec = AppearanceSprings.PressSpringFloat
-                    ) + fadeOut()
+                    enter = scaleIn() + fadeIn(),
+                    exit = scaleOut() + fadeOut()
                 ) {
-                    Icon(
-                        Icons.Rounded.Check,
-                        contentDescription = "Selected",
-                        tint = color,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(sizes.iconMd)
+                            .clip(shapes.pill)
+                            .background(primaryColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = if (primaryColor.luminance() > 0.5f) {
+                                MaterialTheme.colorScheme.scrim
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            },
+                            modifier = Modifier.size(sizes.iconXxs)
+                        )
+                    }
                 }
             }
 
-            // Dual tonal swatches
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(2f)
-                        .height(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(color)
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1.5f)
-                        .height(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(secondary)
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(16.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(tertiary)
-                )
-            }
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
-/**
- * App Logo Squircle Option with bank-card spring bounce.
- */
 @Composable
 fun AppLogoSquircleItem(
     name: String,
@@ -677,53 +447,77 @@ fun AppLogoSquircleItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val logoOuterShape = VittifyShapes.hero
-    val logoInnerShape = VittifyShapes.input
-    val logoScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.10f else 1.0f,
-        animationSpec = AppearanceSprings.BankCardBouncyFloat,
-        label = "logo_scale"
-    )
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    val haptic = rememberAppHapticFeedback()
+    val interactionSource = remember { MutableInteractionSource() }
 
     Column(
+        modifier = modifier
+            .width(sizes.avatarInnerLg)
+            .vittifyPressScale(
+                interactionSource = interactionSource,
+                pressedScale = motion.iconPressScale,
+                reducedMotion = motion.reducedMotion
+            )
+            .semantics {
+                role = Role.Button
+                selected = isSelected
+            }
+            .clickable(interactionSource = interactionSource, indication = null) {
+                haptic.click()
+                onClick()
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        modifier = modifier.padding(vertical = 4.dp)
+        verticalArrangement = Arrangement.spacedBy(spacing.tight)
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
-                .graphicsLayer {
-                    scaleX = logoScale
-                    scaleY = logoScale
-                }
-                .clip(logoOuterShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .then(
-                    if (isSelected) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, logoOuterShape)
-                    else {
-                        val stroke = VittifySurface.platterBorder()
-                            ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-                        Modifier.border(stroke, logoOuterShape)
-                    }
-                )
-                .springPress(targetScale = 0.90f) {
-                    onClick()
-                },
+                .size(sizes.avatarLg - spacing.compact)
+                .clip(shapes.hero)
+                .border(
+                    width = if (isSelected) sizes.borderSelected else sizes.borderThin,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = VittifyTheme.alpha.divider)
+                    },
+                    shape = shapes.hero
+                ),
             contentAlignment = Alignment.Center
         ) {
             Image(
-                painter = painterResource(id = drawableResId),
+                painter = painterResource(drawableResId),
                 contentDescription = name,
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(logoInnerShape)
+                    .fillMaxSize()
+                    .clip(shapes.hero)
             )
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(spacing.micro)
+                        .size(sizes.iconMd)
+                        .clip(shapes.pill)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(sizes.iconXxs)
+                    )
+                }
+            }
         }
 
         Text(
             text = name,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -732,86 +526,6 @@ fun AppLogoSquircleItem(
     }
 }
 
-/**
- * Typography Option Card with bank card bouncy spring.
- */
-@Composable
-fun FontOptionCard(
-    font: AppFont,
-    title: String,
-    subtitle: String,
-    fontFamily: FontFamily,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val shape = VittifyShapes.input
-    val defaultBorder = VittifySurface.platterBorder()
-        ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-    val border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else defaultBorder
-    val fontScale by animateFloatAsState(
-        targetValue = if (isSelected) 1.06f else 1.0f,
-        animationSpec = AppearanceSprings.BankCardBouncyFloat,
-        label = "font_scale"
-    )
-
-    Box(
-        modifier = modifier
-            .width(108.dp)
-            .height(84.dp)
-            .graphicsLayer {
-                scaleX = fontScale
-                scaleY = fontScale
-            }
-            .clip(shape)
-            .background(
-                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = VittifySurface.platterAlpha)
-                else MaterialTheme.colorScheme.surfaceContainerHigh
-            )
-            .then(
-                Modifier.border(border, shape)
-            )
-            .springPress(targetScale = 0.93f) {
-                onClick()
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(Spacing.xs)
-        ) {
-            Text(
-                text = "Aa",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                fontFamily = fontFamily,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                fontFamily = fontFamily,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-data class FontOptionItem(
-    val font: AppFont,
-    val nameRes: Int,
-    val subRes: Int,
-    val fontFamily: FontFamily
-)
-
-// Accent Color Theme Resolvers
-@Composable
 fun getAccentColorForDisplay(accent: AccentColor, isDark: Boolean): Color {
     return if (isDark) {
         when (accent) {
@@ -870,7 +584,6 @@ fun getAccentColorForDisplay(accent: AccentColor, isDark: Boolean): Color {
     }
 }
 
-@Composable
 fun getSecondaryColorForDisplay(accent: AccentColor, isDark: Boolean): Color {
     return if (isDark) {
         when (accent) {
@@ -929,7 +642,6 @@ fun getSecondaryColorForDisplay(accent: AccentColor, isDark: Boolean): Color {
     }
 }
 
-@Composable
 fun getTertiaryColorForDisplay(accent: AccentColor, isDark: Boolean): Color {
     return if (isDark) {
         when (accent) {

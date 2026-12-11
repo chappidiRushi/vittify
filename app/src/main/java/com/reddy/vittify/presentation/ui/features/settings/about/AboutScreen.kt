@@ -2,52 +2,55 @@ package com.reddy.vittify.presentation.ui.features.settings.about
 
 import android.content.Intent
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
-import com.reddy.vittify.presentation.navigation.LocalBottomNavPadding
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.BuildConfig
 import com.reddy.vittify.R
 import com.reddy.vittify.core.Constants
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.VittifySvgShape
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.features.settings.SettingsViewModel
-import com.reddy.vittify.presentation.ui.icons.*
-import com.reddy.vittify.presentation.ui.theme.*
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.features.update.UpdateViewModel
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AboutScreen(
     onNavigateBack: () -> Unit,
@@ -59,94 +62,56 @@ fun AboutScreen(
     onNavigateToTermsOfService: () -> Unit,
     onNavigateToCredits: () -> Unit,
     settingsViewModel: SettingsViewModel = hiltViewModel(),
-    updateViewModel: com.reddy.vittify.presentation.ui.features.update.UpdateViewModel = hiltViewModel(),
-    blurEffects: Boolean
+    updateViewModel: UpdateViewModel = hiltViewModel()
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
     val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val databaseVersion by settingsViewModel.databaseVersion.collectAsStateWithLifecycle()
+    val updateUiState by updateViewModel.uiState.collectAsStateWithLifecycle()
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.about),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent { onNavigateBack() } }
-            )
-        }
-    ) { paddingValues ->
-        val scrollState = rememberScrollState()
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .hazeSource(state = hazeState)
-                .overScrollVertical()
-                .verticalScroll(
-                    state = scrollState,
-                    flingBehavior = rememberOverscrollFlingBehavior { scrollState }
-                )
-                .padding(
-                    start = Dimensions.Padding.content,
-                    end = Dimensions.Padding.content,
-                    top = Dimensions.Padding.content + paddingValues.calculateTopPadding(),
-                    bottom = Dimensions.Padding.content + paddingValues.calculateBottomPadding() + LocalBottomNavPadding.current
-                ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            // App Info Section
+    AboutScaffold(
+        title = stringResource(R.string.about),
+        onNavigateBack = onNavigateBack
+    ) {
+        item(key = "app_identity") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = Dimensions.Padding.card),
+                    .padding(vertical = spacing.standard),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(104.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = VittifyShapes.hero
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                            shape = VittifyShapes.hero
-                        ),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    shape = shapes.hero,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.vittify),
                         contentDescription = stringResource(R.string.vittify_logo_cd),
-                        modifier = Modifier.size(76.dp)
+                        modifier = Modifier
+                            .padding(spacing.standard)
+                            .size(sizes.emptyIllustration)
                     )
                 }
-
-                Spacer(modifier = Modifier.height(Dimensions.Padding.content))
-
                 Text(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontWeight = FontWeight.Bold
                 )
-
                 Text(
-                    text = stringResource(R.string.version_format, BuildConfig.VERSION_NAME, settingsViewModel.databaseVersion),
+                    text = stringResource(R.string.version_format, BuildConfig.VERSION_NAME, databaseVersion),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
 
-            // Developer Item
-            AboutDeveloperItem(
-                title = stringResource(R.string.developed_by),
-                subtitle = "thegodscode@gmail.com",
+        item(key = "developer_row") {
+            VittifyListItem(
+                position = ListItemPosition.Single,
+                isHighlighted = true,
                 onClick = {
                     val intent = Intent(Intent.ACTION_SENDTO).apply {
                         data = "mailto:thegodscode@gmail.com".toUri()
@@ -154,194 +119,181 @@ fun AboutScreen(
                     }
                     context.startActivity(Intent.createChooser(intent, "Send Email"))
                 },
-                position = ListItemPosition.Single,
                 leading = {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = VittifySvgShape.COOKIE_8.composeShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Iconax.CodeCircle,
-                            contentDescription = stringResource(R.string.lead_developer_cd),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Code),
+                        tone = VittifyBadgeTone.BLUE,
+                        badgeShape = VittifyBadgeShape.Flower,
+                        contentDescription = stringResource(R.string.lead_developer_cd)
+                    )
                 },
+                headline = {
+                    Text(
+                        text = stringResource(R.string.developed_by),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                },
+                supporting = {
+                    Text(
+                        text = "thegodscode@gmail.com",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                trailing = {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             )
+        }
 
-            // Check for Updates Item
-            val updateUiState by updateViewModel.uiState.collectAsState()
-            AboutListItem(
+        item(key = "check_updates") {
+            AboutNavigationItem(
                 title = if (updateUiState.isChecking) "Checking for updates..." else "Check for updates",
                 subtitle = if (BuildConfig.IS_BETA) "Beta track • v${BuildConfig.VERSION_NAME}" else "Stable track • v${BuildConfig.VERSION_NAME}",
                 icon = if (BuildConfig.IS_BETA) Icons.Rounded.RocketLaunch else Icons.Rounded.SystemUpdate,
-                iconColor = if (BuildConfig.IS_BETA) purple_dark else blue_dark,
-                iconBackground = if (BuildConfig.IS_BETA) purple_light else blue_light,
-                iconShape = VittifySvgShape.STAR_8.composeShape,
-                onClick = {
-                    updateViewModel.checkForUpdate(isManualCheck = true)
-                },
-                position = ListItemPosition.Single
+                tone = if (BuildConfig.IS_BETA) VittifyBadgeTone.PURPLE else VittifyBadgeTone.BLUE,
+                shape = VittifyBadgeShape.Flower,
+                position = ListItemPosition.Single,
+                onClick = { updateViewModel.checkForUpdate(isManualCheck = true) }
             )
+        }
 
-            // Connect Section (Website and Discord disabled for now; GitHub to current repo)
-            Column(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                AboutListItem(
-                    title = stringResource(R.string.github),
-                    subtitle = "chappidiRushi/vittify",
-                    icon = Iconax.Github,
-                    iconColor = green_dark,
-                    iconBackground = green_light,
-                    iconShape = VittifySvgShape.SCALLOP_12.composeShape,
-                    isLink = true,
-                    onClick = {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Constants.Links.GITHUB_URL.toUri()
-                        )
-                        context.startActivity(intent)
-                    },
-                    position = ListItemPosition.Single
-                )
-            }
+        item(key = "github_repo") {
+            AboutNavigationItem(
+                title = stringResource(R.string.github),
+                subtitle = "chappidiRushi/vittify",
+                icon = Icons.Rounded.Code,
+                tone = VittifyBadgeTone.GREEN,
+                shape = VittifyBadgeShape.Scallop,
+                isExternalLink = true,
+                position = ListItemPosition.Single,
+                onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Constants.Links.GITHUB_URL.toUri()))
+                }
+            )
+        }
 
-            // Help & Resources Section
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
-            ) {
-                AboutListItem(
+        item(key = "help_resources_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+                AboutNavigationItem(
                     title = stringResource(R.string.faq),
                     subtitle = stringResource(R.string.faq_desc),
-                    icon = Iconax.MessageQuestion,
-                    iconColor = orange_dark,
-                    iconBackground = orange_light,
-                    iconShape = VittifySvgShape.PENTAGON.composeShape,
-                    onClick = onNavigateToFaq,
-                    position = ListItemPosition.Top
+                    icon = Icons.AutoMirrored.Rounded.HelpOutline,
+                    tone = VittifyBadgeTone.ORANGE,
+                    shape = VittifyBadgeShape.Pentagon,
+                    position = ListItemPosition.Top,
+                    onClick = onNavigateToFaq
                 )
-
-                AboutListItem(
+                AboutNavigationItem(
                     title = stringResource(R.string.guides),
                     subtitle = stringResource(R.string.guides_desc),
-                    icon = Iconax.DocumentText2,
-                    iconColor = purple_dark,
-                    iconBackground = purple_light,
-                    iconShape = VittifySvgShape.TILTED_PILL.composeShape,
-                    onClick = onNavigateToGuides,
-                    position = ListItemPosition.Middle
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                    tone = VittifyBadgeTone.PURPLE,
+                    shape = VittifyBadgeShape.TiltedOval,
+                    position = ListItemPosition.Middle,
+                    onClick = onNavigateToGuides
                 )
-
-                AboutListItem(
+                AboutNavigationItem(
                     title = stringResource(R.string.report_bug),
                     subtitle = stringResource(R.string.report_bug_desc),
-                    icon = Iconax.Ghost,
-                    iconColor = red_dark,
-                    iconBackground = red_light,
-                    iconShape = VittifySvgShape.STAR_8.composeShape,
-                    isLink = true,
+                    icon = Icons.Rounded.BugReport,
+                    tone = VittifyBadgeTone.RED,
+                    shape = VittifyBadgeShape.Flower,
+                    isExternalLink = true,
+                    position = ListItemPosition.Bottom,
                     onClick = {
-                        val intent = Intent(
-                            Intent.ACTION_VIEW,
-                            Constants.Links.REPORT_BUG_URL.toUri()
-                        )
-                        context.startActivity(intent)
-                    },
-                    position = ListItemPosition.Bottom
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Constants.Links.REPORT_BUG_URL.toUri()))
+                    }
                 )
             }
+        }
 
-            // Legal & About Details Section
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
-            ) {
-                AboutListItem(
+        item(key = "legal_details_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+                AboutNavigationItem(
                     title = stringResource(R.string.privacy_policy),
                     subtitle = stringResource(R.string.privacy_policy_desc),
-                    icon = Iconax.SecuritySafe,
-                    iconColor = green_dark,
-                    iconBackground = green_light,
-                    iconShape = VittifySvgShape.CLOVER_4.composeShape,
-                    onClick = onNavigateToPrivacyPolicy,
-                    position = ListItemPosition.Top
+                    icon = Icons.Rounded.Security,
+                    tone = VittifyBadgeTone.GREEN,
+                    shape = VittifyBadgeShape.Clover,
+                    position = ListItemPosition.Top,
+                    onClick = onNavigateToPrivacyPolicy
                 )
-
-                AboutListItem(
+                AboutNavigationItem(
                     title = stringResource(R.string.terms_of_service),
                     subtitle = stringResource(R.string.terms_of_service_desc),
-                    icon = Iconax.DocumentText2,
-                    iconColor = cyan_dark,
-                    iconBackground = cyan_light,
-                    iconShape = VittifySvgShape.TILTED_OVAL.composeShape,
-                    onClick = onNavigateToTermsOfService,
-                    position = ListItemPosition.Middle
+                    icon = Icons.Rounded.Description,
+                    tone = VittifyBadgeTone.CYAN,
+                    shape = VittifyBadgeShape.TiltedOval,
+                    position = ListItemPosition.Middle,
+                    onClick = onNavigateToTermsOfService
                 )
-
-                AboutListItem(
+                AboutNavigationItem(
                     title = stringResource(R.string.licenses),
                     subtitle = stringResource(R.string.licenses_desc),
-                    icon = Iconax.Status,
-                    iconColor = orange_dark,
-                    iconBackground = orange_light,
-                    iconShape = VittifySvgShape.SCALLOP_12.composeShape,
-                    onClick = onNavigateToLicenses,
-                    position = ListItemPosition.Middle
+                    icon = Icons.Rounded.Gavel,
+                    tone = VittifyBadgeTone.ORANGE,
+                    shape = VittifyBadgeShape.Scallop,
+                    position = ListItemPosition.Middle,
+                    onClick = onNavigateToLicenses
                 )
-
-                AboutListItem(
+                AboutNavigationItem(
                     title = stringResource(R.string.credits),
                     subtitle = stringResource(R.string.credits_desc),
                     icon = Icons.Rounded.Favorite,
-                    iconColor = red_dark,
-                    iconBackground = red_light,
-                    iconShape = VittifySvgShape.COOKIE_8.composeShape,
-                    onClick = onNavigateToCredits,
-                    position = ListItemPosition.Bottom
+                    tone = VittifyBadgeTone.RED,
+                    shape = VittifyBadgeShape.Flower,
+                    position = ListItemPosition.Bottom,
+                    onClick = onNavigateToCredits
                 )
             }
+        }
 
-            Spacer(modifier = Modifier.height(Dimensions.Padding.card))
-
+        item(key = "built_with_love") {
             Text(
                 text = stringResource(R.string.built_with_love),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface.copy(0.5f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().navigationBarsPadding()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = spacing.compact)
             )
         }
     }
 }
 
 @Composable
-fun AboutListItem(
+private fun AboutNavigationItem(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    iconColor: Color,
-    iconBackground: Color,
-    iconShape: Shape = CircleShape,
+    tone: VittifyBadgeTone,
+    shape: VittifyBadgeShape,
+    position: ListItemPosition,
     onClick: () -> Unit,
-    isLink: Boolean = false,
-    position: ListItemPosition = ListItemPosition.Middle,
-    textColor: Color = MaterialTheme.colorScheme.onSurface
+    isExternalLink: Boolean = false
 ) {
-    ListItem(
+    VittifyListItem(
+        position = position,
+        onClick = onClick,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(icon),
+                tone = tone,
+                badgeShape = shape
+            )
+        },
         headline = {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = textColor
+                fontWeight = FontWeight.Medium
             )
         },
         supporting = {
@@ -351,73 +303,12 @@ fun AboutListItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         },
-        leading = {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(
-                        color = iconBackground,
-                        shape = iconShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconColor,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        },
         trailing = {
             Icon(
-                if (isLink) Iconax.ExportArrow02 else Icons.Rounded.ChevronRight,
+                imageVector = if (isExternalLink) Icons.AutoMirrored.Rounded.OpenInNew else Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        },
-        onClick = onClick,
-        shape = position.toShape(),
-        padding = PaddingValues(0.dp)
+        }
     )
 }
-
-@Composable
-fun AboutDeveloperItem(
-    title: String,
-    subtitle: String,
-    leading: @Composable () -> Unit,
-    onClick: () -> Unit,
-    position: ListItemPosition = ListItemPosition.Middle,
-) {
-    ListItem(
-        headline = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        },
-        supporting = {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(0.7f)
-            )
-        },
-        leading = leading,
-        trailing = {
-            Icon(
-                Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        onClick = onClick,
-        shape = position.toShape(),
-        padding = PaddingValues(0.dp),
-        listColor = MaterialTheme.colorScheme.primaryContainer
-    )
-}
-

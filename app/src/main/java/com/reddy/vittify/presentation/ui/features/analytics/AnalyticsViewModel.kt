@@ -1,10 +1,17 @@
 package com.reddy.vittify.presentation.ui.features.analytics
 
-
+import android.content.Context
 import android.util.Log
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Category
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.R
+import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
+import com.reddy.vittify.data.database.entity.CategoryEntity
+import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
@@ -12,64 +19,106 @@ import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.data.sync.model.CoupleViewState
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
 import com.reddy.vittify.presentation.common.TimePeriod
 import com.reddy.vittify.presentation.common.TransactionTypeFilter
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.getDateRangeForPeriod
-import com.reddy.vittify.presentation.ui.components.BalancePoint
+import com.reddy.vittify.presentation.common.icons.CategoryMapping
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartBar
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
+import com.reddy.vittify.presentation.ui.components.financial.TransactionRowUiModel
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyTransactionBadge
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.utils.CurrencyUtils
+import com.reddy.vittify.utils.IconResolutionUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
-import com.reddy.vittify.data.currency.CurrencyConversionService
-import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
-import com.reddy.vittify.data.sync.ViewMode
-import com.reddy.vittify.data.sync.model.coupleViewState
-import com.reddy.vittify.data.sync.model.filterByViewMode
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class AnalyticsViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
-    private val categoryRepository: CategoryRepository,
-    private val subcategoryRepository: SubcategoryRepository,
-    private val accountBalanceRepository: AccountBalanceRepository,
-    private val currencyRepository: CurrencyRepository,
+    categoryRepository: CategoryRepository,
+    subcategoryRepository: SubcategoryRepository,
+    accountBalanceRepository: AccountBalanceRepository,
+    currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
     private val p2pPreferences: P2pSyncPreferencesRepository,
-    private val savedStateHandle: SavedStateHandle
+    private val savedStateHandle: SavedStateHandle,
+    @ApplicationContext private val context: Context
 ) : ViewModel() {
-    
+
+    private data class TrendAggregation(
+        val points: ImmutableList<VittifyChartPoint>,
+        val bars: ImmutableList<VittifyChartBar>,
+        val heatmapCounts: ImmutableMap<LocalDate, Int>,
+        val heatmapIntensity: ImmutableMap<LocalDate, Float>,
+        val heatmapWeeks: Int,
+        val heatmapEndDate: LocalDate
+    )
+
+    private val avgLabel by lazy { context.getString(R.string.average) }
+    private val topCategoryLabel by lazy { "Top Category" }
+
+    private val dayLabelFormatter = DateTimeFormatter.ofPattern("d")
+    private val monthLabelFormatter = DateTimeFormatter.ofPattern("MMM")
+    private val yearLabelFormatter = DateTimeFormatter.ofPattern("yyyy")
+
     private val _selectedPeriod = MutableStateFlow(TimePeriod.THIS_MONTH)
     val selectedPeriod: StateFlow<TimePeriod> = _selectedPeriod.asStateFlow()
-    
+
     private val _transactionTypeFilter = MutableStateFlow<Set<TransactionTypeFilter>>(setOf(TransactionTypeFilter.EXPENSE))
     val transactionTypeFilter: StateFlow<Set<TransactionTypeFilter>> = _transactionTypeFilter.asStateFlow()
 
     private val _selectedCurrency = MutableStateFlow<String?>(null)
     val selectedCurrency: StateFlow<String?> = _selectedCurrency.asStateFlow()
 
-    init {
-        viewModelScope.launch {
-            var lastBaseCurrency: String? = null
-            currencyRepository.effectiveBaseCurrencyCode.collectLatest { effectiveCurrency ->
-                if (lastBaseCurrency == null || effectiveCurrency != lastBaseCurrency) {
-                    // Do not auto-select. Default is null to show "All"
-                    lastBaseCurrency = effectiveCurrency
-                }
-            }
-        }
-    }
-
-    // Store custom date range as epoch days to survive process death
-    // Stored as Pair<Long, Long> (startEpochDay, endEpochDay) in SavedStateHandle
     private val _customDateRangeEpochDays = savedStateHandle.getStateFlow<Pair<Long, Long>?>("customDateRange", null)
 
-    // Expose as LocalDate pair for convenience
     val customDateRange: StateFlow<Pair<LocalDate, LocalDate>?> = _customDateRangeEpochDays
         .map { epochDays ->
             epochDays?.let { (startEpochDay, endEpochDay) ->
@@ -82,17 +131,15 @@ class AnalyticsViewModel @Inject constructor(
             initialValue = null
         )
 
-    private val _availableCurrencies = MutableStateFlow<List<String>>(emptyList())
-    val availableCurrencies: StateFlow<List<String>> = _availableCurrencies.asStateFlow()
+    private val categoriesMapFlow = categoryRepository.getAllCategories()
+        .distinctUntilChanged()
+        .map { list -> list.associateBy { it.name } }
+        .flowOn(Dispatchers.Default)
 
-    val categoriesMap = categoryRepository.getAllCategories()
-        .map { cats -> cats.associateBy { it.name } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-
-    val subcategoriesMap = subcategoryRepository.getAllSubcategories()
-        .map { subcats -> subcats.associateBy { it.name } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
-
+    private val subcategoriesMapFlow = subcategoryRepository.getAllSubcategories()
+        .distinctUntilChanged()
+        .map { list -> list.associateBy { it.name } }
+        .flowOn(Dispatchers.Default)
 
     private val filterStateFlow = combine(
         _selectedPeriod,
@@ -102,394 +149,570 @@ class AnalyticsViewModel @Inject constructor(
     ) { period, customRange, typeFilter, currency ->
         FilterState(period, customRange, typeFilter, currency)
     }
+        .debounce(16)
+        .distinctUntilChanged()
 
-    private data class AnalyticsCombinedData(
-        val filterState: FilterState,
-        val accounts: List<com.reddy.vittify.data.database.entity.AccountBalanceEntity>,
-        val allAccounts: List<com.reddy.vittify.data.database.entity.AccountBalanceEntity>,
-        val baseCurrency: String,
-        val coupleState: com.reddy.vittify.data.sync.model.CoupleViewState,
-        val myDeviceId: String
+    private val _uiState = MutableStateFlow(
+        AnalyticsUiState(
+            isLoading = true,
+            isCoupleTrackingEnabled = p2pPreferences.isCoupleTrackingEnabled(),
+            activeViewMode = p2pPreferences.getActiveViewMode(),
+            partnerName = p2pPreferences.getPartnerName(),
+            myDeviceId = p2pPreferences.getDeviceId()
+        )
     )
+    val uiState: StateFlow<AnalyticsUiState> = _uiState.asStateFlow()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val uiState: StateFlow<AnalyticsUiState> = combine(
-        filterStateFlow,
-        accountBalanceRepository.getAllLatestBalances(),
-        currencyRepository.effectiveBaseCurrencyCode,
-        p2pPreferences.coupleViewState,
-        currencyConversionService.rateChangeTrigger
-    ) { filterState, allAccounts, baseCurrency, coupleState, _ ->
-        val myDeviceId = p2pPreferences.getDeviceId()
-        val filteredAccounts = allAccounts.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
-        AnalyticsCombinedData(filterState, filteredAccounts, allAccounts, baseCurrency, coupleState, myDeviceId)
-    }.flatMapLatest { data ->
-        val accountsMap = data.accounts.associateBy { it.id.toString() }
-        val accountOwnerMap = data.allAccounts.associate { it.id to it.ownerId }
-        val accountLast4OwnerMap = data.allAccounts.filter { it.ownerId.isNotBlank() }.associate { it.accountLast4 to it.ownerId }
-
-        val dateRange = if (data.filterState.period == TimePeriod.CUSTOM) {
-            val customRange = data.filterState.customRange
-            if (customRange == null) {
-                Log.e("AnalyticsViewModel",
-                    "CUSTOM period selected but no date range set - falling back to THIS_MONTH")
-                // Auto-correct the invalid state
-                _selectedPeriod.value = TimePeriod.THIS_MONTH
-                getDateRangeForPeriod(TimePeriod.THIS_MONTH)
+    init {
+        combine(
+            filterStateFlow,
+            accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
+            currencyRepository.effectiveBaseCurrencyCode.distinctUntilChanged(),
+            p2pPreferences.coupleViewState,
+            currencyConversionService.rateChangeTrigger
+        ) { filterState, allAccounts, baseCurrency, coupleState, _ ->
+            QuadData(filterState, allAccounts, baseCurrency, coupleState)
+        }.flatMapLatest { (filterState, allAccounts, baseCurrency, coupleState) ->
+            val dateRange = if (filterState.period == TimePeriod.CUSTOM) {
+                filterState.customRange ?: run {
+                    Log.e(
+                        "AnalyticsViewModel",
+                        "CUSTOM period selected but no date range set - falling back to THIS_MONTH"
+                    )
+                    _selectedPeriod.value = TimePeriod.THIS_MONTH
+                    getDateRangeForPeriod(TimePeriod.THIS_MONTH)
+                }
             } else {
-                customRange
+                getDateRangeForPeriod(filterState.period)
             }
-        } else {
-            getDateRangeForPeriod(data.filterState.period)
-        }
 
-        if (dateRange == null) {
-            // No valid date range, return empty state
-            flowOf(AnalyticsUiState(
-                isLoading = false,
-                isCoupleTrackingEnabled = data.coupleState.coupleEnabled,
-                activeViewMode = data.coupleState.viewMode,
-                partnerName = data.coupleState.partnerName,
-                myDeviceId = data.myDeviceId
-            ))
-        } else {
-            // First load all transactions for the date range filtered by couple view mode
-            transactionRepository.getTransactionsBetweenDates(
-                startDate = dateRange.first,
-                endDate = dateRange.second
-            ).map { list ->
-                list.filterByViewMode(data.coupleState.viewMode, data.coupleState.coupleEnabled, data.myDeviceId, data.coupleState.partnerDeviceId) { it.ownerId }
-                list.filterByViewMode(data.coupleState.viewMode, data.coupleState.coupleEnabled, data.myDeviceId, data.coupleState.partnerDeviceId) { tx ->
-                    tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
-                        ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
-                        ?: tx.ownerId
-                }
-            }.flatMapLatest { allTransactions: List<TransactionEntity> ->
-                // Update available currencies using standard sorting (INR first, then alphabetical)
-                val allCurrencies = CurrencyUtils.sortCurrencies(
-                    allTransactions.map { it.currency }.distinct()
+            if (dateRange == null) {
+                flowOf(
+                    AnalyticsUiState(
+                        isLoading = false,
+                        isCoupleTrackingEnabled = coupleState.coupleEnabled,
+                        activeViewMode = coupleState.viewMode,
+                        partnerName = coupleState.partnerName,
+                        myDeviceId = p2pPreferences.getDeviceId(),
+                        baseCurrency = baseCurrency,
+                        currency = baseCurrency
+                    )
                 )
-                _availableCurrencies.value = allCurrencies
-
-                val currentSelectedCurrency = data.filterState.currency
-                if (currentSelectedCurrency != null && !allCurrencies.contains(currentSelectedCurrency) && allCurrencies.isNotEmpty()) {
-                    _selectedCurrency.value = null
+            } else {
+                combine(
+                    transactionRepository.getTransactionsBetweenDates(dateRange.first, dateRange.second)
+                        .distinctUntilChanged(),
+                    categoriesMapFlow,
+                    subcategoriesMapFlow
+                ) { rawTransactions, categoriesMap, subcategoriesMap ->
+                    Triple(rawTransactions, categoriesMap, subcategoriesMap)
+                }.mapLatest { (rawTransactions, categoriesMap, subcategoriesMap) ->
+                    computeAnalyticsUiState(
+                        rawTransactions = rawTransactions,
+                        allAccounts = allAccounts,
+                        categoriesMap = categoriesMap,
+                        subcategoriesMap = subcategoriesMap,
+                        filterState = filterState,
+                        dateRange = dateRange,
+                        baseCurrency = baseCurrency,
+                        coupleState = coupleState
+                    )
                 }
-
-                // Use database-level filtering for better performance
-                // Convert TransactionTypeFilter to TransactionType for memory filtering
-                val dbTransactionTypes = data.filterState.typeFilter.mapNotNull { type ->
-                    when (type) {
-                        TransactionTypeFilter.ALL -> null
-                        TransactionTypeFilter.INCOME -> TransactionType.INCOME
-                        TransactionTypeFilter.EXPENSE -> TransactionType.EXPENSE
-                        TransactionTypeFilter.CREDIT -> TransactionType.CREDIT
-                        TransactionTypeFilter.TRANSFER -> TransactionType.TRANSFER
-                        TransactionTypeFilter.INVESTMENT -> TransactionType.INVESTMENT
-                    }
-                }.toSet()
-
-                // Filter transactions from already view-mode-filtered list
-                val typeFiltered = if (data.filterState.typeFilter.contains(TransactionTypeFilter.ALL)) {
-                    allTransactions
-                } else {
-                    allTransactions.filter { it.transactionType in dbTransactionTypes }
-                }
-
-                // Fetch items for the filtered transactions
-                val transactionIds = typeFiltered.map { it.id }
-
-                flow {
-                    val allItems = if (transactionIds.isNotEmpty()) {
-                        transactionRepository.getItemsForTransactions(transactionIds)
-                    } else emptyList()
-                    val itemsByTransactionId = allItems.groupBy { it.transactionId }
-
-                    val targetCurrency = data.filterState.currency ?: data.baseCurrency
-
-                    // Expand transactions into items
-                    val expandedItems = typeFiltered.flatMap { tx ->
-                        val items = itemsByTransactionId[tx.id]
-                        if (!items.isNullOrEmpty()) {
-                            items.map { item ->
-                                tx.copy(
-                                    amount = item.amount,
-                                    category = item.category,
-                                    subcategory = item.subcategory
-                                )
-                            }
-                        } else {
-                            listOf(tx)
-                        }
-                    }
-
-                    // If a specific currency is chosen, filter down to it. Otherwise, keep all.
-                    val currencyTargetList = if (data.filterState.currency != null) {
-                        expandedItems.filter { it.currency == data.filterState.currency }
-                    } else {
-                        expandedItems
-                    }
-
-                    // Convert all transaction amounts to the target currency
-                    val convertedList = currencyTargetList.map { tx ->
-                        if (tx.currency != targetCurrency) {
-                            val convertedAmt = currencyConversionService.convertAmount(tx.amount, tx.currency, targetCurrency) ?: tx.amount
-                            tx.copy(amount = convertedAmt, currency = targetCurrency)
-                        } else {
-                            tx
-                        }
-                    }
-                    emit(convertedList)
-                }
-            }.map { filteredTransactions: List<TransactionEntity> ->
-
-                // Calculate total precisely
-                val totalSpending = filteredTransactions.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-
-                // Group by category
-                val categoryBreakdown = filteredTransactions
-                    .groupBy { it.category ?: "Miscellaneous" }
-                    .map { (categoryName, txns) ->
-                        val categoryTotal = txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-                        CategoryData(
-                            name = categoryName,
-                            amount = categoryTotal,
-                            percentage = if (totalSpending.signum() > 0) {
-                                (categoryTotal.divide(totalSpending, 4, RoundingMode.HALF_UP).multiply(BigDecimal(100))).toFloat()
-                            } else 0f,
-                            transactionCount = txns.size
-                        )
-                    }
-                    .sortedByDescending { it.amount }
-
-                // Group by merchant
-                val merchantBreakdown = filteredTransactions
-                    .groupBy { it.merchantName }
-                    .mapValues { (merchant, txns) ->
-                        val primaryCategory = txns.groupBy { it.category }.maxByOrNull { it.value.size }?.key
-                        val primarySubcategory = txns.groupBy { it.subcategory }.maxByOrNull { it.value.size }?.key
-                        val firstTxn = txns.firstOrNull()
-                        val accountIconName = firstTxn?.accountId?.let { accountsMap[it]?.iconName }
-
-                        MerchantData(
-                            name = merchant,
-                            amount = txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) },
-                            transactionCount = txns.size,
-                            isSubscription = txns.any { it.isRecurring },
-                            categoryName = primaryCategory,
-                            subcategoryName = primarySubcategory,
-                            accountIconName = accountIconName
-                        )
-                    }
-                    .values
-                    .sortedByDescending { it.amount }
-                    .take(10) // Top 10 merchants
-
-                // Calculate average amount
-                val averageAmount = if (filteredTransactions.isNotEmpty()) {
-                    totalSpending.divide(BigDecimal(filteredTransactions.size), 2, RoundingMode.HALF_UP)
-                } else {
-                    BigDecimal.ZERO
-                }
-
-                // Get top category info
-                val topCategory = categoryBreakdown.firstOrNull()
-
-                // Calculate converted totals for top merchants if needed
-                val currentCurrency = data.filterState.currency
-                val merchantConversions = if (currentCurrency != null && currentCurrency != data.baseCurrency) {
-                    merchantBreakdown.associate { merchant ->
-                        merchant.name to (currencyConversionService.convertAmount(
-                            merchant.amount,
-                            currentCurrency,
-                            data.baseCurrency
-                        ) ?: merchant.amount)
-                    }
-                } else emptyMap()
-
-                AnalyticsUiState(
-                    totalSpending = totalSpending,
-                    categoryBreakdown = categoryBreakdown,
-                    topMerchants = merchantBreakdown,
-                    transactionCount = filteredTransactions.size,
-                    averageAmount = averageAmount,
-                    topCategory = topCategory?.name,
-                    topCategoryPercentage = topCategory?.percentage ?: 0f,
-                    currency = data.filterState.currency ?: data.baseCurrency,
-                    baseCurrency = data.baseCurrency,
-                    isLoading = false,
-                    spendingTrend = calculateSpendingTrend(filteredTransactions, dateRange.first, dateRange.second, data.filterState.currency ?: data.baseCurrency),
-                    convertedMerchantAmounts = merchantConversions,
-                    isCoupleTrackingEnabled = data.coupleState.coupleEnabled,
-                    activeViewMode = data.coupleState.viewMode,
-                    partnerName = data.coupleState.partnerName,
-                    myDeviceId = data.myDeviceId
-                )
             }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Lazily,
-        initialValue = AnalyticsUiState(isLoading = true)
+            .flowOn(Dispatchers.Default)
+            .conflate()
+            .onEach { computed -> _uiState.value = computed }
+            .launchIn(viewModelScope)
+    }
+
+    private data class QuadData(
+        val filterState: FilterState,
+        val allAccounts: List<AccountBalanceEntity>,
+        val baseCurrency: String,
+        val coupleState: CoupleViewState
     )
+
+    private suspend fun computeAnalyticsUiState(
+        rawTransactions: List<TransactionEntity>,
+        allAccounts: List<AccountBalanceEntity>,
+        categoriesMap: Map<String, CategoryEntity>,
+        subcategoriesMap: Map<String, SubcategoryEntity>,
+        filterState: FilterState,
+        dateRange: Pair<LocalDate, LocalDate>,
+        baseCurrency: String,
+        coupleState: CoupleViewState
+    ): AnalyticsUiState {
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val accountsById = allAccounts.associateBy { it.id }
+        val accountOwnerMap = allAccounts.associate { it.id to it.ownerId }
+        val accountLast4OwnerMap = allAccounts
+            .filter { it.ownerId.isNotBlank() }
+            .associate { it.accountLast4 to it.ownerId }
+
+        val viewModeFiltered = rawTransactions
+            .asSequence()
+            .filter { it.transactionType != TransactionType.BALANCE_UPDATE }
+            .toList()
+            .filterByViewMode(
+                coupleState.viewMode,
+                coupleState.coupleEnabled,
+                myDeviceId,
+                coupleState.partnerDeviceId
+            ) { tx ->
+                tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
+                    ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
+                    ?: tx.ownerId
+            }
+
+        val allCurrencies = CurrencyUtils.sortCurrencies(
+            viewModeFiltered.map { it.currency }.distinct()
+        ).toImmutableList()
+
+        val activeCurrencyFilter = filterState.currency?.takeIf {
+            allCurrencies.isEmpty() || it in allCurrencies
+        }
+        val displayCurrency = activeCurrencyFilter ?: baseCurrency
+
+        val dbTransactionTypes = filterState.typeFilter.mapNotNull { type ->
+            when (type) {
+                TransactionTypeFilter.ALL -> null
+                TransactionTypeFilter.INCOME -> TransactionType.INCOME
+                TransactionTypeFilter.EXPENSE -> TransactionType.EXPENSE
+                TransactionTypeFilter.CREDIT -> TransactionType.CREDIT
+                TransactionTypeFilter.TRANSFER -> TransactionType.TRANSFER
+                TransactionTypeFilter.INVESTMENT -> TransactionType.INVESTMENT
+            }
+        }.toSet()
+
+        val typeFiltered = if (filterState.typeFilter.contains(TransactionTypeFilter.ALL)) {
+            viewModeFiltered
+        } else {
+            viewModeFiltered.filter { it.transactionType in dbTransactionTypes }
+        }
+
+        val transactionIds = typeFiltered.map { it.id }
+        val allItems = if (transactionIds.isNotEmpty()) {
+            transactionRepository.getItemsForTransactions(transactionIds)
+        } else {
+            emptyList()
+        }
+        val itemsByTransactionId = allItems.groupBy { it.transactionId }
+
+        val expandedItems = typeFiltered.flatMap { tx ->
+            val items = itemsByTransactionId[tx.id]
+            if (!items.isNullOrEmpty()) {
+                items.map { item ->
+                    tx.copy(
+                        amount = item.amount,
+                        category = item.category,
+                        subcategory = item.subcategory
+                    )
+                }
+            } else {
+                listOf(tx)
+            }
+        }
+
+        val currencyTargetList = if (activeCurrencyFilter != null) {
+            expandedItems.filter { it.currency == activeCurrencyFilter }
+        } else {
+            expandedItems
+        }
+
+        // Resolve exchange rates once per distinct currency instead of per-transaction.
+        val foreignCurrencies = currencyTargetList
+            .asSequence()
+            .map { it.currency }
+            .distinct()
+            .filter { !it.equals(displayCurrency, ignoreCase = true) }
+            .toList()
+        val ratesByCurrency = foreignCurrencies.associateWith { currency ->
+            currencyConversionService.getExchangeRate(currency, displayCurrency)
+        }
+        val convertedTransactions = currencyTargetList.map { tx ->
+            if (!tx.currency.equals(displayCurrency, ignoreCase = true)) {
+                val rate = ratesByCurrency[tx.currency]
+                val convertedAmt = if (rate != null) {
+                    tx.amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
+                } else {
+                    tx.amount
+                }
+                tx.copy(amount = convertedAmt, currency = displayCurrency)
+            } else {
+                tx
+            }
+        }
+
+        val totalSpending = convertedTransactions.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
+        val dominantTone = dominantTone(filterState.typeFilter)
+        val totalDisplay = MoneyFormatter.format(
+            amount = totalSpending,
+            currencyCode = displayCurrency,
+            tone = dominantTone
+        )
+
+        val categoryBreakdown = convertedTransactions
+            .groupBy { it.category.ifBlank { "Miscellaneous" } }
+            .map { (categoryName, txns) ->
+                val categoryTotal = txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
+                val pct = if (totalSpending.signum() > 0) {
+                    categoryTotal.divide(totalSpending, 4, RoundingMode.HALF_UP)
+                        .multiply(BigDecimal(100))
+                        .toFloat()
+                } else {
+                    0f
+                }
+                CategoryData(
+                    name = categoryName,
+                    amount = categoryTotal,
+                    percentage = pct,
+                    transactionCount = txns.size
+                )
+            }
+            .sortedByDescending { it.amount }
+            .toImmutableList()
+
+        val categoryRows = categoryBreakdown.map { cat ->
+            val entity = categoriesMap[cat.name]
+            CategoryBreakdownUiModel(
+                name = cat.name,
+                amount = cat.amount,
+                percentage = cat.percentage,
+                percentageText = "${cat.percentage.roundToInt()}%",
+                money = MoneyFormatter.format(cat.amount, displayCurrency, dominantTone),
+                transactionCount = cat.transactionCount,
+                iconSpec = resolveCategoryIconSpec(cat.name, entity),
+                badgeTone = badgeToneForIndex(cat.name),
+                colorHex = entity?.color
+            )
+        }.toImmutableList()
+
+        val merchantRate = if (activeCurrencyFilter != null && !activeCurrencyFilter.equals(baseCurrency, ignoreCase = true)) {
+            currencyConversionService.getExchangeRate(activeCurrencyFilter, baseCurrency)
+        } else {
+            null
+        }
+
+        val topMerchants = convertedTransactions
+            .groupBy { it.merchantName }
+            .values
+            .map { txns ->
+                val merchant = txns.first().merchantName
+                val totalAmount = txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
+                val primaryCategory = txns.groupBy { it.category }.maxByOrNull { it.value.size }?.key
+                val primarySubcategory = txns.groupBy { it.subcategory }.maxByOrNull { it.value.size }?.key
+                val firstTxn = txns.first()
+                val accountEntity = firstTxn.accountId?.let { accountsById[it] }
+                val isSubscription = txns.any { it.isRecurring }
+                MerchantData(
+                    name = merchant,
+                    amount = totalAmount,
+                    transactionCount = txns.size,
+                    isSubscription = isSubscription,
+                    categoryName = primaryCategory,
+                    subcategoryName = primarySubcategory,
+                    accountIconName = accountEntity?.iconName
+                ) to accountEntity
+            }
+            .sortedByDescending { it.first.amount }
+            .take(10)
+            .mapIndexed { idx, (merchant, accountEntity) ->
+                val catEntity = merchant.categoryName?.let { categoriesMap[it] }
+                val subEntity = merchant.subcategoryName?.let { subcategoriesMap[it] }
+                val iconSpec = IconProvider.getIconForTransaction(
+                    context = context,
+                    merchantName = merchant.name,
+                    categoryEntity = catEntity,
+                    subcategoryEntity = subEntity,
+                    category = merchant.categoryName,
+                    subcategory = merchant.subcategoryName,
+                    accountIconResId = accountEntity?.iconResId ?: 0,
+                    accountIconName = merchant.accountIconName
+                ).toVittifyIconSpec()
+
+                val convertedMoney = merchantRate?.let { rate ->
+                    val convertedAmt = merchant.amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
+                    MoneyFormatter.format(convertedAmt, baseCurrency, dominantTone)
+                }
+
+                val countLabel = context.getString(R.string.transactions_format, merchant.transactionCount)
+                val subtitle = if (merchant.isSubscription) {
+                    "$countLabel • ${context.getString(R.string.subscription)}"
+                } else {
+                    countLabel
+                }
+                val badges = if (merchant.isSubscription) {
+                    persistentListOf(VittifyTransactionBadge.Recurring)
+                } else {
+                    persistentListOf()
+                }
+                MerchantBreakdownUiModel(
+                    name = merchant.name,
+                    rowModel = TransactionRowUiModel(
+                        id = idx.toLong(),
+                        merchantName = merchant.name,
+                        subtitle = subtitle,
+                        money = MoneyFormatter.format(merchant.amount, displayCurrency, dominantTone),
+                        iconSpec = iconSpec,
+                        badgeTone = badgeToneForIndex(merchant.categoryName ?: merchant.name),
+                        convertedMoney = convertedMoney,
+                        badges = badges
+                    )
+                )
+            }
+            .toImmutableList()
+
+        val averageAmount = if (convertedTransactions.isNotEmpty()) {
+            totalSpending.divide(BigDecimal(convertedTransactions.size), 2, RoundingMode.HALF_UP)
+        } else {
+            BigDecimal.ZERO
+        }
+        val topCategory = categoryBreakdown.firstOrNull()
+
+        val summaryStats = buildList {
+            add(
+                VittifyStatItem(
+                    label = avgLabel,
+                    money = MoneyFormatter.format(averageAmount, displayCurrency, FinancialTone.NEUTRAL)
+                )
+            )
+            add(
+                VittifyStatItem(
+                    label = topCategoryLabel,
+                    money = MoneyFormatter.format(
+                        amount = topCategory?.amount ?: BigDecimal.ZERO,
+                        currencyCode = displayCurrency,
+                        tone = dominantTone
+                    )
+                )
+            )
+        }.toImmutableList()
+
+        val trend = computeTrendAggregation(
+            transactions = convertedTransactions,
+            period = filterState.period,
+            startDate = dateRange.first,
+            endDate = dateRange.second
+        )
+
+        return AnalyticsUiState(
+            totalSpending = totalSpending,
+            totalDisplay = totalDisplay,
+            summaryStats = summaryStats,
+            categoryBreakdown = categoryBreakdown,
+            categoryRows = categoryRows,
+            topMerchants = topMerchants,
+            transactionCount = convertedTransactions.size,
+            averageAmount = averageAmount,
+            topCategory = topCategory?.name,
+            topCategoryPercentage = topCategory?.percentage ?: 0f,
+            currency = displayCurrency,
+            baseCurrency = baseCurrency,
+            availableCurrencies = allCurrencies,
+            isLoading = false,
+            chartPoints = trend.points,
+            chartBars = trend.bars,
+            heatmapCounts = trend.heatmapCounts,
+            heatmapIntensity = trend.heatmapIntensity,
+            heatmapWeeks = trend.heatmapWeeks,
+            heatmapEndDate = trend.heatmapEndDate,
+            isCoupleTrackingEnabled = coupleState.coupleEnabled,
+            activeViewMode = coupleState.viewMode,
+            partnerName = coupleState.partnerName,
+            myDeviceId = myDeviceId
+        )
+    }
+
+    private fun computeTrendAggregation(
+        transactions: List<TransactionEntity>,
+        period: TimePeriod,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): TrendAggregation {
+        val today = LocalDate.now()
+        val effectiveEndDate = minOf(endDate, today)
+        val daysInRange = ChronoUnit.DAYS.between(startDate, effectiveEndDate).coerceAtLeast(0L)
+        val yearsInRange = ChronoUnit.YEARS.between(startDate, effectiveEndDate).coerceAtLeast(0L)
+
+        val shouldAggregateByYear = (period == TimePeriod.ALL || period == TimePeriod.CUSTOM) && yearsInRange >= 2
+        val shouldAggregateByMonth = period == TimePeriod.CURRENT_FY ||
+            ((period == TimePeriod.ALL || period == TimePeriod.CUSTOM) && daysInRange > 31 && !shouldAggregateByYear)
+
+        val points = mutableListOf<VittifyChartPoint>()
+        val bars = mutableListOf<VittifyChartBar>()
+
+        // Single-pass daily sums for both line/bar daily mode and Canvas heatmap.
+        val dailyAmounts = HashMap<LocalDate, BigDecimal>(64)
+        val dailyCounts = HashMap<LocalDate, Int>(64)
+        var maxDailyAmount = BigDecimal.ZERO
+        for (tx in transactions) {
+            val d = tx.dateTime.toLocalDate()
+            val updated = (dailyAmounts[d] ?: BigDecimal.ZERO).add(tx.amount)
+            dailyAmounts[d] = updated
+            if (updated > maxDailyAmount) maxDailyAmount = updated
+            dailyCounts[d] = (dailyCounts[d] ?: 0) + 1
+        }
+
+        when {
+            shouldAggregateByYear -> {
+                val byYear = HashMap<Int, BigDecimal>()
+                for (tx in transactions) {
+                    val y = tx.dateTime.year
+                    byYear[y] = (byYear[y] ?: BigDecimal.ZERO).add(tx.amount)
+                }
+                val actualStartYear = if (period == TimePeriod.ALL && transactions.isNotEmpty()) {
+                    transactions.minOf { it.dateTime.year }.coerceAtLeast(startDate.year)
+                } else {
+                    startDate.year
+                }
+                val endYear = effectiveEndDate.year
+                for (year in actualStartYear..endYear) {
+                    val date = LocalDate.of(year, 1, 1)
+                    val amount = byYear[year] ?: BigDecimal.ZERO
+                    points.add(VittifyChartPoint(timestamp = date.atStartOfDay(), value = amount))
+                    bars.add(VittifyChartBar(label = date.format(yearLabelFormatter), value = amount))
+                }
+            }
+            shouldAggregateByMonth -> {
+                val byMonth = HashMap<YearMonth, BigDecimal>()
+                for (tx in transactions) {
+                    val ym = YearMonth.from(tx.dateTime)
+                    byMonth[ym] = (byMonth[ym] ?: BigDecimal.ZERO).add(tx.amount)
+                }
+                var currentMonth = if (period == TimePeriod.ALL && transactions.isNotEmpty()) {
+                    val minDate = transactions.minOf { it.dateTime.toLocalDate() }
+                    YearMonth.from(if (minDate.isAfter(startDate)) minDate else startDate)
+                } else {
+                    YearMonth.from(startDate)
+                }
+                val lastMonth = YearMonth.from(effectiveEndDate)
+                while (!currentMonth.isAfter(lastMonth)) {
+                    val date = currentMonth.atDay(1)
+                    val amount = byMonth[currentMonth] ?: BigDecimal.ZERO
+                    points.add(VittifyChartPoint(timestamp = date.atStartOfDay(), value = amount))
+                    bars.add(VittifyChartBar(label = date.format(monthLabelFormatter), value = amount))
+                    currentMonth = currentMonth.plusMonths(1)
+                }
+            }
+            else -> {
+                var currentDate = startDate
+                while (!currentDate.isAfter(effectiveEndDate)) {
+                    val amount = dailyAmounts[currentDate] ?: BigDecimal.ZERO
+                    points.add(VittifyChartPoint(timestamp = currentDate.atStartOfDay(), value = amount))
+                    bars.add(VittifyChartBar(label = currentDate.format(dayLabelFormatter), value = amount))
+                    currentDate = currentDate.plusDays(1)
+                }
+            }
+        }
+
+        val heatmapIntensity = if (maxDailyAmount > BigDecimal.ZERO) {
+            val maxFloat = maxDailyAmount.toFloat()
+            dailyAmounts.mapValues { (_, amt) -> (amt.toFloat() / maxFloat).coerceIn(0f, 1f) }.toImmutableMap()
+        } else {
+            persistentMapOf()
+        }
+        val heatmapStart = if (period == TimePeriod.ALL && transactions.isNotEmpty()) {
+            maxOf(startDate, transactions.minOf { it.dateTime.toLocalDate() })
+        } else {
+            startDate
+        }
+        val weeksToShow = ((ChronoUnit.DAYS.between(heatmapStart, effectiveEndDate).coerceAtLeast(7L) / 7L) + 1L)
+            .toInt()
+            .coerceIn(4, 52)
+
+        return TrendAggregation(
+            points = points.toImmutableList(),
+            bars = bars.toImmutableList(),
+            heatmapCounts = dailyCounts.toImmutableMap(),
+            heatmapIntensity = heatmapIntensity,
+            heatmapWeeks = weeksToShow,
+            heatmapEndDate = effectiveEndDate
+        )
+    }
+
+    private fun resolveCategoryIconSpec(categoryName: String, entity: CategoryEntity?): VittifyIconSpec {
+        val resolvedRes = when {
+            entity != null && !entity.iconName.isNullOrBlank() -> {
+                val res = IconResolutionUtils.nameToResId(context, entity.iconName)
+                if (res != 0) res else IconResolutionUtils.getSafeResId(context, entity.iconResId, 0)
+            }
+            entity != null && entity.iconResId != 0 -> IconResolutionUtils.getSafeResId(context, entity.iconResId, 0)
+            else -> CategoryMapping.categories[categoryName]?.iconResId ?: 0
+        }
+        return if (resolvedRes != 0) {
+            VittifyIconSpec.Drawable(resId = resolvedRes, preserveOriginalTint = true)
+        } else {
+            VittifyIconSpec.Vector(Icons.Rounded.Category)
+        }
+    }
+
+    private fun dominantTone(typeFilter: Set<TransactionTypeFilter>): FinancialTone = when {
+        typeFilter == setOf(TransactionTypeFilter.INCOME) -> FinancialTone.INCOME
+        typeFilter == setOf(TransactionTypeFilter.TRANSFER) -> FinancialTone.TRANSFER
+        typeFilter == setOf(TransactionTypeFilter.INVESTMENT) -> FinancialTone.INVESTMENT
+        typeFilter == setOf(TransactionTypeFilter.CREDIT) -> FinancialTone.CREDIT
+        TransactionTypeFilter.EXPENSE in typeFilter -> FinancialTone.EXPENSE
+        else -> FinancialTone.NEUTRAL
+    }
+
+    private fun badgeToneForIndex(key: String): VittifyBadgeTone {
+        val tones = VittifyBadgeTone.entries
+        val idx = (key.hashCode() and 0x7FFFFFFF) % tones.size
+        return tones[idx]
+    }
 
     fun setViewMode(mode: ViewMode) {
         p2pPreferences.setActiveViewMode(mode)
     }
 
     fun selectPeriod(period: TimePeriod) {
+        if (_selectedPeriod.value == period) return
+        _uiState.update { it.copy(isLoading = true) }
         _selectedPeriod.value = period
     }
 
     fun toggleTransactionTypeFilter(filter: TransactionTypeFilter) {
         val current = _transactionTypeFilter.value
-        if (filter == TransactionTypeFilter.ALL) {
-            _transactionTypeFilter.value = setOf(TransactionTypeFilter.ALL)
+        val next = if (filter == TransactionTypeFilter.ALL) {
+            setOf(TransactionTypeFilter.ALL)
         } else {
-            val newSet = current.toMutableSet()
-            newSet.remove(TransactionTypeFilter.ALL)
-            if (newSet.contains(filter)) {
-                newSet.remove(filter)
-            } else {
-                newSet.add(filter)
+            val updated = current.toMutableSet()
+            updated.remove(TransactionTypeFilter.ALL)
+            if (!updated.add(filter)) {
+                updated.remove(filter)
             }
-            if (newSet.isEmpty()) {
-                newSet.add(TransactionTypeFilter.ALL)
-            }
-            _transactionTypeFilter.value = newSet
+            if (updated.isEmpty()) setOf(TransactionTypeFilter.ALL) else updated
+        }
+        if (next != current) {
+            _uiState.update { it.copy(isLoading = true) }
+            _transactionTypeFilter.value = next
         }
     }
 
     fun selectCurrency(currency: String?) {
+        if (_selectedCurrency.value == currency) return
+        _uiState.update { it.copy(isLoading = true) }
         _selectedCurrency.value = currency
     }
 
-    /**
-     * Sets a custom date range filter and switches the period to CUSTOM.
-     * Date range is persisted in SavedStateHandle to survive process death.
-     *
-     * @param startDate The start date (inclusive)
-     * @param endDate The end date (inclusive)
-     * @throws IllegalArgumentException if startDate > endDate
-     */
     fun setCustomDateRange(startDate: LocalDate, endDate: LocalDate) {
         require(startDate <= endDate) {
             "Start date ($startDate) must be before or equal to end date ($endDate)"
         }
-        // Store as epoch days for process death survival
-        savedStateHandle["customDateRange"] = startDate.toEpochDay() to endDate.toEpochDay()
+        val newRange = startDate.toEpochDay() to endDate.toEpochDay()
+        if (_selectedPeriod.value != TimePeriod.CUSTOM || _customDateRangeEpochDays.value != newRange) {
+            _uiState.update { it.copy(isLoading = true) }
+        }
+        savedStateHandle["customDateRange"] = newRange
         _selectedPeriod.value = TimePeriod.CUSTOM
     }
 
-    /**
-     * Clears the custom date range and resets to THIS_MONTH period.
-     * Always safe to call - ensures we never have CUSTOM period with null dates.
-     */
     fun clearCustomDateRange() {
         savedStateHandle["customDateRange"] = null
-        // Always reset to a valid period to prevent CUSTOM with null dates
         if (_selectedPeriod.value == TimePeriod.CUSTOM) {
+            _uiState.update { it.copy(isLoading = true) }
             _selectedPeriod.value = TimePeriod.THIS_MONTH
         }
     }
-
-    private fun calculateSpendingTrend(
-        transactions: List<TransactionEntity>,
-        startDate: LocalDate,
-        endDate: LocalDate,
-        currency: String
-    ): List<BalancePoint> {
-        val selectedPeriod = _selectedPeriod.value
-        val trend = mutableListOf<BalancePoint>()
-
-        val daysInRange = ChronoUnit.DAYS.between(startDate, endDate)
-        val yearsInRange = ChronoUnit.YEARS.between(startDate, endDate)
-
-        val shouldAggregateByYear = (selectedPeriod == TimePeriod.ALL && yearsInRange >= 2) ||
-                (selectedPeriod == TimePeriod.CUSTOM && yearsInRange >= 2)
-
-        val shouldAggregateByMonth = selectedPeriod == TimePeriod.CURRENT_FY ||
-                (selectedPeriod == TimePeriod.ALL && !shouldAggregateByYear) ||
-                (selectedPeriod == TimePeriod.CUSTOM && daysInRange > 31 && !shouldAggregateByYear)
-
-        when {
-            shouldAggregateByYear -> {
-                val actualStartDate = if (selectedPeriod == TimePeriod.ALL && transactions.isNotEmpty()) {
-                    val firstTxDate = transactions.minByOrNull { it.dateTime }?.dateTime?.toLocalDate() ?: startDate
-                    if (firstTxDate.isAfter(startDate)) firstTxDate.withDayOfYear(1) else startDate
-                } else {
-                    startDate
-                }
-
-                var currentYear = actualStartDate.withDayOfYear(1)
-                val lastYear = endDate.withDayOfYear(1)
-
-                while (!currentYear.isAfter(lastYear) && !currentYear.isAfter(LocalDate.now().withDayOfYear(1))) {
-                    val endOfYear = currentYear.withDayOfYear(currentYear.lengthOfYear())
-                    val transactionsForYear = transactions.filter {
-                        !it.dateTime.toLocalDate().isBefore(currentYear) && !it.dateTime.toLocalDate().isAfter(endOfYear)
-                    }
-                    val totalAmount = transactionsForYear.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-
-                    trend.add(
-                        BalancePoint(
-                            timestamp = currentYear.atStartOfDay(),
-                            balance = totalAmount,
-                            currency = currency
-                        )
-                    )
-                    currentYear = currentYear.plusYears(1)
-                }
-            }
-            shouldAggregateByMonth -> {
-                val actualStartDate = if (selectedPeriod == TimePeriod.ALL && transactions.isNotEmpty()) {
-                    val firstTxDate = transactions.minByOrNull { it.dateTime }?.dateTime?.toLocalDate() ?: startDate
-                    if (firstTxDate.isAfter(startDate)) firstTxDate.withDayOfYear(1) else startDate
-                } else {
-                    startDate
-                }
-
-                var currentMonth = actualStartDate.withDayOfMonth(1)
-                val lastMonth = endDate.withDayOfMonth(1)
-
-                while (!currentMonth.isAfter(lastMonth) && !currentMonth.isAfter(LocalDate.now().withDayOfMonth(1))) {
-                    val endOfMonth = currentMonth.withDayOfMonth(currentMonth.lengthOfMonth())
-                    val transactionsForMonth = transactions.filter {
-                        !it.dateTime.toLocalDate().isBefore(currentMonth) && !it.dateTime.toLocalDate().isAfter(endOfMonth)
-                    }
-                    val totalAmount = transactionsForMonth.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-
-                    trend.add(
-                        BalancePoint(
-                            timestamp = currentMonth.atStartOfDay(),
-                            balance = totalAmount,
-                            currency = currency
-                        )
-                    )
-                    currentMonth = currentMonth.plusMonths(1)
-                }
-            }
-            else -> {
-                // Daily aggregation for smaller periods (This Month, Last Month, or Custom range <= 31 days)
-                val transactionsByDate = transactions.groupBy { it.dateTime.toLocalDate() }
-                var currentDate = startDate
-                while (!currentDate.isAfter(endDate) && !currentDate.isAfter(LocalDate.now())) {
-                    val transactionsForDay = transactionsByDate[currentDate] ?: emptyList()
-                    val totalAmount = transactionsForDay.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-
-                    trend.add(
-                        BalancePoint(
-                            timestamp = currentDate.atStartOfDay(),
-                            balance = totalAmount,
-                            currency = currency
-                        )
-                    )
-                    currentDate = currentDate.plusDays(1)
-                }
-            }
-        }
-        return trend
-    }
 }
-
-

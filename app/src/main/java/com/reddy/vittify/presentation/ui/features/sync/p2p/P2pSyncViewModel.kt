@@ -2,30 +2,36 @@ package com.reddy.vittify.presentation.ui.features.sync.p2p
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.dao.SyncChangeDao
 import com.reddy.vittify.data.sync.engine.P2pSyncEngine
 import com.reddy.vittify.data.sync.model.PairedDevice
+import com.reddy.vittify.data.sync.qr.P2pPairingParser
 import com.reddy.vittify.data.sync.qr.QrCodeGenerator
 import com.reddy.vittify.data.sync.qr.QrCodeScanner
 import com.reddy.vittify.data.sync.security.P2pCryptoEngine
 import com.reddy.vittify.data.sync.transport.ConnectionState
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
+@Immutable
 data class P2pSyncUiState(
     val isSyncEnabled: Boolean = false,
     val isLocalP2pEnabled: Boolean = true,
@@ -39,7 +45,7 @@ data class P2pSyncUiState(
     val remoteConnectionState: ConnectionState = ConnectionState.Idle,
     val lastSyncTimestamp: Long = 0L,
     val pendingChangesCount: Int = 0,
-    val pairedDevices: List<PairedDevice> = emptyList(),
+    val pairedDevices: ImmutableList<PairedDevice> = persistentListOf(),
     val showQrDialog: Boolean = false,
     val qrBitmap: Bitmap? = null,
     val showPairCodeDialog: Boolean = false,
@@ -60,8 +66,6 @@ class P2pSyncViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "P2pSyncViewModel"
-        const val URI_SCHEME = "vittify"
-        const val URI_HOST = "sync"
     }
 
     private val _uiState = MutableStateFlow(
@@ -76,82 +80,75 @@ class P2pSyncViewModel @Inject constructor(
             localConnectionState = syncEngine.localConnectionState.value,
             remoteConnectionState = syncEngine.remoteConnectionState.value,
             lastSyncTimestamp = p2pPreferences.getLastSyncTimestamp(),
-            pairedDevices = p2pPreferences.getPairedDevices()
+            pairedDevices = p2pPreferences.getPairedDevices().toImmutableList()
         )
     )
     val uiState: StateFlow<P2pSyncUiState> = _uiState.asStateFlow()
 
     init {
-        // Observe connection state from engine
-        viewModelScope.launch {
-            syncEngine.connectionState.collect { state ->
-                _uiState.value = _uiState.value.copy(connectionState = state)
-            }
-        }
+        observeEngineAndCounts()
+        observePreferences()
 
-        viewModelScope.launch {
-            syncEngine.localConnectionState.collect { state ->
-                _uiState.value = _uiState.value.copy(localConnectionState = state)
-            }
-        }
-
-        viewModelScope.launch {
-            syncEngine.remoteConnectionState.collect { state ->
-                _uiState.value = _uiState.value.copy(remoteConnectionState = state)
-            }
-        }
-
-        // Observe pending changes count
-        viewModelScope.launch {
-            syncChangeDao.observePendingChangesCount().collect { count ->
-                _uiState.value = _uiState.value.copy(pendingChangesCount = count)
-            }
-        }
-
-        // Observe preferences
-        viewModelScope.launch {
-            p2pPreferences.pairedDevicesFlow.collect { devices ->
-                _uiState.value = _uiState.value.copy(pairedDevices = devices)
-                _uiState.value = _uiState.value.copy(
-                    pairedDevices = devices,
-                    showQrDialog = if (devices.isNotEmpty() && _uiState.value.showQrDialog) false else _uiState.value.showQrDialog,
-                    showPairCodeDialog = if (devices.isNotEmpty() && _uiState.value.showPairCodeDialog) false else _uiState.value.showPairCodeDialog
-                )
-            }
-        }
-
-        viewModelScope.launch {
-            p2pPreferences.lastSyncTimestampFlow.collect { time ->
-                _uiState.value = _uiState.value.copy(lastSyncTimestamp = time)
-            }
-        }
-
-        viewModelScope.launch {
-            p2pPreferences.deviceNameFlow.collect { name ->
-                _uiState.value = _uiState.value.copy(deviceName = name)
-            }
-        }
-
-        viewModelScope.launch {
-            p2pPreferences.localP2pEnabledFlow.collect { enabled ->
-                _uiState.value = _uiState.value.copy(isLocalP2pEnabled = enabled)
-            }
-        }
-
-        viewModelScope.launch {
-            p2pPreferences.remoteP2pEnabledFlow.collect { enabled ->
-                _uiState.value = _uiState.value.copy(isRemoteP2pEnabled = enabled)
-            }
-        }
-
-        // If already enabled and not running, kick off sync
         if (p2pPreferences.isSyncEnabled() && !syncEngine.isSyncRunning()) {
             syncEngine.startSync()
         }
     }
 
+    private fun observeEngineAndCounts() {
+        combine(
+            syncEngine.connectionState,
+            syncEngine.localConnectionState,
+            syncEngine.remoteConnectionState,
+            syncChangeDao.observePendingChangesCount()
+        ) { connection, local, remote, pendingCount ->
+            listOf(connection, local, remote, pendingCount)
+        }.onEach { values ->
+            _uiState.update {
+                it.copy(
+                    connectionState = values[0] as ConnectionState,
+                    localConnectionState = values[1] as ConnectionState,
+                    remoteConnectionState = values[2] as ConnectionState,
+                    pendingChangesCount = values[3] as Int
+                )
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    private fun observePreferences() {
+        combine(
+            p2pPreferences.pairedDevicesFlow,
+            p2pPreferences.lastSyncTimestampFlow,
+            p2pPreferences.deviceNameFlow,
+            p2pPreferences.localP2pEnabledFlow,
+            p2pPreferences.remoteP2pEnabledFlow
+        ) { devices, lastSync, deviceName, localEnabled, remoteEnabled ->
+            PreferenceSnapshot(devices.toImmutableList(), lastSync, deviceName, localEnabled, remoteEnabled)
+        }.onEach { snap ->
+            _uiState.update { current ->
+                val hasDevices = snap.devices.isNotEmpty()
+                current.copy(
+                    pairedDevices = snap.devices,
+                    lastSyncTimestamp = snap.lastSync,
+                    deviceName = snap.deviceName,
+                    isLocalP2pEnabled = snap.localEnabled,
+                    isRemoteP2pEnabled = snap.remoteEnabled,
+                    showQrDialog = if (hasDevices) false else current.showQrDialog,
+                    showPairCodeDialog = if (hasDevices) false else current.showPairCodeDialog
+                )
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    private data class PreferenceSnapshot(
+        val devices: ImmutableList<PairedDevice>,
+        val lastSync: Long,
+        val deviceName: String,
+        val localEnabled: Boolean,
+        val remoteEnabled: Boolean
+    )
+
     fun retryConnection() {
-        _uiState.value = _uiState.value.copy(statusBanner = "Reconnecting to devices...")
+        _uiState.update { it.copy(statusBanner = "Reconnecting to devices...") }
         syncEngine.retryConnection()
     }
 
@@ -159,137 +156,95 @@ class P2pSyncViewModel @Inject constructor(
         if (!enabled) {
             syncEngine.stopSync()
             p2pPreferences.setSyncEnabled(false)
-            _uiState.value = _uiState.value.copy(isSyncEnabled = false)
+            _uiState.update { it.copy(isSyncEnabled = false) }
+        } else if (_uiState.value.clusterId == null) {
+            createNewCluster()
         } else {
-            if (_uiState.value.clusterId == null) {
-                createNewCluster()
-            } else {
-                p2pPreferences.setSyncEnabled(true)
-                _uiState.value = _uiState.value.copy(isSyncEnabled = true)
-                syncEngine.startSync()
-            }
+            p2pPreferences.setSyncEnabled(true)
+            _uiState.update { it.copy(isSyncEnabled = true) }
+            syncEngine.startSync()
         }
     }
 
     fun createNewCluster() {
-        val clusterId = "vittify-" + UUID.randomUUID().toString().take(8)
-        val secretKey = cryptoEngine.deriveKey(clusterId)
-        val keyBase64 = cryptoEngine.keyToBase64(secretKey)
+        viewModelScope.launch(Dispatchers.Default) {
+            val clusterId = "vittify-" + UUID.randomUUID().toString().take(8)
+            val secretKey = cryptoEngine.deriveKey(clusterId)
+            val keyBase64 = cryptoEngine.keyToBase64(secretKey)
 
-        p2pPreferences.savePairingConfig(clusterId, keyBase64)
-        _uiState.value = _uiState.value.copy(
-            isSyncEnabled = true,
-            clusterId = clusterId,
-            secretKeyBase64 = keyBase64
-        )
+            p2pPreferences.savePairingConfig(clusterId, keyBase64)
+            _uiState.update {
+                it.copy(
+                    isSyncEnabled = true,
+                    clusterId = clusterId,
+                    secretKeyBase64 = keyBase64
+                )
+            }
 
-        generateQrCode(clusterId, keyBase64)
-        syncEngine.startSync()
-    }
-
-    fun showQrCodeDialog() {
-        val clusterId = _uiState.value.clusterId
-        val keyBase64 = _uiState.value.secretKeyBase64
-        if (clusterId != null && keyBase64 != null) {
-            generateQrCode(clusterId, keyBase64)
-            _uiState.value = _uiState.value.copy(showQrDialog = true)
+            generateQrCode(clusterId)
+            syncEngine.startSync()
         }
     }
 
-    fun dismissQrCodeDialog() {
-        _uiState.value = _uiState.value.copy(showQrDialog = false)
+    fun showQrCodeDialog() {
+        val clusterId = _uiState.value.clusterId ?: return
+        generateQrCode(clusterId)
+        _uiState.update { it.copy(showQrDialog = true) }
     }
 
-    private fun generateQrCode(clusterId: String, keyBase64: String) {
+    fun dismissQrCodeDialog() {
+        _uiState.update { it.copy(showQrDialog = false) }
+    }
+
+    private fun generateQrCode(clusterId: String) {
         val myDeviceId = p2pPreferences.getDeviceId()
         val myDeviceName = p2pPreferences.getDeviceName()
         viewModelScope.launch(Dispatchers.Default) {
-            val pairingUri = "$URI_SCHEME://$URI_HOST?cluster=$clusterId&deviceId=${Uri.encode(myDeviceId)}&name=${Uri.encode(myDeviceName)}"
+            val pairingUri = P2pPairingParser.buildPairingUri(clusterId, myDeviceId, myDeviceName)
             val bitmap = QrCodeGenerator.generateQrBitmap(pairingUri, 600)
-            withContext(Dispatchers.Main) {
-                _uiState.value = _uiState.value.copy(qrBitmap = bitmap)
-            }
+            _uiState.update { it.copy(qrBitmap = bitmap) }
         }
     }
 
     fun showPairCodeDialog() {
-        _uiState.value = _uiState.value.copy(showPairCodeDialog = true, pairingCodeInput = "")
+        _uiState.update { it.copy(showPairCodeDialog = true, pairingCodeInput = "") }
     }
 
     fun dismissPairCodeDialog() {
-        _uiState.value = _uiState.value.copy(showPairCodeDialog = false)
+        _uiState.update { it.copy(showPairCodeDialog = false) }
     }
 
     fun updatePairingCodeInput(input: String) {
-        _uiState.value = _uiState.value.copy(pairingCodeInput = input)
+        _uiState.update { it.copy(pairingCodeInput = input) }
     }
 
     fun applyPairingInput(rawInput: String) {
-        val input = rawInput.trim()
         val ownCluster = _uiState.value.clusterId ?: p2pPreferences.getClusterId()
         val ownDeviceId = p2pPreferences.getDeviceId()
 
-        try {
-            val uri = Uri.parse(input)
-            val cluster = if (input.startsWith("$URI_SCHEME://$URI_HOST")) {
-                uri.getQueryParameter("cluster")
-            } else if (input.startsWith("vittify-")) {
-                input
-            } else {
-                uri.getQueryParameter("cluster") ?: input
-            }
-            val partnerDeviceId = if (input.startsWith("$URI_SCHEME://$URI_HOST")) {
-                uri.getQueryParameter("deviceId")
-            } else null
-            val partnerDeviceName = if (input.startsWith("$URI_SCHEME://$URI_HOST")) {
-                uri.getQueryParameter("name")
-            } else null
-
-            if ((!cluster.isNullOrBlank() && cluster == ownCluster) ||
-                (!partnerDeviceId.isNullOrBlank() && partnerDeviceId == ownDeviceId) ||
-                (input == ownCluster)
-            ) {
-                _uiState.value = _uiState.value.copy(
-                    statusBanner = "Cannot pair with yourself"
+        viewModelScope.launch(Dispatchers.Default) {
+            when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
+                is P2pPairingParser.ParseResult.SelfPairingError -> {
+                    _uiState.update { it.copy(statusBanner = "Cannot pair with yourself") }
+                }
+                is P2pPairingParser.ParseResult.BlankInput -> Unit
+                is P2pPairingParser.ParseResult.Valid -> pairWithCluster(
+                    clusterId = result.clusterId,
+                    secretKeyBase64 = result.secretKeyBase64,
+                    partnerDeviceId = result.partnerDeviceId,
+                    partnerDeviceName = result.partnerDeviceName
                 )
-                return
             }
-
-            if (!cluster.isNullOrBlank()) {
-                val derivedKey = cryptoEngine.deriveKey(cluster)
-                val keyBase64 = cryptoEngine.keyToBase64(derivedKey)
-                pairWithCluster(cluster, keyBase64, partnerDeviceId, partnerDeviceName)
-                return
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error parsing QR/URI", e)
-        }
-
-        if (input == ownCluster) {
-            _uiState.value = _uiState.value.copy(
-                statusBanner = "Cannot pair with yourself"
-            )
-            return
-        }
-
-        // Fallback: user entered a short cluster ID directly
-        if (input.isNotBlank()) {
-            val key = cryptoEngine.deriveKey(input)
-            pairWithCluster(input, cryptoEngine.keyToBase64(key))
         }
     }
 
     fun scanQrCode(context: Context) {
         val scanner = QrCodeScanner(context)
         scanner.scan(
-            onSuccess = { result ->
-                applyPairingInput(result)
-            },
+            onSuccess = { result -> applyPairingInput(result) },
             onFailure = { e ->
                 Log.w(TAG, "QR scan failed or cancelled", e)
-                _uiState.value = _uiState.value.copy(
-                    statusBanner = "QR scan cancelled or unavailable"
-                )
+                _uiState.update { it.copy(statusBanner = "QR scan cancelled or unavailable") }
             }
         )
     }
@@ -310,29 +265,31 @@ class P2pSyncViewModel @Inject constructor(
                 )
             )
         }
-        _uiState.value = _uiState.value.copy(
-            isSyncEnabled = true,
-            clusterId = clusterId,
-            secretKeyBase64 = secretKeyBase64,
-            showPairCodeDialog = false,
-            showQrDialog = false,
-            statusBanner = "Successfully paired to sync group!"
-        )
+        _uiState.update {
+            it.copy(
+                isSyncEnabled = true,
+                clusterId = clusterId,
+                secretKeyBase64 = secretKeyBase64,
+                showPairCodeDialog = false,
+                showQrDialog = false,
+                statusBanner = "Successfully paired to sync group!"
+            )
+        }
         syncEngine.restartSync()
     }
 
     fun triggerManualSync() {
         syncEngine.triggerManualSync()
-        _uiState.value = _uiState.value.copy(statusBanner = "Sync requested...")
+        _uiState.update { it.copy(statusBanner = "Sync requested...") }
     }
 
     fun clearBanner() {
-        _uiState.value = _uiState.value.copy(statusBanner = null)
+        _uiState.update { it.copy(statusBanner = null) }
     }
 
     fun toggleLocalP2p(enabled: Boolean) {
         p2pPreferences.setLocalP2pEnabled(enabled)
-        _uiState.value = _uiState.value.copy(isLocalP2pEnabled = enabled)
+        _uiState.update { it.copy(isLocalP2pEnabled = enabled) }
         if (_uiState.value.isSyncEnabled) {
             syncEngine.restartSync()
         }
@@ -340,26 +297,30 @@ class P2pSyncViewModel @Inject constructor(
 
     fun toggleRemoteP2p(enabled: Boolean) {
         p2pPreferences.setRemoteP2pEnabled(enabled)
-        _uiState.value = _uiState.value.copy(isRemoteP2pEnabled = enabled)
+        _uiState.update { it.copy(isRemoteP2pEnabled = enabled) }
         if (_uiState.value.isSyncEnabled) {
             syncEngine.restartSync()
         }
     }
 
     fun openRenameDialog(targetDeviceId: String?, initialName: String) {
-        _uiState.value = _uiState.value.copy(
-            showRenameDialog = true,
-            renameTargetDeviceId = targetDeviceId,
-            renameTargetInitialName = initialName
-        )
+        _uiState.update {
+            it.copy(
+                showRenameDialog = true,
+                renameTargetDeviceId = targetDeviceId,
+                renameTargetInitialName = initialName
+            )
+        }
     }
 
     fun dismissRenameDialog() {
-        _uiState.value = _uiState.value.copy(
-            showRenameDialog = false,
-            renameTargetDeviceId = null,
-            renameTargetInitialName = ""
-        )
+        _uiState.update {
+            it.copy(
+                showRenameDialog = false,
+                renameTargetDeviceId = null,
+                renameTargetInitialName = ""
+            )
+        }
     }
 
     fun confirmRename(newName: String) {
@@ -367,12 +328,10 @@ class P2pSyncViewModel @Inject constructor(
         if (trimmed.isBlank()) return
         val targetId = _uiState.value.renameTargetDeviceId
         if (targetId == null) {
-            // Renaming My Device
             p2pPreferences.setDeviceName(trimmed)
-            _uiState.value = _uiState.value.copy(deviceName = trimmed)
+            _uiState.update { it.copy(deviceName = trimmed) }
             syncEngine.broadcastDeviceName(trimmed)
         } else {
-            // Renaming a paired peer
             p2pPreferences.renamePairedDevice(targetId, trimmed)
         }
         dismissRenameDialog()
@@ -381,14 +340,15 @@ class P2pSyncViewModel @Inject constructor(
     fun unpairAndReset() {
         syncEngine.stopSync()
         p2pPreferences.clearPairingConfig()
-        _uiState.value = _uiState.value.copy(
-            isSyncEnabled = false,
-            clusterId = null,
-            secretKeyBase64 = null,
-            pairedDevices = emptyList(),
-            lastSyncTimestamp = 0L,
-            qrBitmap = null
-        )
+        _uiState.update {
+            it.copy(
+                isSyncEnabled = false,
+                clusterId = null,
+                secretKeyBase64 = null,
+                pairedDevices = persistentListOf(),
+                lastSyncTimestamp = 0L,
+                qrBitmap = null
+            )
+        }
     }
 }
-

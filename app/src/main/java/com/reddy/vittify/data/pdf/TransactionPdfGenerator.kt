@@ -1,14 +1,19 @@
 package com.reddy.vittify.data.pdf
 
 import android.content.Context
-import android.graphics.Color
+import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
+import com.reddy.vittify.presentation.ui.features.settings.pdfreport.PdfGroupingMode
+import com.reddy.vittify.presentation.ui.features.settings.pdfreport.PdfSortOrder
+import com.reddy.vittify.utils.CurrencyFormatter
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.font.PDFont
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -20,7 +25,6 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.cos
-import kotlin.math.min
 import kotlin.math.sin
 
 @Singleton
@@ -33,81 +37,47 @@ class TransactionPdfGenerator @Inject constructor(
     }
 
     companion object {
-        private val A4 = PDRectangle.A4
-        private val BOLD get() = PDType1Font.HELVETICA_BOLD
-        private val REGULAR get() = PDType1Font.HELVETICA
+        private const val PAGE_W = 595f
+        private const val PAGE_H = 841f
+        private val PAGE_SIZE = PDRectangle(PAGE_W, PAGE_H)
+        private const val MARGIN = 36f
+        private const val CONTENT_W = PAGE_W - MARGIN * 2
+        private const val FOOTER_H = 26f
+        private const val BOTTOM_LIMIT = MARGIN + FOOTER_H + 8f
 
-        // Brand colours (RGB 0-1 floats)
-        private val BRAND_PRIMARY = floatArrayOf(0.294f, 0.431f, 0.961f)   // #4B6EF5
-        private val BRAND_SECONDARY = floatArrayOf(0.533f, 0.282f, 0.906f) // #8848E7
-        private val INCOME_COLOR = floatArrayOf(0.133f, 0.545f, 0.133f)
-        private val EXPENSE_COLOR = floatArrayOf(0.824f, 0.118f, 0.118f)
-        private val BG_LIGHT = floatArrayOf(0.973f, 0.969f, 1.0f)
-        private val BG_ROW_ALT = floatArrayOf(0.95f, 0.95f, 1.0f)
-        private val HEADER_BG = floatArrayOf(0.2f, 0.267f, 0.486f)
-        private val TEXT_DARK = floatArrayOf(0.1f, 0.1f, 0.1f)
-        private val TEXT_MUTED = floatArrayOf(0.5f, 0.5f, 0.5f)
+        // Refined executive palette (RGB 0..1)
+        private val BRAND_NAVY = floatArrayOf(0.098f, 0.137f, 0.247f)      // #19233F
+        private val BRAND_ACCENT = floatArrayOf(0.243f, 0.388f, 0.929f)    // #3E63ED
+        private val SURFACE_SOFT = floatArrayOf(0.965f, 0.973f, 0.988f)    // #F6F8FC
+        private val SURFACE_ALT = floatArrayOf(0.980f, 0.984f, 0.992f)     // #FAFBFC
+        private val BORDER_LIGHT = floatArrayOf(0.867f, 0.886f, 0.922f)    // #DDE2EB
+        private val TEXT_PRIMARY = floatArrayOf(0.090f, 0.106f, 0.145f)    // #171B25
+        private val TEXT_MUTED = floatArrayOf(0.420f, 0.455f, 0.525f)      // #6B7486
+        private val INCOME_GREEN = floatArrayOf(0.067f, 0.518f, 0.341f)    // #118457
+        private val EXPENSE_CORAL = floatArrayOf(0.804f, 0.220f, 0.204f)   // #CD3834
+        private val WHITE = floatArrayOf(1f, 1f, 1f)
 
         private val CATEGORY_COLORS = listOf(
-            floatArrayOf(0.294f, 0.431f, 0.961f),
-            floatArrayOf(0.918f, 0.357f, 0.349f),
-            floatArrayOf(0.196f, 0.682f, 0.494f),
-            floatArrayOf(0.992f, 0.706f, 0.227f),
-            floatArrayOf(0.533f, 0.282f, 0.906f),
-            floatArrayOf(0.0f, 0.706f, 0.871f),
-            floatArrayOf(0.984f, 0.502f, 0.255f),
-            floatArrayOf(0.482f, 0.749f, 0.337f),
+            floatArrayOf(0.243f, 0.388f, 0.929f),
+            floatArrayOf(0.855f, 0.314f, 0.294f),
+            floatArrayOf(0.067f, 0.592f, 0.420f),
+            floatArrayOf(0.922f, 0.608f, 0.145f),
+            floatArrayOf(0.494f, 0.278f, 0.878f),
+            floatArrayOf(0.039f, 0.620f, 0.761f),
+            floatArrayOf(0.910f, 0.443f, 0.192f),
+            floatArrayOf(0.392f, 0.635f, 0.275f)
         )
 
         private val DT_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm")
         private val DATE_FORMATTER = DateTimeFormatter.ofPattern("dd MMM yyyy")
         private val SHORT_DATE = DateTimeFormatter.ofPattern("dd MMM yy")
-
-        private const val MARGIN = 36f
-        private const val PAGE_W = 595f  // A4 portrait width
-        private const val PAGE_H = 841f  // A4 portrait height
-        private val PAGE_SIZE = PDRectangle(PAGE_W, PAGE_H)
+        private val TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
     }
 
-    // ─── Public entry point ──────────────────────────────────────────────────
-
-    fun generate(
-        outputFile: File,
-        accounts: List<AccountBalanceEntity>,
-        transactions: List<TransactionEntity>,
-        startDate: LocalDate,
-        endDate: LocalDate,
-        reportTitle: String = "Transaction Report"
-    ) {
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
-        val doc = PDDocument()
-        try {
-            val sorted = transactions
-                .filter { !it.isDeleted }
-                .sortedByDescending { it.dateTime }
-
-            // Compute per-account summaries
-            val summaries = buildAccountSummaries(accounts, sorted, startDate, endDate)
-
-            // Page 1: Cover + Account Cards
-            addCoverPage(doc, summaries, startDate, endDate, reportTitle)
-
-            // Page 2: Category pie chart
-            val catBreakdown = buildCategoryBreakdown(sorted)
-            if (catBreakdown.isNotEmpty()) {
-                addCategoryPage(doc, catBreakdown)
-            }
-
-            // Page 3+: Transaction ledger
-            addTransactionPages(doc, sorted, summaries)
-
-            doc.save(outputFile)
-        } finally {
-            doc.close()
-        }
-    }
-
-    // ─── Account Summary ─────────────────────────────────────────────────────
+    private data class FontPair(
+        val regular: PDFont,
+        val bold: PDFont
+    )
 
     data class AccountSummary(
         val entity: AccountBalanceEntity,
@@ -118,186 +88,688 @@ class TransactionPdfGenerator @Inject constructor(
         val txCount: Int
     )
 
-    private fun buildAccountSummaries(
+    private data class StatementEntry(
+        val transaction: TransactionEntity,
+        val debit: BigDecimal?,
+        val credit: BigDecimal?,
+        val runningBalance: BigDecimal
+    )
+
+    fun generate(
+        outputFile: File,
         accounts: List<AccountBalanceEntity>,
         transactions: List<TransactionEntity>,
         startDate: LocalDate,
-        endDate: LocalDate
-    ): List<AccountSummary> = accounts.map { acc ->
-        val accTx = transactions.filter {
-            it.accountId == acc.id.toString()
+        endDate: LocalDate,
+        reportTitle: String = "Account Statement & Financial Report",
+        groupingMode: PdfGroupingMode = PdfGroupingMode.BY_ACCOUNT,
+        sortOrder: PdfSortOrder = PdfSortOrder.DESCENDING,
+        includeCategoryChart: Boolean = true
+    ) {
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(context)
+        val doc = PDDocument()
+        try {
+            val fonts = loadFonts(doc)
+            val validTx = transactions.filter { !it.isDeleted }
+            val summaries = buildAccountSummaries(accounts, validTx)
+
+            when (groupingMode) {
+                PdfGroupingMode.BY_ACCOUNT -> {
+                    generateByAccountStatement(
+                        doc = doc,
+                        fonts = fonts,
+                        summaries = summaries,
+                        allTransactions = validTx,
+                        startDate = startDate,
+                        endDate = endDate,
+                        reportTitle = reportTitle,
+                        sortOrder = sortOrder
+                    )
+                }
+
+                PdfGroupingMode.BY_DATE -> {
+                    val sortedTx = when (sortOrder) {
+                        PdfSortOrder.ASCENDING -> validTx.sortedBy { it.dateTime }
+                        PdfSortOrder.DESCENDING -> validTx.sortedByDescending { it.dateTime }
+                    }
+                    addOverviewCoverPage(
+                        doc = doc,
+                        fonts = fonts,
+                        summaries = summaries,
+                        startDate = startDate,
+                        endDate = endDate,
+                        title = reportTitle
+                    )
+                    addChronologicalLedgerPages(
+                        doc = doc,
+                        fonts = fonts,
+                        transactions = sortedTx,
+                        summaries = summaries,
+                        startDate = startDate,
+                        endDate = endDate
+                    )
+                }
+            }
+
+            if (includeCategoryChart) {
+                val catBreakdown = buildCategoryBreakdown(validTx)
+                if (catBreakdown.isNotEmpty()) {
+                    addCategoryPage(doc, fonts, catBreakdown, startDate, endDate)
+                }
+            }
+
+            stampPageFooters(doc, fonts)
+            doc.save(outputFile)
+        } finally {
+            doc.close()
         }
-        val income = accTx.filter { it.transactionType == TransactionType.INCOME }
-            .fold(BigDecimal.ZERO) { s, t -> s + t.amount }
-        val expense = accTx.filter { it.transactionType == TransactionType.EXPENSE }
-            .fold(BigDecimal.ZERO) { s, t -> s + t.amount }
+    }
+
+    private fun loadFonts(doc: PDDocument): FontPair {
+        return try {
+            val regular = context.resources.openRawResource(R.font.sn_pro_regular).use {
+                PDType0Font.load(doc, it)
+            }
+            val bold = context.resources.openRawResource(R.font.sn_pro_bold).use {
+                PDType0Font.load(doc, it)
+            }
+            FontPair(regular = regular, bold = bold)
+        } catch (_: Exception) {
+            FontPair(regular = PDType1Font.HELVETICA, bold = PDType1Font.HELVETICA_BOLD)
+        }
+    }
+
+    private fun buildAccountSummaries(
+        accounts: List<AccountBalanceEntity>,
+        transactions: List<TransactionEntity>
+    ): List<AccountSummary> = accounts.map { acc ->
+        val accTx = transactions.filter { it.belongsTo(acc) }
+        var credits = BigDecimal.ZERO
+        var debits = BigDecimal.ZERO
+        accTx.forEach { tx ->
+            when {
+                tx.isCreditFor(acc) -> credits += tx.amount
+                tx.isDebitFor(acc) -> debits += tx.amount
+            }
+        }
         AccountSummary(
             entity = acc,
-            openingBalance = acc.balance - income + expense,
+            openingBalance = acc.balance - credits + debits,
             closingBalance = acc.balance,
-            totalIncome = income,
-            totalExpense = expense,
+            totalIncome = credits,
+            totalExpense = debits,
             txCount = accTx.size
         )
     }
 
     private fun buildCategoryBreakdown(transactions: List<TransactionEntity>): Map<String, BigDecimal> =
-        transactions.filter { it.transactionType == TransactionType.EXPENSE }
+        transactions.filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT }
             .groupBy { it.category.ifBlank { "Others" } }
             .mapValues { (_, list) -> list.fold(BigDecimal.ZERO) { s, t -> s + t.amount } }
             .entries.sortedByDescending { it.value }
             .take(8)
             .associate { it.key to it.value }
 
-    // ─── Page 1: Cover ───────────────────────────────────────────────────────
+    // ─── BY_ACCOUNT Bank Statement Mode ─────────────────────────────────────
 
-    private fun addCoverPage(
+    private fun generateByAccountStatement(
         doc: PDDocument,
+        fonts: FontPair,
+        summaries: List<AccountSummary>,
+        allTransactions: List<TransactionEntity>,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        reportTitle: String,
+        sortOrder: PdfSortOrder
+    ) {
+        var page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
+        var cs = PDPageContentStream(doc, page)
+        var y = drawDocumentHeader(cs, fonts, reportTitle, startDate, endDate)
+
+        // Overall Totals Strip
+        val totalIn = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalIncome }
+        val totalOut = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalExpense }
+        val totalClosing = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.closingBalance }
+        val primaryCurr = summaries.firstOrNull()?.entity?.currency ?: "INR"
+
+        y = drawOverallKpiBar(
+            cs = cs,
+            fonts = fonts,
+            yTop = y,
+            accountsCount = summaries.size,
+            totalTxCount = allTransactions.size,
+            totalIn = totalIn,
+            totalOut = totalOut,
+            totalClosing = totalClosing,
+            currency = primaryCurr
+        )
+        y -= 16f
+
+        fun ensureSpace(neededHeight: Float, repeatHeaderFor: AccountSummary? = null) {
+            if (y - neededHeight < BOTTOM_LIMIT) {
+                cs.close()
+                page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
+                cs = PDPageContentStream(doc, page)
+                y = drawCompactContinuationHeader(cs, fonts, reportTitle, startDate, endDate)
+                if (repeatHeaderFor != null) {
+                    y = drawMiniAccountContinuationBanner(cs, fonts, repeatHeaderFor, y)
+                    y = drawStatementTableHeader(cs, fonts, y)
+                }
+            }
+        }
+
+        val cols = listOf(
+            Col("Date", 62f, Align.LEFT),
+            Col("Particulars", 163f, Align.LEFT),
+            Col("Category", 88f, Align.LEFT),
+            Col("Debit", 70f, Align.RIGHT),
+            Col("Credit", 70f, Align.RIGHT),
+            Col("Balance", 70f, Align.RIGHT)
+        )
+        val rowH = 22f
+
+        summaries.forEach { summary ->
+            val acc = summary.entity
+            val accTxChrono = allTransactions
+                .filter { it.belongsTo(acc) }
+                .sortedBy { it.dateTime }
+
+            // Compute chronological running balances starting from openingBalance
+            var running = summary.openingBalance
+            val chronoEntries = accTxChrono.map { tx ->
+                val isCred = tx.isCreditFor(acc)
+                val isDeb = tx.isDebitFor(acc)
+                val creditAmt = if (isCred) tx.amount else null
+                val debitAmt = if (isDeb) tx.amount else null
+                if (isCred) running += tx.amount
+                if (isDeb) running -= tx.amount
+                StatementEntry(
+                    transaction = tx,
+                    debit = debitAmt,
+                    credit = creditAmt,
+                    runningBalance = running
+                )
+            }
+
+            val displayEntries = when (sortOrder) {
+                PdfSortOrder.ASCENDING -> chronoEntries
+                PdfSortOrder.DESCENDING -> chronoEntries.reversed()
+            }
+
+            // Need space for account header (~72f) + table header (22f) + at least 1 row (22f)
+            ensureSpace(120f)
+            y = drawAccountStatementHeaderCard(cs, fonts, summary, startDate, endDate, y)
+            y -= 6f
+
+            if (displayEntries.isEmpty()) {
+                fillRect(cs, MARGIN, y - 24f, CONTENT_W, 24f, SURFACE_ALT)
+                drawRectStroke(cs, MARGIN, y - 24f, CONTENT_W, 24f, BORDER_LIGHT, 0.5f)
+                drawText(
+                    cs = cs,
+                    text = "No transactions recorded for this period.",
+                    font = fonts.regular,
+                    size = 8.5f,
+                    x = MARGIN + 10f,
+                    y = y - 15f,
+                    color = TEXT_MUTED
+                )
+                y -= 36f
+            } else {
+                y = drawStatementTableHeader(cs, fonts, y, cols)
+                displayEntries.forEachIndexed { idx, entry ->
+                    ensureSpace(rowH + 4f, repeatHeaderFor = summary)
+                    val isAlt = idx % 2 == 1
+                    drawStatementRow(
+                        cs = cs,
+                        fonts = fonts,
+                        entry = entry,
+                        currency = acc.currency,
+                        cols = cols,
+                        yTop = y,
+                        rowH = rowH,
+                        isAlt = isAlt
+                    )
+                    y -= rowH
+                }
+                // Closing balance summary footer line for account
+                ensureSpace(24f)
+                fillRect(cs, MARGIN, y - 20f, CONTENT_W, 20f, SURFACE_SOFT)
+                drawLine(cs, MARGIN, y - 20f, MARGIN + CONTENT_W, y - 20f, BRAND_ACCENT, 0.8f)
+                drawText(
+                    cs = cs,
+                    text = "Closing Balance (${acc.bankName} •••${acc.accountLast4})",
+                    font = fonts.bold,
+                    size = 8f,
+                    x = MARGIN + 8f,
+                    y = y - 13f,
+                    color = TEXT_PRIMARY
+                )
+                drawRightAlignedText(
+                    cs = cs,
+                    text = formatAmt(summary.closingBalance, acc.currency, fonts.bold),
+                    font = fonts.bold,
+                    size = 8.5f,
+                    rightX = MARGIN + CONTENT_W - 8f,
+                    y = y - 13f,
+                    color = BRAND_NAVY
+                )
+                y -= 36f
+            }
+        }
+
+        // Handle any unlinked transactions if selected
+        val linkedIds = summaries.map { it.entity.id }.toSet()
+        val unlinked = allTransactions.filter { tx ->
+            tx.accountId == null || tx.accountId !in linkedIds
+        }.let { list ->
+            when (sortOrder) {
+                PdfSortOrder.ASCENDING -> list.sortedBy { it.dateTime }
+                PdfSortOrder.DESCENDING -> list.sortedByDescending { it.dateTime }
+            }
+        }
+        if (unlinked.isNotEmpty()) {
+            ensureSpace(80f)
+            fillRect(cs, MARGIN, y - 24f, CONTENT_W, 24f, SURFACE_SOFT)
+            drawText(
+                cs = cs,
+                text = "Other Unlinked Transactions (${unlinked.size})",
+                font = fonts.bold,
+                size = 9.5f,
+                x = MARGIN + 10f,
+                y = y - 15f,
+                color = BRAND_NAVY
+            )
+            y -= 28f
+            y = drawStatementTableHeader(cs, fonts, y, cols)
+            unlinked.forEachIndexed { idx, tx ->
+                ensureSpace(rowH + 4f)
+                val isCredit = tx.transactionType == TransactionType.INCOME
+                val isDebit = tx.transactionType == TransactionType.EXPENSE ||
+                    tx.transactionType == TransactionType.CREDIT ||
+                    tx.transactionType == TransactionType.INVESTMENT
+                drawStatementRow(
+                    cs = cs,
+                    fonts = fonts,
+                    entry = StatementEntry(
+                        transaction = tx,
+                        debit = if (isDebit) tx.amount else null,
+                        credit = if (isCredit) tx.amount else null,
+                        runningBalance = BigDecimal.ZERO
+                    ),
+                    currency = tx.currency,
+                    cols = cols,
+                    yTop = y,
+                    rowH = rowH,
+                    isAlt = idx % 2 == 1,
+                    hideBalance = true
+                )
+                y -= rowH
+            }
+        }
+
+        cs.close()
+    }
+
+    private fun drawAccountStatementHeaderCard(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        summary: AccountSummary,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        yTop: Float
+    ): Float {
+        val acc = summary.entity
+        val cardH = 66f
+        val yBottom = yTop - cardH
+
+        fillRect(cs, MARGIN, yBottom, CONTENT_W, cardH, SURFACE_SOFT)
+        fillRect(cs, MARGIN, yBottom, 4f, cardH, BRAND_ACCENT)
+        drawRectStroke(cs, MARGIN, yBottom, CONTENT_W, cardH, BORDER_LIGHT, 0.6f)
+
+        val title = acc.accountName?.takeIf { it.isNotBlank() } ?: acc.bankName
+        val acctMask = if (acc.isWallet) "Wallet" else "•••• ${acc.accountLast4}"
+        drawText(cs, "$title  ($acctMask)", fonts.bold, 11f, MARGIN + 14f, yTop - 18f, BRAND_NAVY)
+
+        val typeBadge = when {
+            acc.isCreditCard -> "CREDIT CARD"
+            acc.isWallet -> "WALLET"
+            else -> "BANK ACCOUNT"
+        }
+        drawRightAlignedText(
+            cs = cs,
+            text = "$typeBadge • ${acc.currency} • ${summary.txCount} txns",
+            font = fonts.regular,
+            size = 7.5f,
+            rightX = MARGIN + CONTENT_W - 12f,
+            y = yTop - 17f,
+            color = TEXT_MUTED
+        )
+
+        drawLine(cs, MARGIN + 14f, yTop - 26f, MARGIN + CONTENT_W - 12f, yTop - 26f, BORDER_LIGHT, 0.5f)
+
+        // 4 summary metrics across bottom of card
+        val metrics = listOf(
+            Triple("Opening Balance", formatAmt(summary.openingBalance, acc.currency, fonts.bold), TEXT_PRIMARY),
+            Triple("Total Credits", formatAmt(summary.totalIncome, acc.currency, fonts.bold), INCOME_GREEN),
+            Triple("Total Debits", formatAmt(summary.totalExpense, acc.currency, fonts.bold), EXPENSE_CORAL),
+            Triple("Closing Balance", formatAmt(summary.closingBalance, acc.currency, fonts.bold), BRAND_NAVY)
+        )
+        val slotW = (CONTENT_W - 26f) / 4f
+        metrics.forEachIndexed { idx, (label, value, color) ->
+            val mx = MARGIN + 14f + idx * slotW
+            drawText(cs, label, fonts.regular, 7f, mx, yTop - 39f, TEXT_MUTED)
+            drawText(cs, value, fonts.bold, 9f, mx, yTop - 53f, color)
+        }
+
+        return yBottom
+    }
+
+    private fun drawMiniAccountContinuationBanner(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        summary: AccountSummary,
+        yTop: Float
+    ): Float {
+        val acc = summary.entity
+        val h = 22f
+        fillRect(cs, MARGIN, yTop - h, CONTENT_W, h, SURFACE_SOFT)
+        fillRect(cs, MARGIN, yTop - h, 4f, h, BRAND_ACCENT)
+        drawText(
+            cs = cs,
+            text = "${acc.bankName} (•••• ${acc.accountLast4}) — Continued",
+            font = fonts.bold,
+            size = 8.5f,
+            x = MARGIN + 12f,
+            y = yTop - 14f,
+            color = BRAND_NAVY
+        )
+        return yTop - h - 4f
+    }
+
+    private fun drawStatementTableHeader(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        yTop: Float,
+        cols: List<Col> = listOf(
+            Col("Date", 62f, Align.LEFT),
+            Col("Particulars", 163f, Align.LEFT),
+            Col("Category", 88f, Align.LEFT),
+            Col("Debit", 70f, Align.RIGHT),
+            Col("Credit", 70f, Align.RIGHT),
+            Col("Balance", 70f, Align.RIGHT)
+        )
+    ): Float {
+        val h = 22f
+        val yBottom = yTop - h
+        fillRect(cs, MARGIN, yBottom, CONTENT_W, h, BRAND_NAVY)
+        var colX = MARGIN
+        cols.forEach { col ->
+            if (col.align == Align.RIGHT) {
+                drawRightAlignedText(cs, col.label, fonts.bold, 7.5f, colX + col.w - 6f, yBottom + 7.5f, WHITE)
+            } else {
+                drawText(cs, col.label, fonts.bold, 7.5f, colX + 6f, yBottom + 7.5f, WHITE)
+            }
+            colX += col.w
+        }
+        return yBottom
+    }
+
+    private fun drawStatementRow(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        entry: StatementEntry,
+        currency: String,
+        cols: List<Col>,
+        yTop: Float,
+        rowH: Float,
+        isAlt: Boolean,
+        hideBalance: Boolean = false
+    ) {
+        val tx = entry.transaction
+        val yBottom = yTop - rowH
+        if (isAlt) {
+            fillRect(cs, MARGIN, yBottom, CONTENT_W, rowH, SURFACE_ALT)
+        }
+
+        val textY = yBottom + 11f
+        val subY = yBottom + 3.5f
+        var colX = MARGIN
+
+        // Date + Time
+        drawText(cs, tx.dateTime.format(SHORT_DATE), fonts.regular, 7.2f, colX + 6f, textY, TEXT_PRIMARY)
+        drawText(cs, tx.dateTime.format(TIME_FORMATTER), fonts.regular, 6.2f, colX + 6f, subY, TEXT_MUTED)
+        colX += cols[0].w
+
+        // Particulars (Merchant + optional description)
+        val merchant = truncateToWidth(tx.merchantName.ifBlank { "Transaction" }, fonts.bold, 7.5f, cols[1].w - 10f)
+        drawText(cs, merchant, fonts.bold, 7.5f, colX + 6f, if (tx.description.isNullOrBlank()) yBottom + 7.5f else textY, TEXT_PRIMARY)
+        if (!tx.description.isNullOrBlank()) {
+            val note = truncateToWidth(tx.description, fonts.regular, 6.2f, cols[1].w - 10f)
+            drawText(cs, note, fonts.regular, 6.2f, colX + 6f, subY, TEXT_MUTED)
+        }
+        colX += cols[1].w
+
+        // Category + Subcategory
+        val cat = truncateToWidth(tx.category.ifBlank { "—" }, fonts.regular, 7.2f, cols[2].w - 10f)
+        drawText(cs, cat, fonts.regular, 7.2f, colX + 6f, if (tx.subcategory.isNullOrBlank()) yBottom + 7.5f else textY, TEXT_PRIMARY)
+        if (!tx.subcategory.isNullOrBlank()) {
+            val sub = truncateToWidth(tx.subcategory, fonts.regular, 6.2f, cols[2].w - 10f)
+            drawText(cs, sub, fonts.regular, 6.2f, colX + 6f, subY, TEXT_MUTED)
+        }
+        colX += cols[2].w
+
+        // Debit
+        if (entry.debit != null) {
+            drawRightAlignedText(cs, formatAmt(entry.debit, currency, fonts.bold), fonts.bold, 7.3f, colX + cols[3].w - 6f, yBottom + 7.5f, EXPENSE_CORAL)
+        } else {
+            drawRightAlignedText(cs, "—", fonts.regular, 7.3f, colX + cols[3].w - 6f, yBottom + 7.5f, TEXT_MUTED)
+        }
+        colX += cols[3].w
+
+        // Credit
+        if (entry.credit != null) {
+            drawRightAlignedText(cs, formatAmt(entry.credit, currency, fonts.bold), fonts.bold, 7.3f, colX + cols[4].w - 6f, yBottom + 7.5f, INCOME_GREEN)
+        } else {
+            drawRightAlignedText(cs, "—", fonts.regular, 7.3f, colX + cols[4].w - 6f, yBottom + 7.5f, TEXT_MUTED)
+        }
+        colX += cols[4].w
+
+        // Running Balance
+        val balText = if (hideBalance) "—" else formatAmt(entry.runningBalance, currency, fonts.bold)
+        drawRightAlignedText(cs, balText, fonts.bold, 7.3f, colX + cols[5].w - 6f, yBottom + 7.5f, TEXT_PRIMARY)
+
+        drawLine(cs, MARGIN, yBottom, MARGIN + CONTENT_W, yBottom, BORDER_LIGHT, 0.35f)
+    }
+
+    // ─── BY_DATE Chronological Mode ─────────────────────────────────────────
+
+    private fun addOverviewCoverPage(
+        doc: PDDocument,
+        fonts: FontPair,
         summaries: List<AccountSummary>,
         startDate: LocalDate,
         endDate: LocalDate,
         title: String
     ) {
-        val page = PDPage(PAGE_SIZE)
-        doc.addPage(page)
+        val page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
         PDPageContentStream(doc, page).use { cs ->
-            // Background
-            fillRect(cs, 0f, 0f, PAGE_W, PAGE_H, BG_LIGHT)
+            var y = drawDocumentHeader(cs, fonts, title, startDate, endDate)
 
-            // Left sidebar gradient-like block
-            fillRect(cs, 0f, 0f, 6f, PAGE_H, BRAND_PRIMARY)
-            fillRect(cs, 6f, 0f, 3f, PAGE_H, BRAND_SECONDARY)
-
-            // Header bar
-            fillRect(cs, 9f, PAGE_H - 60f, PAGE_W - 9f, 60f, HEADER_BG)
-
-            // Brand name
-            drawText(cs, "VITTIFY", BOLD, 22f, 18f, PAGE_H - 30f, floatArrayOf(1f, 1f, 1f))
-            drawText(cs, "Financial Intelligence", REGULAR, 9f, 18f, PAGE_H - 44f, floatArrayOf(0.8f, 0.8f, 1f))
-
-            // Report title
-            drawText(cs, title, BOLD, 18f, PAGE_W / 2 - 80f, PAGE_H - 32f, floatArrayOf(1f, 1f, 1f))
-            val rangeStr = "${startDate.format(DATE_FORMATTER)}  –  ${endDate.format(DATE_FORMATTER)}"
-            drawText(cs, rangeStr, REGULAR, 9f, PAGE_W / 2 - 80f, PAGE_H - 48f, floatArrayOf(0.8f, 0.8f, 1f))
-
-            // Generated at (right)
-            val genStr = "Generated: ${LocalDateTime.now().format(DT_FORMATTER)}"
-            drawText(cs, genStr, REGULAR, 8f, PAGE_W - MARGIN - 180f, PAGE_H - 32f, floatArrayOf(0.8f, 0.8f, 1f))
-
-            // Section header
-            drawText(cs, "ACCOUNT SUMMARIES", BOLD, 9f, MARGIN, PAGE_H - 100f, BRAND_PRIMARY)
-            drawLine(cs, MARGIN, PAGE_H - 104f, PAGE_W - MARGIN, PAGE_H - 104f, TEXT_MUTED, 0.5f)
-
-            // Account cards
-            val cardW = 160f
-            val cardH = 150f
-            val spacingX = 15f
-            val spacingY = 15f
-            val maxCols = 3
-            
-            val colsCount = minOf(summaries.size, maxCols)
-            val startX = (PAGE_W - (colsCount * cardW + (colsCount - 1) * spacingX)) / 2
-
-            summaries.forEachIndexed { i, summary ->
-                val col = i % maxCols
-                val row = i / maxCols
-                val x = startX + col * (cardW + spacingX)
-                val y = PAGE_H - 120f - cardH - row * (cardH + spacingY)
-                drawAccountCard(cs, summary, x, y, cardW, cardH)
-            }
-
-            // Totals row
             val totalIncome = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalIncome }
             val totalExpense = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalExpense }
-            val net = totalIncome - totalExpense
-            val netColor = if (net >= BigDecimal.ZERO) INCOME_COLOR else EXPENSE_COLOR
+            val totalClosing = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.closingBalance }
+            val totalTx = summaries.sumOf { it.txCount }
+            val primaryCurr = summaries.firstOrNull()?.entity?.currency ?: "INR"
 
-            val totalRows = (summaries.size + maxCols - 1) / maxCols
-            val yTotals = PAGE_H - 120f - totalRows * (cardH + spacingY) - 10f
-            
-            fillRect(cs, MARGIN, yTotals - 14f, PAGE_W - MARGIN * 2, 26f, HEADER_BG)
-            drawText(cs, "OVERALL  •  Income: ${formatAmt(totalIncome)}   Expense: ${formatAmt(totalExpense)}   Net: ${formatAmt(net)}", BOLD, 8.5f, MARGIN + 8f, yTotals, floatArrayOf(1f, 1f, 1f))
+            y = drawOverallKpiBar(cs, fonts, y, summaries.size, totalTx, totalIncome, totalExpense, totalClosing, primaryCurr)
+            y -= 20f
 
-            // Footer
-            drawFooter(cs, 1, -1)
+            drawText(cs, "ACCOUNT OVERVIEW", fonts.bold, 9f, MARGIN, y, BRAND_ACCENT)
+            y -= 6f
+            drawLine(cs, MARGIN, y, MARGIN + CONTENT_W, y, BORDER_LIGHT, 0.7f)
+            y -= 10f
+
+            val cols = listOf(
+                Col("Account", 173f, Align.LEFT),
+                Col("Opening", 87f, Align.RIGHT),
+                Col("Credits", 87f, Align.RIGHT),
+                Col("Debits", 87f, Align.RIGHT),
+                Col("Closing", 89f, Align.RIGHT)
+            )
+            y = drawStatementTableHeader(cs, fonts, y, cols)
+
+            summaries.forEachIndexed { idx, summary ->
+                val acc = summary.entity
+                val rowH = 26f
+                val yBottom = y - rowH
+                if (idx % 2 == 1) fillRect(cs, MARGIN, yBottom, CONTENT_W, rowH, SURFACE_ALT)
+
+                var colX = MARGIN
+                val name = truncateToWidth(acc.accountName?.takeIf { it.isNotBlank() } ?: acc.bankName, fonts.bold, 8.2f, cols[0].w - 10f)
+                val mask = if (acc.isWallet) "Wallet" else "•••• ${acc.accountLast4} • ${summary.txCount} txns"
+                drawText(cs, name, fonts.bold, 8.2f, colX + 6f, yBottom + 14f, TEXT_PRIMARY)
+                drawText(cs, mask, fonts.regular, 6.8f, colX + 6f, yBottom + 4.5f, TEXT_MUTED)
+                colX += cols[0].w
+
+                drawRightAlignedText(cs, formatAmt(summary.openingBalance, acc.currency, fonts.regular), fonts.regular, 8f, colX + cols[1].w - 6f, yBottom + 9.5f, TEXT_PRIMARY)
+                colX += cols[1].w
+                drawRightAlignedText(cs, formatAmt(summary.totalIncome, acc.currency, fonts.bold), fonts.bold, 8f, colX + cols[2].w - 6f, yBottom + 9.5f, INCOME_GREEN)
+                colX += cols[2].w
+                drawRightAlignedText(cs, formatAmt(summary.totalExpense, acc.currency, fonts.bold), fonts.bold, 8f, colX + cols[3].w - 6f, yBottom + 9.5f, EXPENSE_CORAL)
+                colX += cols[3].w
+                drawRightAlignedText(cs, formatAmt(summary.closingBalance, acc.currency, fonts.bold), fonts.bold, 8.2f, colX + cols[4].w - 6f, yBottom + 9.5f, BRAND_NAVY)
+
+                drawLine(cs, MARGIN, yBottom, MARGIN + CONTENT_W, yBottom, BORDER_LIGHT, 0.35f)
+                y = yBottom
+            }
         }
     }
 
-    private fun drawAccountCard(
-        cs: PDPageContentStream,
-        summary: AccountSummary,
-        x: Float, y: Float, w: Float, h: Float
+    private fun addChronologicalLedgerPages(
+        doc: PDDocument,
+        fonts: FontPair,
+        transactions: List<TransactionEntity>,
+        summaries: List<AccountSummary>,
+        startDate: LocalDate,
+        endDate: LocalDate
     ) {
-        // Card shadow
-        fillRect(cs, x + 2f, y - 2f, w, h, floatArrayOf(0.85f, 0.85f, 0.9f))
-        // Card background
-        fillRect(cs, x, y, w, h, floatArrayOf(1f, 1f, 1f))
-        // Top accent
-        fillRect(cs, x, y + h - 6f, w, 6f, BRAND_PRIMARY)
-
-        val acc = summary.entity
-        val name = acc.bankName.let { if (it.length > 18) it.take(15) + "…" else it }
-        val acctNo = "••• ${acc.accountLast4}"
-        val labelX = x + 8f
-        var ty = y + h - 20f
-
-        drawText(cs, name, BOLD, 9f, labelX, ty, TEXT_DARK); ty -= 12f
-        drawText(cs, acctNo, REGULAR, 7.5f, labelX, ty, TEXT_MUTED); ty -= 16f
-
-        // Divider
-        drawLine(cs, x + 4f, ty + 4f, x + w - 4f, ty + 4f, TEXT_MUTED, 0.4f); ty -= 10f
-
-        // Balance rows
-        val rows = listOf(
-            Triple("Opening", summary.openingBalance, TEXT_DARK),
-            Triple("Closing", summary.closingBalance, TEXT_DARK),
-            Triple("Income", summary.totalIncome, INCOME_COLOR),
-            Triple("Expense", summary.totalExpense, EXPENSE_COLOR),
+        if (transactions.isEmpty()) return
+        val accountsMap = summaries.associate { it.entity.id to it.entity }
+        val cols = listOf(
+            Col("#", 26f, Align.LEFT),
+            Col("Date", 62f, Align.LEFT),
+            Col("Particulars", 145f, Align.LEFT),
+            Col("Category", 85f, Align.LEFT),
+            Col("Account", 81f, Align.LEFT),
+            Col("Credit", 62f, Align.RIGHT),
+            Col("Debit", 62f, Align.RIGHT)
         )
-        rows.forEach { (lbl, amt, color) ->
-            drawText(cs, lbl, REGULAR, 7f, labelX, ty, TEXT_MUTED)
-            drawText(cs, formatAmt(amt), BOLD, 7.5f, x + w - 8f - amtWidth(amt), ty, color)
-            ty -= 13f
+        val rowH = 22f
+        val startYAfterHeader = PAGE_H - MARGIN - 54f
+        val rowsPerPage = ((startYAfterHeader - BOTTOM_LIMIT - 22f) / rowH).toInt().coerceAtLeast(1)
+
+        transactions.chunked(rowsPerPage).forEachIndexed { pageIdx, chunk ->
+            val page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
+            PDPageContentStream(doc, page).use { cs ->
+                var y = drawCompactContinuationHeader(cs, fonts, "Transaction Ledger", startDate, endDate)
+                y = drawStatementTableHeader(cs, fonts, y, cols)
+
+                chunk.forEachIndexed { rowIdx, tx ->
+                    val globalIdx = pageIdx * rowsPerPage + rowIdx + 1
+                    val yBottom = y - rowH
+                    if (rowIdx % 2 == 1) fillRect(cs, MARGIN, yBottom, CONTENT_W, rowH, SURFACE_ALT)
+
+                    var colX = MARGIN
+                    drawText(cs, "$globalIdx", fonts.regular, 7.2f, colX + 6f, yBottom + 8f, TEXT_MUTED)
+                    colX += cols[0].w
+
+                    drawText(cs, tx.dateTime.format(SHORT_DATE), fonts.regular, 7.2f, colX + 4f, yBottom + 11f, TEXT_PRIMARY)
+                    drawText(cs, tx.dateTime.format(TIME_FORMATTER), fonts.regular, 6.2f, colX + 4f, yBottom + 3.5f, TEXT_MUTED)
+                    colX += cols[1].w
+
+                    val merchant = truncateToWidth(tx.merchantName.ifBlank { "Transaction" }, fonts.bold, 7.5f, cols[2].w - 8f)
+                    drawText(cs, merchant, fonts.bold, 7.5f, colX + 4f, if (tx.description.isNullOrBlank()) yBottom + 8f else yBottom + 11f, TEXT_PRIMARY)
+                    if (!tx.description.isNullOrBlank()) {
+                        drawText(cs, truncateToWidth(tx.description, fonts.regular, 6.2f, cols[2].w - 8f), fonts.regular, 6.2f, colX + 4f, yBottom + 3.5f, TEXT_MUTED)
+                    }
+                    colX += cols[2].w
+
+                    val cat = truncateToWidth(tx.category.ifBlank { "—" }, fonts.regular, 7.2f, cols[3].w - 8f)
+                    drawText(cs, cat, fonts.regular, 7.2f, colX + 4f, if (tx.subcategory.isNullOrBlank()) yBottom + 8f else yBottom + 11f, TEXT_PRIMARY)
+                    if (!tx.subcategory.isNullOrBlank()) {
+                        drawText(cs, truncateToWidth(tx.subcategory, fonts.regular, 6.2f, cols[3].w - 8f), fonts.regular, 6.2f, colX + 4f, yBottom + 3.5f, TEXT_MUTED)
+                    }
+                    colX += cols[3].w
+
+                    val account = tx.accountId?.let { accountsMap[it] }
+                    val acctLabel = truncateToWidth(account?.bankName ?: "—", fonts.regular, 7f, cols[4].w - 8f)
+                    val acctMask = account?.accountLast4?.let { "••$it" } ?: tx.fromAccount?.takeLast(4)?.let { "••$it" } ?: ""
+                    drawText(cs, acctLabel, fonts.regular, 7f, colX + 4f, if (acctMask.isBlank()) yBottom + 8f else yBottom + 11f, TEXT_PRIMARY)
+                    if (acctMask.isNotBlank()) {
+                        drawText(cs, acctMask, fonts.regular, 6.2f, colX + 4f, yBottom + 3.5f, TEXT_MUTED)
+                    }
+                    colX += cols[4].w
+
+                    val isIncome = tx.transactionType == TransactionType.INCOME
+                    val isExpense = tx.transactionType == TransactionType.EXPENSE ||
+                        tx.transactionType == TransactionType.CREDIT ||
+                        tx.transactionType == TransactionType.INVESTMENT
+
+                    if (isIncome) {
+                        drawRightAlignedText(cs, formatAmt(tx.amount, tx.currency, fonts.bold), fonts.bold, 7.3f, colX + cols[5].w - 6f, yBottom + 8f, INCOME_GREEN)
+                    } else {
+                        drawRightAlignedText(cs, "—", fonts.regular, 7.3f, colX + cols[5].w - 6f, yBottom + 8f, TEXT_MUTED)
+                    }
+                    colX += cols[5].w
+
+                    if (isExpense) {
+                        drawRightAlignedText(cs, formatAmt(tx.amount, tx.currency, fonts.bold), fonts.bold, 7.3f, colX + cols[6].w - 6f, yBottom + 8f, EXPENSE_CORAL)
+                    } else {
+                        drawRightAlignedText(cs, "—", fonts.regular, 7.3f, colX + cols[6].w - 6f, yBottom + 8f, TEXT_MUTED)
+                    }
+
+                    drawLine(cs, MARGIN, yBottom, MARGIN + CONTENT_W, yBottom, BORDER_LIGHT, 0.35f)
+                    y = yBottom
+                }
+            }
         }
-        // Tx count
-        drawText(cs, "${summary.txCount} transactions", REGULAR, 6.5f, labelX, ty, TEXT_MUTED)
     }
 
-    // ─── Page 2: Category Breakdown ─────────────────────────────────────────
+    // ─── Category Breakdown Page ─────────────────────────────────────────────
 
-    private fun addCategoryPage(doc: PDDocument, breakdown: Map<String, BigDecimal>) {
-        val page = PDPage(PAGE_SIZE)
-        doc.addPage(page)
+    private fun addCategoryPage(
+        doc: PDDocument,
+        fonts: FontPair,
+        breakdown: Map<String, BigDecimal>,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ) {
+        val page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
         PDPageContentStream(doc, page).use { cs ->
-            fillRect(cs, 0f, 0f, PAGE_W, PAGE_H, BG_LIGHT)
-            fillRect(cs, 0f, 0f, 6f, PAGE_H, BRAND_PRIMARY)
-
-            // Header bar
-            fillRect(cs, 9f, PAGE_H - 50f, PAGE_W - 9f, 50f, HEADER_BG)
-            drawText(cs, "VITTIFY  •  Spending by Category", BOLD, 14f, 18f, PAGE_H - 32f, floatArrayOf(1f, 1f, 1f))
+            val yTop = drawCompactContinuationHeader(cs, fonts, "Spending by Category", startDate, endDate)
 
             val total = breakdown.values.fold(BigDecimal.ZERO) { s, v -> s + v }
             val cx = PAGE_W / 2f
-            val cy = PAGE_H - 220f
-            val r = 130f
+            val r = 110f
+            val cy = yTop - r - 28f
 
-            drawPieChart(cs, breakdown, total, cx, cy, r)
-            
-            val legendX = (PAGE_W - 240f) / 2f
-            val legendY = cy - r - 40f
-            drawCategoryLegend(cs, breakdown, total, legendX, legendY)
+            drawPieChart(cs, fonts, breakdown, total, cx, cy, r)
 
-            drawFooter(cs, 2, -1)
+            val legendY = cy - r - 34f
+            drawCategoryLegend(cs, fonts, breakdown, total, MARGIN + 24f, legendY)
         }
     }
 
     private fun drawPieChart(
         cs: PDPageContentStream,
+        fonts: FontPair,
         breakdown: Map<String, BigDecimal>,
         total: BigDecimal,
-        cx: Float, cy: Float, r: Float
+        cx: Float,
+        cy: Float,
+        r: Float
     ) {
-        if (total == BigDecimal.ZERO) return
+        if (total <= BigDecimal.ZERO) return
         var startAngle = Math.PI / 2
         breakdown.entries.forEachIndexed { idx, (_, value) ->
             val sweep = (value.toDouble() / total.toDouble()) * 2 * Math.PI
@@ -305,21 +777,22 @@ class TransactionPdfGenerator @Inject constructor(
             drawPieSlice(cs, cx, cy, r, startAngle, sweep, color)
             startAngle += sweep
         }
-        // Inner donut hole
-        fillCircle(cs, cx, cy, r * 0.48f, BG_LIGHT)
-        // Center text
-        drawText(cs, "Total", REGULAR, 8f, cx - 13f, cy + 6f, TEXT_MUTED)
-        drawText(cs, formatAmt(total), BOLD, 9f, cx - 22f, cy - 8f, TEXT_DARK)
+        fillCircle(cs, cx, cy, r * 0.52f, WHITE)
+        drawCenteredText(cs, "Total Spend", fonts.regular, 8f, cx, cy + 7f, TEXT_MUTED)
+        drawCenteredText(cs, formatAmt(total, "INR", fonts.bold), fonts.bold, 11f, cx, cy - 8f, BRAND_NAVY)
     }
 
     private fun drawPieSlice(
         cs: PDPageContentStream,
-        cx: Float, cy: Float, r: Float,
-        startAngle: Double, sweep: Double,
+        cx: Float,
+        cy: Float,
+        r: Float,
+        startAngle: Double,
+        sweep: Double,
         color: FloatArray
     ) {
         cs.setNonStrokingColor(color[0], color[1], color[2])
-        val steps = (sweep * 20 / Math.PI).toInt().coerceAtLeast(4)
+        val steps = (sweep * 24 / Math.PI).toInt().coerceAtLeast(4)
         cs.moveTo(cx, cy)
         for (i in 0..steps) {
             val angle = startAngle + sweep * i / steps
@@ -328,7 +801,7 @@ class TransactionPdfGenerator @Inject constructor(
         cs.closePath()
         cs.fill()
         cs.setStrokingColor(1f, 1f, 1f)
-        cs.setLineWidth(1f)
+        cs.setLineWidth(1.5f)
         cs.moveTo(cx, cy)
         cs.lineTo((cx + r * cos(startAngle)).toFloat(), (cy + r * sin(startAngle)).toFloat())
         cs.stroke()
@@ -347,114 +820,162 @@ class TransactionPdfGenerator @Inject constructor(
 
     private fun drawCategoryLegend(
         cs: PDPageContentStream,
+        fonts: FontPair,
         breakdown: Map<String, BigDecimal>,
         total: BigDecimal,
-        x: Float, y: Float
+        x: Float,
+        y: Float
     ) {
-        drawText(cs, "Category Breakdown", BOLD, 11f, x, y, TEXT_DARK)
-        var ty = y - 18f
+        val w = CONTENT_W - 48f
+        drawText(cs, "Category Breakdown", fonts.bold, 11f, x, y, BRAND_NAVY)
+        drawLine(cs, x, y - 6f, x + w, y - 6f, BORDER_LIGHT, 0.6f)
+        var ty = y - 24f
         breakdown.entries.forEachIndexed { idx, (cat, amt) ->
             val color = CATEGORY_COLORS[idx % CATEGORY_COLORS.size]
-            fillRect(cs, x, ty, 10f, 10f, color)
-            val pct = if (total > BigDecimal.ZERO) amt.multiply(BigDecimal(100)).divide(total, 1, RoundingMode.HALF_UP) else BigDecimal.ZERO
-            val catLabel = if (cat.length > 24) cat.take(21) + "…" else cat
-            drawText(cs, catLabel, REGULAR, 8.5f, x + 14f, ty + 1f, TEXT_DARK)
-            drawText(cs, "${formatAmt(amt)}  ($pct%)", BOLD, 8f, x + 220f, ty + 1f, TEXT_DARK)
-            ty -= 18f
+            fillRect(cs, x, ty - 2f, 10f, 10f, color)
+            val pct = if (total > BigDecimal.ZERO) {
+                amt.multiply(BigDecimal(100)).divide(total, 1, RoundingMode.HALF_UP)
+            } else {
+                BigDecimal.ZERO
+            }
+            drawText(cs, truncateToWidth(cat, fonts.bold, 9f, w * 0.52f), fonts.bold, 9f, x + 16f, ty, TEXT_PRIMARY)
+            drawRightAlignedText(
+                cs = cs,
+                text = "${formatAmt(amt, "INR", fonts.bold)}  ($pct%)",
+                font = fonts.regular,
+                size = 8.5f,
+                rightX = x + w,
+                y = ty,
+                color = TEXT_PRIMARY
+            )
+            drawLine(cs, x, ty - 8f, x + w, ty - 8f, BORDER_LIGHT, 0.3f)
+            ty -= 22f
         }
     }
 
-    // ─── Page 3+: Transaction Ledger ────────────────────────────────────────
+    // ─── Shared Executive Headers, KPI Strip & Page Footers ──────────────────
 
-    private fun addTransactionPages(
-        doc: PDDocument,
-        transactions: List<TransactionEntity>,
-        summaries: List<AccountSummary>
-    ) {
-        val accountsMap = summaries.associate { it.entity.id.toString() to it.entity }
-        val cols = listOf(
-            Col("#", 25f), Col("Date & Time", 70f), Col("Transaction", 110f),
-            Col("Category", 90f), Col("Income", 55f), Col("Expense", 55f),
-            Col("Account", 118f)
+    private fun drawDocumentHeader(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        title: String,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): Float {
+        fillRect(cs, 0f, PAGE_H - 86f, PAGE_W, 86f, WHITE)
+        fillRect(cs, 0f, PAGE_H - 6f, PAGE_W, 6f, BRAND_ACCENT)
+
+        drawText(cs, "VITTIFY", fonts.bold, 19f, MARGIN, PAGE_H - 34f, BRAND_NAVY)
+        drawText(cs, "Personal Finance Statement", fonts.regular, 8.5f, MARGIN, PAGE_H - 48f, TEXT_MUTED)
+
+        drawRightAlignedText(cs, title, fonts.bold, 12f, PAGE_W - MARGIN, PAGE_H - 32f, TEXT_PRIMARY)
+        val rangeStr = "${startDate.format(DATE_FORMATTER)}  –  ${endDate.format(DATE_FORMATTER)}"
+        drawRightAlignedText(cs, rangeStr, fonts.regular, 8.5f, PAGE_W - MARGIN, PAGE_H - 46f, BRAND_ACCENT)
+        drawRightAlignedText(cs, "Generated ${LocalDateTime.now().format(DT_FORMATTER)}", fonts.regular, 7.2f, PAGE_W - MARGIN, PAGE_H - 60f, TEXT_MUTED)
+
+        drawLine(cs, MARGIN, PAGE_H - 76f, PAGE_W - MARGIN, PAGE_H - 76f, BORDER_LIGHT, 0.8f)
+        return PAGE_H - 92f
+    }
+
+    private fun drawCompactContinuationHeader(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        title: String,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): Float {
+        fillRect(cs, 0f, PAGE_H - 4f, PAGE_W, 4f, BRAND_ACCENT)
+        drawText(cs, "VITTIFY  •  $title", fonts.bold, 10f, MARGIN, PAGE_H - 26f, BRAND_NAVY)
+        val rangeStr = "${startDate.format(DATE_FORMATTER)} – ${endDate.format(DATE_FORMATTER)}"
+        drawRightAlignedText(cs, rangeStr, fonts.regular, 8f, PAGE_W - MARGIN, PAGE_H - 26f, TEXT_MUTED)
+        drawLine(cs, MARGIN, PAGE_H - 36f, PAGE_W - MARGIN, PAGE_H - 36f, BORDER_LIGHT, 0.6f)
+        return PAGE_H - 48f
+    }
+
+    private fun drawOverallKpiBar(
+        cs: PDPageContentStream,
+        fonts: FontPair,
+        yTop: Float,
+        accountsCount: Int,
+        totalTxCount: Int,
+        totalIn: BigDecimal,
+        totalOut: BigDecimal,
+        totalClosing: BigDecimal,
+        currency: String
+    ): Float {
+        val h = 48f
+        val yBottom = yTop - h
+        fillRect(cs, MARGIN, yBottom, CONTENT_W, h, BRAND_NAVY)
+
+        val items = listOf(
+            Triple("Accounts / Txns", "$accountsCount accts • $totalTxCount txns", WHITE),
+            Triple("Total Credits", formatAmt(totalIn, currency, fonts.bold), floatArrayOf(0.51f, 0.93f, 0.72f)),
+            Triple("Total Debits", formatAmt(totalOut, currency, fonts.bold), floatArrayOf(1.0f, 0.64f, 0.62f)),
+            Triple("Total Balance", formatAmt(totalClosing, currency, fonts.bold), WHITE)
         )
-        val tableW = cols.sumOf { it.w.toDouble() }.toFloat()
-        val startX = (PAGE_W - tableW) / 2
-        val headerH = 45f
-        val rowH = 16f
-        val pageRows = ((PAGE_H - headerH - MARGIN * 2 - 20f) / rowH).toInt()
+        val slotW = (CONTENT_W - 24f) / 4f
+        items.forEachIndexed { idx, (label, value, color) ->
+            val x = MARGIN + 12f + idx * slotW
+            drawText(cs, label, fonts.regular, 7f, x, yTop - 16f, floatArrayOf(0.75f, 0.80f, 0.92f))
+            drawText(cs, value, fonts.bold, 9.5f, x, yTop - 34f, color)
+        }
+        return yBottom
+    }
 
-        val totalPages = (transactions.size + pageRows - 1) / pageRows.coerceAtLeast(1) + 2
-
-        transactions.chunked(pageRows.coerceAtLeast(1)).forEachIndexed { pageIdx, chunk ->
-            val page = PDPage(PAGE_SIZE)
-            doc.addPage(page)
-            PDPageContentStream(doc, page).use { cs ->
-                fillRect(cs, 0f, 0f, PAGE_W, PAGE_H, BG_LIGHT)
-                fillRect(cs, 0f, 0f, 6f, PAGE_H, BRAND_PRIMARY)
-
-                // Header
-                fillRect(cs, 9f, PAGE_H - headerH, PAGE_W - 9f, headerH, HEADER_BG)
-                drawText(cs, "VITTIFY  •  Transaction Ledger", BOLD, 13f, 18f, PAGE_H - 28f, floatArrayOf(1f, 1f, 1f))
-                val subTxt = "Page ${pageIdx + 3} of $totalPages"
-                drawText(cs, subTxt, REGULAR, 8f, PAGE_W - MARGIN - 70f, PAGE_H - 28f, floatArrayOf(0.8f, 0.8f, 1f))
-
-                // Column headers
-                val colHeaderY = PAGE_H - headerH - 18f
-                fillRect(cs, startX, colHeaderY - 4f, tableW, 20f, BRAND_PRIMARY)
-                var colX = startX
-                cols.forEach { col ->
-                    drawText(cs, col.label, BOLD, 7f, colX + 3f, colHeaderY, floatArrayOf(1f, 1f, 1f))
-                    colX += col.w
-                }
-
-                // Rows
-                var rowY = colHeaderY - rowH
-                chunk.forEachIndexed { rowIdx, tx ->
-                    val globalIdx = pageIdx * pageRows + rowIdx
-                    val isAlt = rowIdx % 2 == 1
-                    if (isAlt) fillRect(cs, startX, rowY - 4f, tableW, rowH, BG_ROW_ALT)
-
-                    colX = startX
-                    val isIncome = tx.transactionType == TransactionType.INCOME
-                    val isExpense = tx.transactionType == TransactionType.EXPENSE
-
-                    // #
-                    drawText(cs, "${globalIdx + 1}", REGULAR, 7f, colX + 3f, rowY, TEXT_MUTED); colX += cols[0].w
-                    // Date
-                    drawText(cs, tx.dateTime.format(SHORT_DATE) + "\n" + tx.dateTime.format(DateTimeFormatter.ofPattern("HH:mm")), REGULAR, 7f, colX + 2f, rowY, TEXT_DARK); colX += cols[1].w
-                    // Merchant
-                    val merchant = tx.merchantName.let { if (it.length > 20) it.take(18) + "…" else it }
-                    drawText(cs, merchant, BOLD, 7f, colX + 2f, rowY, TEXT_DARK); colX += cols[2].w
-                    // Category
-                    val cat = buildString {
-                        append(tx.category.let { if (it.length > 12) it.take(10) + "…" else it })
-                        if (!tx.subcategory.isNullOrBlank()) append("\n${tx.subcategory.let { if (it.length > 12) it.take(10)+"…" else it }}")
-                    }
-                    drawText(cs, cat, REGULAR, 6.5f, colX + 2f, rowY, TEXT_MUTED); colX += cols[3].w
-                    // Income
-                    if (isIncome) drawText(cs, formatAmt(tx.amount), BOLD, 7f, colX + 2f, rowY, INCOME_COLOR)
-                    colX += cols[4].w
-                    // Expense
-                    if (isExpense) drawText(cs, formatAmt(tx.amount), BOLD, 7f, colX + 2f, rowY, EXPENSE_COLOR)
-                    colX += cols[5].w
-                    // Account
-                    val account = tx.accountId?.let { accountsMap[it] }
-                    val acct = "${account?.bankName?.take(12) ?: "—"}\n••${account?.accountLast4 ?: tx.fromAccount?.takeLast(4) ?: "—"}"
-                    drawText(cs, acct, REGULAR, 6.5f, colX + 2f, rowY, TEXT_MUTED); colX += cols[6].w
-
-                    // Row bottom border
-                    drawLine(cs, startX, rowY - 5f, startX + tableW, rowY - 5f, floatArrayOf(0.88f, 0.88f, 0.95f), 0.3f)
-                    rowY -= rowH
-                }
-
-                drawFooter(cs, pageIdx + 3, totalPages)
+    private fun stampPageFooters(doc: PDDocument, fonts: FontPair) {
+        val totalPages = doc.numberOfPages
+        for (i in 0 until totalPages) {
+            val page = doc.getPage(i)
+            PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                drawLine(cs, MARGIN, FOOTER_H + 6f, PAGE_W - MARGIN, FOOTER_H + 6f, BORDER_LIGHT, 0.5f)
+                drawText(
+                    cs = cs,
+                    text = "Vittify Financial Report • Generated on device",
+                    font = fonts.regular,
+                    size = 7.2f,
+                    x = MARGIN,
+                    y = 14f,
+                    color = TEXT_MUTED
+                )
+                drawRightAlignedText(
+                    cs = cs,
+                    text = "Page ${i + 1} of $totalPages",
+                    font = fonts.bold,
+                    size = 7.5f,
+                    rightX = PAGE_W - MARGIN,
+                    y = 14f,
+                    color = TEXT_MUTED
+                )
             }
         }
     }
 
-    // ─── Drawing helpers ─────────────────────────────────────────────────────
+    // ─── Account-Transaction Matching Helpers ────────────────────────────────
 
-    private data class Col(val label: String, val w: Float)
+    private fun TransactionEntity.belongsTo(acc: AccountBalanceEntity): Boolean {
+        if (accountId == acc.id) return true
+        if (transactionType == TransactionType.TRANSFER) {
+            return fromAccount == acc.accountLast4 || toAccount == acc.accountLast4
+        }
+        return false
+    }
+
+    private fun TransactionEntity.isCreditFor(acc: AccountBalanceEntity): Boolean = when (transactionType) {
+        TransactionType.INCOME -> true
+        TransactionType.TRANSFER -> toAccount == acc.accountLast4 && fromAccount != acc.accountLast4
+        else -> false
+    }
+
+    private fun TransactionEntity.isDebitFor(acc: AccountBalanceEntity): Boolean = when (transactionType) {
+        TransactionType.EXPENSE, TransactionType.CREDIT, TransactionType.INVESTMENT -> true
+        TransactionType.TRANSFER -> fromAccount == acc.accountLast4
+        else -> false
+    }
+
+    // ─── Drawing & Safe Text Helpers ─────────────────────────────────────────
+
+    private enum class Align { LEFT, RIGHT }
+    private data class Col(val label: String, val w: Float, val align: Align)
 
     private fun fillRect(cs: PDPageContentStream, x: Float, y: Float, w: Float, h: Float, color: FloatArray) {
         cs.setNonStrokingColor(color[0], color[1], color[2])
@@ -462,19 +983,30 @@ class TransactionPdfGenerator @Inject constructor(
         cs.fill()
     }
 
-    private fun drawText(cs: PDPageContentStream, text: String, font: PDType1Font, size: Float, x: Float, y: Float, color: FloatArray) {
-        runCatching {
-            cs.beginText()
-            cs.setNonStrokingColor(color[0], color[1], color[2])
-            cs.setFont(font, size)
-            cs.newLineAtOffset(x, y)
-            val safe = text.lines().first().filter { it.code < 256 }
-            cs.showText(safe)
-            cs.endText()
-        }
+    private fun drawRectStroke(
+        cs: PDPageContentStream,
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float,
+        color: FloatArray,
+        width: Float
+    ) {
+        cs.setStrokingColor(color[0], color[1], color[2])
+        cs.setLineWidth(width)
+        cs.addRect(x, y, w, h)
+        cs.stroke()
     }
 
-    private fun drawLine(cs: PDPageContentStream, x1: Float, y1: Float, x2: Float, y2: Float, color: FloatArray, width: Float) {
+    private fun drawLine(
+        cs: PDPageContentStream,
+        x1: Float,
+        y1: Float,
+        x2: Float,
+        y2: Float,
+        color: FloatArray,
+        width: Float
+    ) {
         cs.setStrokingColor(color[0], color[1], color[2])
         cs.setLineWidth(width)
         cs.moveTo(x1, y1)
@@ -482,17 +1014,96 @@ class TransactionPdfGenerator @Inject constructor(
         cs.stroke()
     }
 
-    private fun drawFooter(cs: PDPageContentStream, pageNum: Int, totalPages: Int) {
-        fillRect(cs, 0f, 0f, PAGE_W, 20f, HEADER_BG)
-        drawText(cs, "Vittify · Confidential Financial Report", REGULAR, 6.5f, MARGIN, 7f, floatArrayOf(0.7f, 0.7f, 0.9f))
-        val pageStr = if (totalPages > 0) "Page $pageNum of $totalPages" else "Page $pageNum"
-        drawText(cs, pageStr, REGULAR, 6.5f, PAGE_W - MARGIN - 60f, 7f, floatArrayOf(0.7f, 0.7f, 0.9f))
+    private fun drawText(
+        cs: PDPageContentStream,
+        text: String,
+        font: PDFont,
+        size: Float,
+        x: Float,
+        y: Float,
+        color: FloatArray
+    ) {
+        val safe = sanitizeForFont(text, font)
+        if (safe.isEmpty()) return
+        runCatching {
+            cs.beginText()
+            cs.setNonStrokingColor(color[0], color[1], color[2])
+            cs.setFont(font, size)
+            cs.newLineAtOffset(x, y)
+            cs.showText(safe)
+            cs.endText()
+        }
     }
 
-    private fun formatAmt(amount: BigDecimal): String {
+    private fun drawRightAlignedText(
+        cs: PDPageContentStream,
+        text: String,
+        font: PDFont,
+        size: Float,
+        rightX: Float,
+        y: Float,
+        color: FloatArray
+    ) {
+        val safe = sanitizeForFont(text, font)
+        if (safe.isEmpty()) return
+        val w = measureWidth(safe, font, size)
+        drawText(cs, safe, font, size, rightX - w, y, color)
+    }
+
+    private fun drawCenteredText(
+        cs: PDPageContentStream,
+        text: String,
+        font: PDFont,
+        size: Float,
+        centerX: Float,
+        y: Float,
+        color: FloatArray
+    ) {
+        val safe = sanitizeForFont(text, font)
+        if (safe.isEmpty()) return
+        val w = measureWidth(safe, font, size)
+        drawText(cs, safe, font, size, centerX - w / 2f, y, color)
+    }
+
+    private fun truncateToWidth(text: String, font: PDFont, size: Float, maxWidth: Float): String {
+        val clean = sanitizeForFont(text, font)
+        if (clean.isEmpty()) return ""
+        if (measureWidth(clean, font, size) <= maxWidth) return clean
+        var end = clean.length
+        while (end > 1 && measureWidth(clean.substring(0, end) + "…", font, size) > maxWidth) {
+            end--
+        }
+        return clean.substring(0, end) + "…"
+    }
+
+    private fun measureWidth(text: String, font: PDFont, size: Float): Float =
+        runCatching { font.getStringWidth(text) / 1000f * size }.getOrDefault(text.length * size * 0.5f)
+
+    private fun sanitizeForFont(raw: String, font: PDFont): String {
+        val singleLine = raw.replace('\n', ' ').replace('\r', ' ').trim()
+        val sb = StringBuilder(singleLine.length)
+        for (ch in singleLine) {
+            val s = ch.toString()
+            val supported = runCatching { font.getStringWidth(s); true }.getOrDefault(false)
+            if (supported) {
+                sb.append(ch)
+            } else if (ch == '₹') {
+                sb.append("Rs.")
+            } else if (ch == '•') {
+                sb.append("-")
+            } else if (ch == '–' || ch == '—') {
+                sb.append("-")
+            } else if (ch == '…') {
+                sb.append("...")
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun formatAmt(amount: BigDecimal, currency: String, font: PDFont): String {
         val abs = amount.abs().setScale(2, RoundingMode.HALF_UP)
-        return if (amount < BigDecimal.ZERO) "-₹${abs.toPlainString()}" else "₹${abs.toPlainString()}"
+        val rawSym = CurrencyFormatter.getCurrencySymbol(currency)
+        val sym = sanitizeForFont(rawSym, font).ifBlank { "$currency " }
+        return if (amount < BigDecimal.ZERO) "-$sym${abs.toPlainString()}" else "$sym${abs.toPlainString()}"
     }
-
-    private fun amtWidth(amount: BigDecimal): Float = formatAmt(amount).length * 4.5f
 }

@@ -2,6 +2,7 @@ package com.reddy.vittify.utils
 
 import android.content.Context
 import com.reddy.vittify.R
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Utility to handle stable icon resolution.
@@ -9,6 +10,9 @@ import com.reddy.vittify.R
  * Now we store the resource name string and resolve it at runtime.
  */
 object IconResolutionUtils {
+
+    private val nameToResCache = ConcurrentHashMap<String, Int>()
+    private val validDrawableCache = ConcurrentHashMap<Int, Boolean>()
 
     /**
      * Resolves a resource ID to its name string.
@@ -33,9 +37,16 @@ object IconResolutionUtils {
      */
     fun getSafeResId(context: Context, resId: Int, fallbackResId: Int): Int {
         if (resId == 0) return fallbackResId
+        validDrawableCache[resId]?.let { isValid ->
+            return if (isValid) resId else fallbackResId
+        }
         return try {
             val type = context.resources.getResourceTypeName(resId)
-            if (type == "drawable" || type == "mipmap") resId else fallbackResId
+            val isValid = type == "drawable" || type == "mipmap"
+            if (validDrawableCache.size < 2000) {
+                validDrawableCache.putIfAbsent(resId, isValid)
+            }
+            if (isValid) resId else fallbackResId
         } catch (e: Exception) {
             fallbackResId
         }
@@ -48,11 +59,20 @@ object IconResolutionUtils {
      */
     fun nameToResId(context: Context?, name: String?): Int {
         if (name.isNullOrEmpty()) return 0
-        
+
         // Try to get identifier from string if context is provided
         context?.let { ctx ->
+            val cacheKey = "${ctx.packageName}:$name"
+            nameToResCache[cacheKey]?.let { cached ->
+                if (cached != 0) return cached
+            }
             val resId = ctx.resources.getIdentifier(name, "drawable", ctx.packageName)
-            if (resId != 0) return resId
+            if (resId != 0) {
+                if (nameToResCache.size < 2000) {
+                    nameToResCache.putIfAbsent(cacheKey, resId)
+                }
+                return resId
+            }
         }
 
         // Fallback for common icons if getIdentifier fails or resource was renamed

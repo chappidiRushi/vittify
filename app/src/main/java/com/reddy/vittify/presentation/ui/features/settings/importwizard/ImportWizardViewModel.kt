@@ -77,16 +77,18 @@ class ImportWizardViewModel @Inject constructor(
     }
 
     private fun loadExistingAppData() {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
                 val cats = categoryRepository.getAllCategories().first()
                 val subcats = subcategoryRepository.getAllSubcategories().first()
                 val accounts = accountBalanceRepository.getAllBalances().first()
+                val subcatMap = subcats.groupBy { it.categoryId }
 
                 _uiState.update {
                     it.copy(
                         existingCategories = cats,
                         existingSubcategories = subcats,
+                        subcategoriesMap = subcatMap,
                         existingAccounts = accounts
                     )
                 }
@@ -106,30 +108,25 @@ class ImportWizardViewModel @Inject constructor(
         }
     }
 
-    fun proceedToChooseFile() {
-        // UI launcher triggers file picker based on selectedSource
-    }
-
     fun parseSelectedFile(uri: Uri) {
         val source = _uiState.value.selectedSource ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(isParsing = true, currentStep = ImportWizardStep.PARSING, errorMessage = null) }
             try {
-                val parsed: ParsedImportData = when (source) {
-                    ImportSource.VITTIFY -> vittifyBackupParser.parse(uri)
-                    ImportSource.EXCEL -> excelImportParser.parse(uri)
-                    ImportSource.CASHEW_SQLITE -> cashewSqliteParser.parse(uri)
-                    ImportSource.CSV -> csvImportParser.parse(uri)
-                }
+                val updatedState = withContext(Dispatchers.Default) {
+                    val parsed: ParsedImportData = withContext(Dispatchers.IO) {
+                        when (source) {
+                            ImportSource.VITTIFY -> vittifyBackupParser.parse(uri)
+                            ImportSource.EXCEL -> excelImportParser.parse(uri)
+                            ImportSource.CASHEW_SQLITE -> cashewSqliteParser.parse(uri)
+                            ImportSource.CSV -> csvImportParser.parse(uri)
+                        }
+                    }
 
-                // Match categories against existing app categories
-                val matchedCategories = autoMapCategories(parsed.categories)
+                    val matchedCategories = autoMapCategories(parsed.categories)
+                    val matchedTransactions = autoMapTransactions(parsed.transactions, parsed.accounts)
 
-                // Match transactions to accounts
-                val matchedTransactions = autoMapTransactions(parsed.transactions, parsed.accounts)
-
-                _uiState.update {
-                    it.copy(
+                    _uiState.value.copy(
                         isParsing = false,
                         parsedData = parsed,
                         accounts = parsed.accounts,
@@ -137,8 +134,9 @@ class ImportWizardViewModel @Inject constructor(
                         subscriptions = parsed.subscriptions,
                         transactions = matchedTransactions,
                         currentStep = determineFirstPreviewStep(parsed)
-                    )
+                    ).withDerivedCounts()
                 }
+                _uiState.value = updatedState
             } catch (e: Exception) {
                 Log.e(TAG, "Parsing failed", e)
                 _uiState.update {
@@ -270,7 +268,7 @@ class ImportWizardViewModel @Inject constructor(
                 mappedToAccountId = toAccountId,
                 toBankName = toAcc?.bankName
             )
-            _uiState.update { it.copy(transactions = list) }
+            _uiState.update { it.copy(transactions = list).withDerivedCounts() }
         }
     }
 
@@ -318,7 +316,7 @@ class ImportWizardViewModel @Inject constructor(
         if (index in list.indices) {
             list[index] = list[index].copy(isSelected = !list[index].isSelected)
             val updatedTracker = _uiState.value.rangeTrackerBanks.withToggled(index)
-            _uiState.update { it.copy(accounts = list, rangeTrackerBanks = updatedTracker) }
+            _uiState.update { it.copy(accounts = list, rangeTrackerBanks = updatedTracker).withDerivedCounts() }
         }
     }
 
@@ -327,7 +325,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 accounts = state.accounts.map { it.copy(isSelected = true) },
                 rangeTrackerBanks = state.rangeTrackerBanks.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -336,7 +334,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 accounts = state.accounts.map { it.copy(isSelected = false) },
                 rangeTrackerBanks = state.rangeTrackerBanks.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -348,7 +346,7 @@ class ImportWizardViewModel @Inject constructor(
                     if (idx in range) item.copy(isSelected = true) else item
                 },
                 rangeTrackerBanks = state.rangeTrackerBanks.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -362,7 +360,7 @@ class ImportWizardViewModel @Inject constructor(
                     txn.copy(mappedAccountId = updatedAccount.id, originalBankName = updatedAccount.bankName)
                 } else txn
             }
-            _uiState.update { it.copy(accounts = list, transactions = updatedTxns) }
+            _uiState.update { it.copy(accounts = list, transactions = updatedTxns).withDerivedCounts() }
         }
     }
 
@@ -372,7 +370,7 @@ class ImportWizardViewModel @Inject constructor(
         if (index in list.indices) {
             list[index] = list[index].copy(isSelected = !list[index].isSelected)
             val updatedTracker = _uiState.value.rangeTrackerCategories.withToggled(index)
-            _uiState.update { it.copy(categories = list, rangeTrackerCategories = updatedTracker) }
+            _uiState.update { it.copy(categories = list, rangeTrackerCategories = updatedTracker).withDerivedCounts() }
         }
     }
 
@@ -381,7 +379,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 categories = state.categories.map { it.copy(isSelected = true) },
                 rangeTrackerCategories = state.rangeTrackerCategories.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -390,7 +388,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 categories = state.categories.map { it.copy(isSelected = false) },
                 rangeTrackerCategories = state.rangeTrackerCategories.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -402,7 +400,7 @@ class ImportWizardViewModel @Inject constructor(
                     if (idx in range) item.copy(isSelected = true) else item
                 },
                 rangeTrackerCategories = state.rangeTrackerCategories.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -432,7 +430,7 @@ class ImportWizardViewModel @Inject constructor(
                     createAsNew = false
                 )
             }
-            _uiState.update { it.copy(categories = list) }
+            _uiState.update { it.copy(categories = list).withDerivedCounts() }
         }
     }
 
@@ -448,7 +446,7 @@ class ImportWizardViewModel @Inject constructor(
                 mappedSubcategoryId = if (isNew) null else list[index].mappedSubcategoryId,
                 mappedSubcategoryName = if (isNew) null else list[index].mappedSubcategoryName
             )
-            _uiState.update { it.copy(categories = list) }
+            _uiState.update { it.copy(categories = list).withDerivedCounts() }
         }
     }
 
@@ -458,7 +456,7 @@ class ImportWizardViewModel @Inject constructor(
         if (index in list.indices) {
             list[index] = list[index].copy(isSelected = !list[index].isSelected)
             val updatedTracker = _uiState.value.rangeTrackerSubscriptions.withToggled(index)
-            _uiState.update { it.copy(subscriptions = list, rangeTrackerSubscriptions = updatedTracker) }
+            _uiState.update { it.copy(subscriptions = list, rangeTrackerSubscriptions = updatedTracker).withDerivedCounts() }
         }
     }
 
@@ -467,7 +465,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 subscriptions = state.subscriptions.map { it.copy(isSelected = true) },
                 rangeTrackerSubscriptions = state.rangeTrackerSubscriptions.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -476,7 +474,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 subscriptions = state.subscriptions.map { it.copy(isSelected = false) },
                 rangeTrackerSubscriptions = state.rangeTrackerSubscriptions.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -488,7 +486,7 @@ class ImportWizardViewModel @Inject constructor(
                     if (idx in range) item.copy(isSelected = true) else item
                 },
                 rangeTrackerSubscriptions = state.rangeTrackerSubscriptions.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -498,7 +496,7 @@ class ImportWizardViewModel @Inject constructor(
         if (index in list.indices) {
             list[index] = list[index].copy(isSelected = !list[index].isSelected)
             val updatedTracker = _uiState.value.rangeTrackerTransactions.withToggled(index)
-            _uiState.update { it.copy(transactions = list, rangeTrackerTransactions = updatedTracker) }
+            _uiState.update { it.copy(transactions = list, rangeTrackerTransactions = updatedTracker).withDerivedCounts() }
         }
     }
 
@@ -507,7 +505,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 transactions = state.transactions.map { it.copy(isSelected = true) },
                 rangeTrackerTransactions = state.rangeTrackerTransactions.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -516,7 +514,7 @@ class ImportWizardViewModel @Inject constructor(
             state.copy(
                 transactions = state.transactions.map { it.copy(isSelected = false) },
                 rangeTrackerTransactions = state.rangeTrackerTransactions.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -528,7 +526,7 @@ class ImportWizardViewModel @Inject constructor(
                     if (idx in range) item.copy(isSelected = true) else item
                 },
                 rangeTrackerTransactions = state.rangeTrackerTransactions.reset()
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -536,7 +534,7 @@ class ImportWizardViewModel @Inject constructor(
         val list = _uiState.value.transactions.toMutableList()
         if (index in list.indices) {
             list[index] = list[index].copy(mappedAccountId = accountId)
-            _uiState.update { it.copy(transactions = list) }
+            _uiState.update { it.copy(transactions = list).withDerivedCounts() }
         }
     }
 
@@ -546,7 +544,7 @@ class ImportWizardViewModel @Inject constructor(
                 transactions = state.transactions.map { txn ->
                     if (txn.mappedAccountId.isNullOrBlank()) txn.copy(mappedAccountId = accountId) else txn
                 }
-            )
+            ).withDerivedCounts()
         }
     }
 
@@ -770,7 +768,7 @@ class ImportWizardViewModel @Inject constructor(
     fun downloadExcelTemplate(uri: Uri) {
         viewModelScope.launch {
             try {
-                val ok = excelTemplateGenerator.saveTemplateToUri(uri)
+                val ok = withContext(Dispatchers.IO) { excelTemplateGenerator.saveTemplateToUri(uri) }
                 if (ok) {
                     _uiState.update { it.copy(infoMessage = "Excel template saved successfully!") }
                 } else {
@@ -785,7 +783,7 @@ class ImportWizardViewModel @Inject constructor(
     fun downloadCsvTemplate(uri: Uri) {
         viewModelScope.launch {
             try {
-                val ok = csvTemplateGenerator.saveTemplateToUri(uri)
+                val ok = withContext(Dispatchers.IO) { csvTemplateGenerator.saveTemplateToUri(uri) }
                 if (ok) {
                     _uiState.update { it.copy(infoMessage = "CSV template saved successfully!") }
                 } else {

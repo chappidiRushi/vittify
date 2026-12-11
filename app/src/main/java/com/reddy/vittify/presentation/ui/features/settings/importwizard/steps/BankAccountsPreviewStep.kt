@@ -1,38 +1,22 @@
 package com.reddy.vittify.presentation.ui.features.settings.importwizard.steps
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Wallet
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,17 +24,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.data.backup.importwizard.ImportAccountItem
 import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.components.VittifyCheckbox
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.components.SelectionActionBar
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 
 @Composable
@@ -64,15 +57,18 @@ fun BankAccountsPreviewStep(
     onUpdateAccount: (index: Int, updated: ImportAccountItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
     var editingAccountIndex by remember { mutableStateOf<Int?>(null) }
+    val selectedCount = remember(accounts) { accounts.count { it.isSelected } }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = spacing.standard, vertical = spacing.tight),
+        verticalArrangement = Arrangement.spacedBy(spacing.compact)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
             Text(
                 text = "Preview Bank Accounts",
                 style = MaterialTheme.typography.titleLarge,
@@ -86,71 +82,54 @@ fun BankAccountsPreviewStep(
             )
         }
 
-        // Selection Action Bar
         SelectionActionBar(
             totalCount = accounts.size,
-            selectedCount = accounts.count { it.isSelected },
+            selectedCount = selectedCount,
             rangeTracker = rangeTracker,
             onSelectAll = onSelectAll,
             onDeselectAll = onDeselectAll,
-            onApplyRange = onApplyRange,
-            itemNameSingular = "account",
-            itemNamePlural = "accounts"
+            onApplyRange = onApplyRange
         )
 
-        // Grouped List of Accounts just like Settings
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+            contentPadding = PaddingValues(vertical = spacing.micro)
         ) {
-            itemsIndexed(accounts) { index, account ->
-                val position = ListItemPosition.from(index, accounts.size)
-
+            itemsIndexed(accounts, key = { index, acc -> "${index}_${acc.id}" }) { index, account ->
                 val icon = when {
                     account.isCreditCard -> Icons.Rounded.CreditCard
                     account.isWallet -> Icons.Rounded.Wallet
                     else -> Icons.Rounded.AccountBalance
                 }
 
-                ListItem(
-                    shape = position.toShape(),
-                    padding = PaddingValues(0.dp),
+                VittifyListItem(
+                    position = ListItemPosition.from(index, accounts.size),
+                    isHighlighted = account.isSelected,
                     onClick = { onToggleAccount(index) },
                     leading = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(spacing.compact)
                         ) {
                             VittifyCheckbox(
                                 checked = account.isSelected,
                                 onCheckedChange = { onToggleAccount(index) }
                             )
-
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .background(
-                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(icon),
+                                tone = VittifyBadgeTone.BLUE,
+                                badgeShape = VittifyBadgeShape.Squircle,
+                                badgeSize = sizes.categoryBadge
+                            )
                         }
                     },
                     headline = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                         ) {
                             Text(
                                 text = account.displayTitle,
@@ -159,31 +138,34 @@ fun BankAccountsPreviewStep(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             if (account.accountLast4.isBlank()) {
-                                Surface(
-                                    shape = MaterialTheme.shapes.extraSmall,
-                                    color = MaterialTheme.colorScheme.errorContainer
-                                ) {
-                                    Text(
-                                        text = "Missing Last 4",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                    )
-                                }
+                                VittifyChip(
+                                    label = "Missing Last 4",
+                                    selected = true,
+                                    accentColor = MaterialTheme.colorScheme.error,
+                                    compact = true
+                                )
                             }
                         }
                     },
                     supporting = {
                         Text(
-                            text = if (account.accountLast4.isNotBlank()) account.displaySubtitle else "Tap edit to add last 4 digits",
+                            text = if (account.accountLast4.isNotBlank()) {
+                                account.displaySubtitle
+                            } else {
+                                "Tap edit to add last 4 digits"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (account.accountLast4.isNotBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                            color = if (account.accountLast4.isNotBlank()) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
                         )
                     },
                     trailing = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                         ) {
                             Text(
                                 text = CurrencyFormatter.formatCurrency(account.balance, account.currency),
@@ -191,18 +173,12 @@ fun BankAccountsPreviewStep(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-
-                            IconButton(
-                                onClick = { editingAccountIndex = index },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit Account",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            VittifyIconButton(
+                                icon = Icons.Rounded.Edit,
+                                contentDescription = "Edit Account",
+                                variant = VittifyIconButtonVariant.Tonal,
+                                onClick = { editingAccountIndex = index }
+                            )
                         }
                     }
                 )
@@ -210,7 +186,6 @@ fun BankAccountsPreviewStep(
         }
     }
 
-    // Edit Account Dialog to fill missing last 4 or adjust details
     editingAccountIndex?.let { index ->
         val account = accounts.getOrNull(index)
         if (account != null) {
@@ -232,44 +207,55 @@ private fun EditAccountDialog(
     onDismiss: () -> Unit,
     onSave: (ImportAccountItem) -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+
     var bankName by remember { mutableStateOf(account.bankName) }
-    var accountName by remember { mutableStateOf(account.accountName ?: "") }
+    var accountName by remember { mutableStateOf(account.accountName.orEmpty()) }
     var last4 by remember { mutableStateOf(account.accountLast4) }
     var isCreditCard by remember { mutableStateOf(account.isCreditCard) }
     var isWallet by remember { mutableStateOf(account.isWallet) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Account Details", fontWeight = FontWeight.Bold) },
-        text = {
+    VittifyDialog(
+        title = "Account Details",
+        tone = VittifyDialogTone.Info,
+        icon = Icons.Rounded.AccountBalance,
+        confirmLabel = "Save",
+        dismissLabel = "Cancel",
+        onDismiss = onDismiss,
+        onConfirm = {
+            onSave(
+                account.copy(
+                    bankName = bankName.ifBlank { "Account" },
+                    accountName = accountName.ifBlank { bankName },
+                    accountLast4 = last4.trim(),
+                    isCreditCard = isCreditCard,
+                    isWallet = isWallet
+                )
+            )
+        },
+        bodyContent = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                OutlinedTextField(
+                VittifyTextField(
                     value = bankName,
                     onValueChange = { bankName = it },
-                    label = { Text("Bank / Institution Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Bank / Institution Name",
+                    isRequired = true
                 )
-
-                OutlinedTextField(
+                VittifyTextField(
                     value = accountName,
                     onValueChange = { accountName = it },
-                    label = { Text("Account Nickname (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Account Nickname (Optional)"
                 )
-
-                OutlinedTextField(
+                VittifyTextField(
                     value = last4,
                     onValueChange = { if (it.length <= 4) last4 = it },
-                    label = { Text("Account Last 4 Digits") },
-                    placeholder = { Text("e.g. 4321") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    label = "Account Last 4 Digits",
+                    placeholder = "e.g. 4321",
+                    isRequired = !isWallet,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
                 Text(
@@ -280,46 +266,27 @@ private fun EditAccountDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                 ) {
-                    FilterChip(
+                    VittifyChip(
+                        label = "Savings",
                         selected = !isCreditCard && !isWallet,
-                        onClick = { isCreditCard = false; isWallet = false },
-                        label = { Text("Savings") }
+                        variant = VittifyChipVariant.Filter,
+                        onClick = { isCreditCard = false; isWallet = false }
                     )
-                    FilterChip(
+                    VittifyChip(
+                        label = "Credit Card",
                         selected = isCreditCard,
-                        onClick = { isCreditCard = true; isWallet = false },
-                        label = { Text("Credit Card") }
+                        variant = VittifyChipVariant.Filter,
+                        onClick = { isCreditCard = true; isWallet = false }
                     )
-                    FilterChip(
+                    VittifyChip(
+                        label = "Wallet",
                         selected = isWallet,
-                        onClick = { isCreditCard = false; isWallet = true },
-                        label = { Text("Wallet") }
+                        variant = VittifyChipVariant.Filter,
+                        onClick = { isCreditCard = false; isWallet = true }
                     )
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(
-                        account.copy(
-                            bankName = bankName.ifBlank { "Account" },
-                            accountName = accountName.ifBlank { bankName },
-                            accountLast4 = last4.trim(),
-                            isCreditCard = isCreditCard,
-                            isWallet = isWallet
-                        )
-                    )
-                }
-            ) {
-                Text("Save")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel")
             }
         }
     )
