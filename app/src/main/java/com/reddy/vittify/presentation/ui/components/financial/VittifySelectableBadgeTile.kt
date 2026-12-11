@@ -33,12 +33,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 
 /**
  * Compact selectable squircle artwork tile with an optional checkmark badge and marquee label.
@@ -79,8 +79,6 @@ fun VittifySelectableBadgeTile(
     )
     val borderStroke = if (selected) {
         BorderStroke(sizes.borderSelected, MaterialTheme.colorScheme.primary)
-    } else if (!VittifyTheme.current.isFrostedGlassEnabled) {
-        VittifyTheme.platterBorder()
     } else {
         null
     }
@@ -110,10 +108,10 @@ fun VittifySelectableBadgeTile(
         Box(
             modifier = Modifier
                 .size(badgeSize)
-                .vittifyFrostedGlass(
+                .vittifySurface(
                     shape = shapes.button,
                     containerColor = backgroundColor,
-                    tier = VittifyGlassTier.Subtle,
+                    shadowTier = VittifyShadowTier.Subtle,
                     border = borderStroke
                 ),
             contentAlignment = Alignment.Center

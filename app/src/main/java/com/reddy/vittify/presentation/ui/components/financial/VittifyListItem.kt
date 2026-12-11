@@ -35,14 +35,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySlider
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitch
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 
 /**
  * Unified row primitive replacing ListItem, VittifyBottomSheetListItem, PreferenceSwitch,
@@ -91,7 +91,6 @@ fun VittifyListItem(
 
     val borderStroke = when {
         isHighlighted || selected -> BorderStroke(sizes.borderSelected, targetHighlightBorder)
-        resolvedShape != null && !VittifyTheme.current.isFrostedGlassEnabled -> VittifyTheme.platterBorder()
         else -> null
     }
 
@@ -101,10 +100,10 @@ fun VittifyListItem(
     )
 
     val containerModifier = if (resolvedShape != null) {
-        Modifier.vittifyFrostedGlass(
+        Modifier.vittifySurface(
             shape = resolvedShape,
             containerColor = resolvedContainer,
-            tier = VittifyGlassTier.Subtle,
+            shadowTier = VittifyShadowTier.Subtle,
             border = borderStroke
         )
     } else {

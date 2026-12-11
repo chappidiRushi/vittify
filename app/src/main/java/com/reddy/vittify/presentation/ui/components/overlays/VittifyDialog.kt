@@ -35,7 +35,7 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @Immutable
@@ -95,7 +95,7 @@ fun VittifyDialog(
             shape = shapes.dialog,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             tonalElevation = elevation.dialog,
-            glassTier = VittifyGlassTier.Elevated,
+            shadowTier = VittifyShadowTier.Elevated,
             border = border,
             modifier = Modifier.fillMaxWidth()
         ) {

@@ -51,17 +51,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -92,7 +89,6 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyRadio
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
-import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSlider
 import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
@@ -109,12 +105,7 @@ import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 import com.reddy.vittify.utils.IconSwitchingUtils
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,7 +130,7 @@ fun AppearanceScreen(
         listOf(
             "dynamic-theme", "theme-mode", "amoled-black", "curated-palette", "custom-seed",
             "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo",
-            "blur-effects", "playful-animation", "background-effects", "app-font", "surface-geometry"
+            "playful-animation", "background-effects", "app-font", "surface-geometry"
         ).associateWith { BringIntoViewRequester() }
     }
     var highlightedOptionId by remember { mutableStateOf<String?>(null) }
@@ -149,7 +140,7 @@ fun AppearanceScreen(
             val id = com.reddy.vittify.presentation.navigation.SettingsDeepLink.normalizeOptionSlug("appearance", rawId)
             selectedTabIndex = when (id) {
                 "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo" -> 1
-                "blur-effects", "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
+                "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
                 else -> 0
             }
             delay(350)
@@ -284,11 +275,13 @@ fun AppearanceScreen(
             borderOpacity = themeUiState.borderOpacity,
             cornerRadiusScale = themeUiState.cornerRadiusScale,
             paddingScale = themeUiState.paddingScale,
+            shadowScale = themeUiState.shadowScale,
             onSurfaceOpacityChange = themeViewModel::updateSurfaceOpacity,
             onBorderThicknessChange = themeViewModel::updateBorderThickness,
             onBorderOpacityChange = themeViewModel::updateBorderOpacity,
             onCornerRadiusScaleChange = themeViewModel::updateCornerRadiusScale,
             onPaddingScaleChange = themeViewModel::updatePaddingScale,
+            onShadowScaleChange = themeViewModel::updateShadowScale,
             onResetDefaults = themeViewModel::resetSurfaceTokens,
             onDismiss = { showSurfaceGeometrySheet = false }
         )
@@ -794,17 +787,17 @@ private fun EffectsAndGeometryTab(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Sample Platter Card",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Opacity: ${(themeUiState.surfaceOpacity * 100).toInt()}% • Border: ${themeUiState.borderThickness}dp • Radius: ${themeUiState.cornerRadiusScale}x",
+                            text = "Opacity: ${(themeUiState.surfaceOpacity * 100).toInt()}% • Border: ${themeUiState.borderThickness}dp • Radius: ${themeUiState.cornerRadiusScale}x • Shadow: ${((themeUiState.shadowScale * 100).toInt() / 100f)}x",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -830,45 +823,21 @@ private fun EffectsAndGeometryTab(
 
         AppearancePlatter(
             title = "Visual Effects",
-            subtitle = "Frosted glassmorphism, motion, and canvas particles"
+            subtitle = "Motion and animated canvas particles"
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
-                VittifyPreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "blur-effects",
-                        requester = bringIntoViewRequesters["blur-effects"],
-                        highlightedId = highlightedOptionId,
-                        shape = shapes.forListPosition(ListItemPosition.Top)
-                    ),
-                    title = stringResource(R.string.blur_effects),
-                    subtitle = stringResource(R.string.blur_effects_desc),
-                    checked = themeUiState.blurEffects,
-                    onCheckedChange = themeViewModel::updateBlurEffects,
-                    position = ListItemPosition.Top
-                )
-
-                if (themeUiState.blurEffects) {
-                    FrostedGlassIntensitySlider(
-                        intensity = themeUiState.glassIntensity,
-                        onIntensityCommitted = themeViewModel::updateGlassIntensity,
-                        position = ListItemPosition.Middle
-                    )
-                }
-
-                VittifyPreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "playful-animation",
-                        requester = bringIntoViewRequesters["playful-animation"],
-                        highlightedId = highlightedOptionId,
-                        shape = shapes.forListPosition(ListItemPosition.Bottom)
-                    ),
-                    title = stringResource(R.string.playful_animation),
-                    subtitle = stringResource(R.string.playful_animation_desc),
-                    checked = themeUiState.isPlayfulAnimationEnabled,
-                    onCheckedChange = themeViewModel::updatePlayfulAnimation,
-                    position = ListItemPosition.Bottom
-                )
-            }
+            VittifyPreferenceSwitch(
+                modifier = Modifier.settingOptionHighlight(
+                    id = "playful-animation",
+                    requester = bringIntoViewRequesters["playful-animation"],
+                    highlightedId = highlightedOptionId,
+                    shape = shapes.forListPosition(ListItemPosition.Single)
+                ),
+                title = stringResource(R.string.playful_animation),
+                subtitle = stringResource(R.string.playful_animation_desc),
+                checked = themeUiState.isPlayfulAnimationEnabled,
+                onCheckedChange = themeViewModel::updatePlayfulAnimation,
+                position = ListItemPosition.Single
+            )
 
             if (themeUiState.isPlayfulAnimationEnabled) {
                 VittifyButton(
@@ -944,45 +913,4 @@ private fun EffectsAndGeometryTab(
             )
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
-@Composable
-private fun FrostedGlassIntensitySlider(
-    intensity: Float,
-    onIntensityCommitted: (Float) -> Unit,
-    position: ListItemPosition
-) {
-    val sliderState = rememberSliderState(
-        value = intensity.coerceIn(0.15f, 1.0f),
-        valueRange = 0.15f..1.0f
-    )
-    var lastCommitted by remember { mutableFloatStateOf(intensity) }
-
-    LaunchedEffect(intensity) {
-        if (abs(sliderState.value - intensity) > 0.005f) {
-            sliderState.value = intensity.coerceIn(0.15f, 1.0f)
-            lastCommitted = intensity
-        }
-    }
-
-    LaunchedEffect(sliderState) {
-        snapshotFlow { sliderState.value }
-            .distinctUntilChanged()
-            .debounce(80)
-            .collect { latest ->
-                if (abs(latest - lastCommitted) > 0.005f) {
-                    lastCommitted = latest
-                    onIntensityCommitted(latest)
-                }
-            }
-    }
-
-    VittifyPreferenceSlider(
-        title = "Glass Frost Intensity",
-        state = sliderState,
-        resetValue = 0.75f,
-        valueFormatter = { "${(it * 100).roundToInt()}%" },
-        position = position
-    )
 }

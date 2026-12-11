@@ -29,7 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
@@ -142,7 +142,7 @@ fun VittifyTransactionPlatterSkeleton(
                 modifier = Modifier.fillMaxWidth(),
                 shape = shape,
                 containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
-                glassTier = VittifyGlassTier.Subtle
+                shadowTier = VittifyShadowTier.Subtle
             ) {
                 VittifyTransactionRowSkeleton(brush = sharedBrush)
             }

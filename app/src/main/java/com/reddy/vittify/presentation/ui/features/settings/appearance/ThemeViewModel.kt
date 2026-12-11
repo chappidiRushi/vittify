@@ -44,8 +44,6 @@ class ThemeViewModel @Inject constructor(
                 hideNavigationLabels = preferences.hideNavigationLabels,
                 hidePillIndicator = preferences.hidePillIndicator,
                 profileSwitcherInFooter = preferences.profileSwitcherInFooter,
-                blurEffects = preferences.blurEffects,
-                glassIntensity = preferences.glassIntensity,
                 isPlayfulAnimationEnabled = preferences.isPlayfulAnimationEnabled,
                 backgroundStyle = preferences.backgroundStyle,
                 backgroundOpacity = preferences.backgroundOpacity,
@@ -54,6 +52,7 @@ class ThemeViewModel @Inject constructor(
                 borderOpacity = preferences.borderOpacity,
                 cornerRadiusScale = preferences.cornerRadiusScale,
                 paddingScale = preferences.paddingScale,
+                shadowScale = preferences.shadowScale,
                 isOnboardingFinished = preferences.hasShownScanTutorial,
                 currentAppIcon = preferences.appIcon,
                 isLoaded = true
@@ -99,14 +98,6 @@ class ThemeViewModel @Inject constructor(
 
     fun updateProfileSwitcherInFooter(enabled: Boolean) {
         viewModelScope.launch { userPreferencesRepository.updateProfileSwitcherInFooter(enabled) }
-    }
-
-    fun updateBlurEffects(enabled: Boolean) {
-        viewModelScope.launch { userPreferencesRepository.updateBlurEffects(enabled) }
-    }
-
-    fun updateGlassIntensity(intensity: Float) {
-        viewModelScope.launch { userPreferencesRepository.updateGlassIntensity(intensity) }
     }
 
     fun updatePlayfulAnimation(enabled: Boolean) {
@@ -183,6 +174,10 @@ class ThemeViewModel @Inject constructor(
         viewModelScope.launch { userPreferencesRepository.updatePaddingScale(scale) }
     }
 
+    fun updateShadowScale(scale: Float) {
+        viewModelScope.launch { userPreferencesRepository.updateShadowScale(scale) }
+    }
+
     fun resetSurfaceTokens() {
         viewModelScope.launch {
             userPreferencesRepository.updateSurfaceOpacity(1.0f)
@@ -190,6 +185,7 @@ class ThemeViewModel @Inject constructor(
             userPreferencesRepository.updateBorderOpacity(0.15f)
             userPreferencesRepository.updateCornerRadiusScale(0.50f)
             userPreferencesRepository.updatePaddingScale(1.0f)
+            userPreferencesRepository.updateShadowScale(1.0f)
         }
     }
 }
@@ -210,8 +206,6 @@ data class ThemeUiState(
     val hideNavigationLabels: Boolean = false,
     val hidePillIndicator: Boolean = false,
     val profileSwitcherInFooter: Boolean = false,
-    val blurEffects: Boolean = true,
-    val glassIntensity: Float = 0.75f,
     val isPlayfulAnimationEnabled: Boolean = true,
     val backgroundStyle: String = "CONSTELLATION",
     val backgroundOpacity: Float = 0.90f,
@@ -220,6 +214,7 @@ data class ThemeUiState(
     val borderOpacity: Float = 0.15f,
     val cornerRadiusScale: Float = 0.50f,
     val paddingScale: Float = 1.0f,
+    val shadowScale: Float = 1.0f,
     val isOnboardingFinished: Boolean = false,
     val currentAppIcon: AppIcon = AppIcon.ORIGINAL,
     val isLoaded: Boolean = false

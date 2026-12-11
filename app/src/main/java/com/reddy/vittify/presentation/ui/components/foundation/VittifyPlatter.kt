@@ -16,17 +16,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 import kotlinx.collections.immutable.ImmutableList
 
 /**
- * Single surface primitive applying Vittify's centralized frosted glass background,
- * backdrop blur, frost sheen, and specular rim border across all generic components.
+ * Single surface primitive applying Vittify's centralized 4-sided drop shadow,
+ * surface fill, and uniform hairline border across all generic components.
  */
 @Composable
 fun VittifySurface(
@@ -37,23 +37,20 @@ fun VittifySurface(
     border: BorderStroke? = null,
     tonalElevation: Dp = VittifyTheme.elevation.none,
     shadowElevation: Dp = VittifyTheme.elevation.none,
-    glassTier: VittifyGlassTier = VittifyGlassTier.Standard,
+    shadowTier: VittifyShadowTier = VittifyShadowTier.Standard,
     applyShadow: Boolean = true,
-    applyDefaultSpecularBorder: Boolean = true,
+    applyDefaultBorder: Boolean = true,
     onClick: (() -> Unit)? = null,
     interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit
 ) {
-    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
-    val resolvedBorder = if (frostedEnabled) border else (border ?: VittifyTheme.platterBorder())
-    val glassModifier = modifier.vittifyFrostedGlass(
+    val surfaceModifier = modifier.vittifySurface(
         shape = shape,
         containerColor = containerColor,
-        tier = glassTier,
-        border = resolvedBorder,
+        shadowTier = shadowTier,
+        border = border,
         applyShadow = applyShadow,
-        applyDefaultSpecularBorder = applyDefaultSpecularBorder,
-        enabled = frostedEnabled
+        applyDefaultBorder = applyDefaultBorder
     )
 
     if (onClick != null) {
@@ -63,9 +60,9 @@ fun VittifySurface(
             shape = shape,
             color = Color.Transparent,
             contentColor = contentColor,
-            tonalElevation = if (frostedEnabled) VittifyTheme.elevation.none else tonalElevation,
-            shadowElevation = if (frostedEnabled) VittifyTheme.elevation.none else shadowElevation,
-            modifier = glassModifier,
+            tonalElevation = tonalElevation,
+            shadowElevation = if (applyShadow) VittifyTheme.elevation.none else shadowElevation,
+            modifier = surfaceModifier,
             content = content
         )
     } else {
@@ -73,9 +70,9 @@ fun VittifySurface(
             shape = shape,
             color = Color.Transparent,
             contentColor = contentColor,
-            tonalElevation = if (frostedEnabled) VittifyTheme.elevation.none else tonalElevation,
-            shadowElevation = if (frostedEnabled) VittifyTheme.elevation.none else shadowElevation,
-            modifier = glassModifier,
+            tonalElevation = tonalElevation,
+            shadowElevation = if (applyShadow) VittifyTheme.elevation.none else shadowElevation,
+            modifier = surfaceModifier,
             content = content
         )
     }
@@ -83,7 +80,7 @@ fun VittifySurface(
 
 /**
  * Single seamless squircle platter surface for modular cards, summaries, charts, and forms.
- * Routes all platter rendering through [VittifySurface] for unified frosted glass theming.
+ * Routes all platter rendering through [VittifySurface] for unified surface, border, and shadow theming.
  */
 @Composable
 fun VittifyPlatter(
@@ -113,7 +110,7 @@ fun VittifyPlatter(
             contentColor = contentColor,
             border = border,
             tonalElevation = tonalElevation,
-            glassTier = VittifyGlassTier.Standard,
+            shadowTier = VittifyShadowTier.Standard,
             modifier = modifier
                 .fillMaxWidth()
                 .vittifyPressScale(
@@ -136,7 +133,7 @@ fun VittifyPlatter(
             contentColor = contentColor,
             border = border,
             tonalElevation = tonalElevation,
-            glassTier = VittifyGlassTier.Standard,
+            shadowTier = VittifyShadowTier.Standard,
             modifier = modifier.fillMaxWidth()
         ) {
             Column(

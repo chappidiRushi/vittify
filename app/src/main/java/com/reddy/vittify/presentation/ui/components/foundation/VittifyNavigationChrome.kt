@@ -58,11 +58,11 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.data.preferences.NavigationBarStyle
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyWindowWidthClass
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 import kotlinx.collections.immutable.ImmutableList
 
 @Immutable
@@ -224,24 +224,17 @@ fun <T> VittifyBottomBar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                 ) {
-                    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
-                    val border = if (frostedEnabled) null else VittifyTheme.platterBorder()
                     val toolbarShape = FloatingToolbarDefaults.ContainerShape
                     HorizontalFloatingToolbar(
                         expanded = true,
                         colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-                            toolbarContainerColor = if (frostedEnabled) {
-                                Color.Transparent
-                            } else {
-                                VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow)
-                            }
+                            toolbarContainerColor = Color.Transparent
                         ),
                         modifier = Modifier
-                            .vittifyFrostedGlass(
+                            .vittifySurface(
                                 shape = toolbarShape,
                                 containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerLow),
-                                tier = VittifyGlassTier.Elevated,
-                                border = border,
+                                shadowTier = VittifyShadowTier.Elevated,
                                 applyShadow = true
                             )
                     ) {

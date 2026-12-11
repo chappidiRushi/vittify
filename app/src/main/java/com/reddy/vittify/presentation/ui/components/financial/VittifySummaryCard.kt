@@ -35,7 +35,7 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.ImmutableList
 
@@ -193,7 +193,7 @@ fun VittifyStatStrip(
                     modifier = Modifier.weight(1f),
                     shape = tileShape,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    glassTier = VittifyGlassTier.Subtle
+                    shadowTier = VittifyShadowTier.Subtle
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = spacing.tight, vertical = spacing.tight),

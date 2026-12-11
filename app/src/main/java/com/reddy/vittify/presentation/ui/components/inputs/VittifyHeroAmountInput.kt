@@ -38,7 +38,7 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
@@ -94,7 +94,7 @@ fun VittifyHeroAmountInput(
         modifier = surfaceModifier,
         shape = shapes.large,
         containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
-        glassTier = VittifyGlassTier.Standard
+        shadowTier = VittifyShadowTier.Standard
     ) {
         Column(
             modifier = Modifier
@@ -282,7 +282,7 @@ private fun NumberPadKey(
             shape = keyShape,
             containerColor = containerColor,
             contentColor = contentColor,
-            glassTier = VittifyGlassTier.Subtle,
+            shadowTier = VittifyShadowTier.Subtle,
             modifier = keyModifier
         ) {
             Box(contentAlignment = Alignment.Center) {

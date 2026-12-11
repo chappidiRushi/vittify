@@ -36,21 +36,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
-import com.reddy.vittify.presentation.ui.theme.resolveFrostedTintAlpha
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.coroutines.launch
 
@@ -96,36 +91,13 @@ fun VittifyModalBottomSheet(
         }
     }
 
-    val sys = VittifyTheme.current
-    val frostedEnabled = sys.isFrostedGlassEnabled
-    val resolvedContainerColor = if (frostedEnabled && containerColor.alpha > 0.01f) {
-        val alpha = resolveFrostedTintAlpha(
-            baseAlpha = containerColor.alpha,
-            tier = VittifyGlassTier.Elevated,
-            intensity = sys.frostedGlassIntensity,
-            surfaceOpacity = sys.alpha.surfaceOpacity,
-            isDark = sys.colors.isDark
-        )
-        val tinted = if (sys.colors.isDark) {
-            containerColor
-        } else {
-            lerp(containerColor, Color.White, 0.36f * sys.frostedGlassIntensity)
-        }
-        tinted.copy(alpha = (alpha + 0.05f).coerceIn(0.84f, 0.97f))
-    } else {
-        containerColor
-    }
-    val sheenTopAlpha = if (frostedEnabled) {
-        if (sys.colors.isDark) 0.08f * sys.frostedGlassIntensity else 0.28f * sys.frostedGlassIntensity
-    } else 0f
-
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
         sheetMaxWidth = sheetMaxWidth,
         shape = shapes.bottomSheet,
-        containerColor = resolvedContainerColor,
+        containerColor = containerColor,
         contentColor = contentColor,
         tonalElevation = elevation.none,
         scrimColor = BottomSheetDefaults.ScrimColor,
@@ -136,22 +108,6 @@ fun VittifyModalBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (sheenTopAlpha > 0f) {
-                        Modifier.drawBehind {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = sheenTopAlpha),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
                 .navigationBarsPadding()
                 .imePadding()
                 .graphicsLayer {

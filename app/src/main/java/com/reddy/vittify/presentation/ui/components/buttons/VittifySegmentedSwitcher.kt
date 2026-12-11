@@ -38,10 +38,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 import kotlinx.collections.immutable.ImmutableList
 
 @Immutable
@@ -95,25 +95,14 @@ fun <T> VittifySegmentedSwitcher(
         VittifySwitcherStyle.Standard -> shapes.badge
         VittifySwitcherStyle.Compact -> shapes.pill
     }
-    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
-    val containerBorder = if (frostedEnabled) {
-        null
-    } else {
-        VittifyTheme.platterBorder() ?: BorderStroke(
-            width = sizes.borderThin,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
-        )
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .defaultMinSize(minHeight = if (style == VittifySwitcherStyle.Standard) sizes.minTouchTarget else containerHeight)
             .height(containerHeight)
-            .vittifyFrostedGlass(
+            .vittifySurface(
                 shape = containerShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tier = VittifyGlassTier.Standard,
-                border = containerBorder
+                shadowTier = VittifyShadowTier.Standard
             )
             .padding(spacing.micro)
     ) {

@@ -43,7 +43,7 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.util.ToastData
 import com.reddy.vittify.presentation.ui.util.ToastManager
@@ -144,7 +144,7 @@ fun VittifyToastCard(
             ),
         shape = shapes.button,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        glassTier = VittifyGlassTier.Elevated,
+        shadowTier = VittifyShadowTier.Elevated,
         shadowElevation = elevation.toast,
         tonalElevation = elevation.dialog
     ) {

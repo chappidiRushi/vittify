@@ -160,18 +160,15 @@ fun AppearanceSegmentedTabBar(
         )
     }
 
-    val containerBorder = VittifyTheme.platterBorder() ?: BorderStroke(
-        width = sizes.borderThin,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
-    )
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = sizes.fabSize)
-            .clip(shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(containerBorder, shapes.large)
+            .vittifySurface(
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowTier = VittifyShadowTier.Standard
+            )
             .padding(spacing.micro)
     ) {
         val slotWidth = maxWidth / tabs.size

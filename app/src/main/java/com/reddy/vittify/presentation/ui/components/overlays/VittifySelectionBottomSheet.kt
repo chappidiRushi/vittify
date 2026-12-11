@@ -44,7 +44,7 @@ import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
 import com.reddy.vittify.presentation.ui.components.inputs.VittifySearchBar
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
@@ -205,7 +205,7 @@ fun <K> VittifySelectionBottomSheet(
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
-                            glassTier = VittifyGlassTier.Subtle,
+                            shadowTier = VittifyShadowTier.Subtle,
                             border = if (isSelected) {
                                 BorderStroke(sizes.borderSelected, MaterialTheme.colorScheme.primary)
                             } else {

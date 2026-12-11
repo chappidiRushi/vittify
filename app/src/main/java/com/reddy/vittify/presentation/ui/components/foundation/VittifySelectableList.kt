@@ -262,7 +262,7 @@ fun <K> VittifyListActionBar(
                 Color.Transparent
             },
             border = if (state.isSelectionMode) VittifyTheme.platterBorder() else null,
-            applyDefaultSpecularBorder = state.isSelectionMode
+            applyDefaultBorder = state.isSelectionMode
         ) {
             Column(
                 modifier = Modifier

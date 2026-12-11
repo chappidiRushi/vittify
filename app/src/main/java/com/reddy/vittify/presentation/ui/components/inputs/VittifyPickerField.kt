@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
@@ -69,10 +69,8 @@ fun VittifyPickerField(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
     }
 
-    val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
     val resolvedBorder = when {
         isError -> BorderStroke(sizes.borderFocused, MaterialTheme.colorScheme.error)
-        !frostedEnabled -> VittifyTheme.platterBorder() ?: BorderStroke(sizes.borderThin, borderColor)
         else -> null
     }
 
@@ -104,7 +102,7 @@ fun VittifyPickerField(
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
-            glassTier = VittifyGlassTier.Standard,
+            shadowTier = VittifyShadowTier.Standard,
             border = resolvedBorder
         ) {
             Row(

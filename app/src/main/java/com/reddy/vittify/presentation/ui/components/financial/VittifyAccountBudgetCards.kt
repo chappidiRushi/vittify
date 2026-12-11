@@ -2,7 +2,6 @@ package com.reddy.vittify.presentation.ui.components.financial
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
@@ -185,21 +183,11 @@ fun VittifyAccountCard(
                     )
                 )
 
-                // Bottom Bank Info Overlay
-                val overlayColor = if (VittifyTheme.current.isFrostedGlassEnabled) {
-                    Color.Transparent
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f)
-                }
+                // Bottom Bank Info
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, overlayColor, overlayColor)
-                                )
-                            )
                             .padding(horizontal = spacing.standard, vertical = spacing.compact)
                     ) {
                         Row(
@@ -290,7 +278,6 @@ fun VittifyAccountCard(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(overlayColor)
                                 .padding(
                                     start = spacing.standard,
                                     end = spacing.standard,

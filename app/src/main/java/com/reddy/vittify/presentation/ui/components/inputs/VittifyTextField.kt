@@ -37,9 +37,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 
 /**
  * Formats a form field label with a semantic red asterisk (` *`) when [isRequired] is true or
@@ -121,7 +121,7 @@ fun VittifyTextField(
     }
     val borderWidth = if (isFocused || isError) sizes.borderFocused else sizes.borderThin
 
-    val borderStroke = if (isFocused || isError || !VittifyTheme.current.isFrostedGlassEnabled) {
+    val borderStroke = if (isFocused || isError) {
         BorderStroke(borderWidth, borderColor)
     } else {
         null
@@ -212,10 +212,10 @@ fun VittifyTextField(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-                .vittifyFrostedGlass(
+                .vittifySurface(
                     shape = shapes.input,
                     containerColor = containerColor,
-                    tier = VittifyGlassTier.Standard,
+                    shadowTier = VittifyShadowTier.Standard,
                     border = borderStroke
                 )
                 .onFocusChanged { isFocused = it.isFocused }

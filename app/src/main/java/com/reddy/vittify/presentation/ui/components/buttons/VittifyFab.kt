@@ -47,8 +47,10 @@ import androidx.compose.ui.unit.Dp
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuList
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyDropShadow
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 import kotlinx.collections.immutable.ImmutableList
 
@@ -143,10 +145,11 @@ fun VittifyFab(
                 shape = fabShape,
                 color = containerColor,
                 contentColor = contentColor,
-                shadowElevation = elevation.floatingBar,
+                shadowElevation = elevation.none,
                 tonalElevation = elevation.card,
                 modifier = Modifier
                     .defaultMinSize(minWidth = fabDimension, minHeight = fabDimension)
+                    .vittifyDropShadow(shape = fabShape, tier = VittifyShadowTier.Elevated)
                     .vittifyPressScale(
                         interactionSource = interactionSource,
                         pressedScale = motion.pressScale,
@@ -191,12 +194,15 @@ fun VittifyFab(
                 containerColor = containerColor,
                 contentColor = contentColor,
                 elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = elevation.floatingBar,
-                    pressedElevation = elevation.card
+                    defaultElevation = elevation.none,
+                    pressedElevation = elevation.none,
+                    focusedElevation = elevation.none,
+                    hoveredElevation = elevation.none
                 ),
                 interactionSource = interactionSource,
                 modifier = Modifier
                     .defaultMinSize(minWidth = fabDimension, minHeight = fabDimension)
+                    .vittifyDropShadow(shape = fabShape, tier = VittifyShadowTier.Elevated)
                     .vittifyPressScale(
                         interactionSource = interactionSource,
                         pressedScale = motion.pressScale,

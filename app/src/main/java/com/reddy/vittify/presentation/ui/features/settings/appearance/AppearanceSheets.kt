@@ -301,11 +301,13 @@ fun SurfaceGeometrySheet(
     borderOpacity: Float,
     cornerRadiusScale: Float,
     paddingScale: Float,
+    shadowScale: Float,
     onSurfaceOpacityChange: (Float) -> Unit,
     onBorderThicknessChange: (Float) -> Unit,
     onBorderOpacityChange: (Float) -> Unit,
     onCornerRadiusScaleChange: (Float) -> Unit,
     onPaddingScaleChange: (Float) -> Unit,
+    onShadowScaleChange: (Float) -> Unit,
     onResetDefaults: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -329,6 +331,15 @@ fun SurfaceGeometrySheet(
             "Standard" to 1.00f,
             "Relaxed" to 1.25f,
             "Spacious" to 1.50f
+        )
+    }
+    val shadowPresets = remember {
+        listOf(
+            "None" to 0.00f,
+            "Subtle" to 0.50f,
+            "Medium" to 1.00f,
+            "Elevated" to 1.50f,
+            "Deep" to 2.00f
         )
     }
 
@@ -357,7 +368,7 @@ fun SurfaceGeometrySheet(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Fine-tune container opacity, squircle radii, and borders",
+                        text = "Fine-tune container opacity, shadows, squircle radii, and borders",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -379,17 +390,17 @@ fun SurfaceGeometrySheet(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Live Platter Preview",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Opacity: ${(surfaceOpacity * 100).roundToInt()}% • Border: ${((borderThickness * 10f).roundToInt() / 10f)}dp",
+                            text = "Opacity: ${(surfaceOpacity * 100).roundToInt()}% • Border: ${((borderThickness * 10f).roundToInt() / 10f)}dp • Shadow: ${((shadowScale * 100f).roundToInt() / 100f)}x",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -513,6 +524,38 @@ fun SurfaceGeometrySheet(
                                 variant = VittifyChipVariant.Filter,
                                 selected = abs(paddingScale - preset) < 0.05f,
                                 onClick = { onPaddingScaleChange(preset) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    DebouncedTokenSlider(
+                        title = "Shadow Depth",
+                        value = shadowScale,
+                        valueRange = 0.00f..2.00f,
+                        resetValue = 1.00f,
+                        valueFormatter = { "${((it * 100f).roundToInt() / 100f)}x" },
+                        onValueCommitted = onShadowScaleChange
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        shadowPresets.forEach { (label, preset) ->
+                            VittifyChip(
+                                label = label,
+                                variant = VittifyChipVariant.Filter,
+                                selected = abs(shadowScale - preset) < 0.05f,
+                                onClick = { onShadowScaleChange(preset) }
                             )
                         }
                     }

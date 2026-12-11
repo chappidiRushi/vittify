@@ -61,14 +61,13 @@ fun VittifyTheme(
     appFont: AppFont = AppFont.SYSTEM,
     customFontPath: String? = null,
     dynamicSeedColor: Int = -1,
-    blurEffects: Boolean = true,
-    glassIntensity: Float = 0.75f,
     playfulAnimation: Boolean = false,
     surfaceOpacity: Float = 0.85f,
     borderThickness: Float = 0.0f,
     borderOpacity: Float = 0.15f,
     cornerRadiusScale: Float = 1.0f,
     paddingScale: Float = 1.0f,
+    shadowScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -94,12 +93,20 @@ fun VittifyTheme(
             else -> lightColorScheme()
         }
 
-    // Apply Amoled Black if enabled in Dark Mode
-    if (darkTheme && isAmoledMode) {
-        colorScheme = colorScheme.copy(
+    // Apply Amoled Black if enabled in Dark Mode; otherwise apply crisp Porcelain Light / Midnight Dark
+    // surfaces tinted subtly with primary & secondary so cards and 4-sided shadows stay clean and vivid.
+    val isPine = themeStyle == ThemeStyle.DEFAULT && accentColor.name.startsWith("PINE_")
+    colorScheme = if (darkTheme && isAmoledMode) {
+        colorScheme.copy(
             background = Color.Black,
             surface = Color.Black,
             surfaceContainerLowest = Color.Black
+        )
+    } else {
+        applyRefinedCanvasSurfaces(
+            colorScheme = colorScheme,
+            darkTheme = darkTheme,
+            isPine = isPine
         )
     }
 
@@ -162,10 +169,9 @@ fun VittifyTheme(
         borderOpacity,
         cornerRadiusScale,
         paddingScale,
+        shadowScale,
         reducedMotion,
-        playfulAnimation,
-        blurEffects,
-        glassIntensity
+        playfulAnimation
     ) {
         VittifyDesignSystem(
             colors = createVittifySemanticColors(isDark = darkTheme),
@@ -179,9 +185,8 @@ fun VittifyTheme(
             ),
             elevation = VittifyElevationTokens(),
             borderThickness = borderThickness.coerceAtLeast(0f).dp,
-            isPlayfulBackground = playfulAnimation,
-            isFrostedGlassEnabled = blurEffects,
-            frostedGlassIntensity = glassIntensity.coerceIn(0.15f, 1.0f)
+            shadowScale = shadowScale.coerceIn(0.0f, 2.0f),
+            isPlayfulBackground = playfulAnimation
         )
     }
 
@@ -202,6 +207,86 @@ fun VittifyTheme(
     }
 }
 
+
+private fun applyRefinedCanvasSurfaces(
+    colorScheme: ColorScheme,
+    darkTheme: Boolean,
+    isPine: Boolean
+): ColorScheme {
+    val tintColor = lerp(colorScheme.primary, colorScheme.secondary, 0.35f)
+    return if (darkTheme) {
+        if (isPine) {
+            val pineCanvas = RosePine_Background
+            colorScheme.copy(
+                background = pineCanvas,
+                surface = pineCanvas,
+                surfaceDim = Color(0xFF13111C),
+                surfaceBright = Color(0xFF312D45),
+                surfaceVariant = Color(0xFF272438),
+                surfaceContainerLowest = Color(0xFF13111C),
+                surfaceContainerLow = Color(0xFF211E30),
+                surfaceContainer = Color(0xFF272438),
+                surfaceContainerHigh = Color(0xFF312D45),
+                surfaceContainerHighest = Color(0xFF3C3854),
+                outlineVariant = Color(0xFF3F3A56)
+            )
+        } else {
+            // Single clean dark canvas + unified single-tone charcoal card surface
+            val canvasBase = lerp(Color(0xFF0F1116), colorScheme.primary, 0.025f)
+            val surfaceLowest = Color(0xFF0A0B0E)
+            val cardSurface = lerp(Color(0xFF1A1D24), colorScheme.primary, 0.035f)
+            val surfaceHigh = lerp(Color(0xFF232731), colorScheme.primary, 0.045f)
+            val surfaceHighest = lerp(Color(0xFF2B303C), colorScheme.primary, 0.055f)
+            val outlineSubtle = lerp(Color(0xFF2D3240), colorScheme.primary, 0.045f)
+            colorScheme.copy(
+                background = canvasBase,
+                surface = canvasBase,
+                surfaceDim = surfaceLowest,
+                surfaceBright = surfaceHigh,
+                surfaceVariant = cardSurface,
+                surfaceContainerLowest = surfaceLowest,
+                surfaceContainerLow = cardSurface,
+                surfaceContainer = cardSurface,
+                surfaceContainerHigh = surfaceHigh,
+                surfaceContainerHighest = surfaceHighest,
+                outlineVariant = outlineSubtle
+            )
+        }
+    } else {
+        if (isPine) {
+            val dawnCanvas = lerp(Dawn_Background, tintColor, 0.05f)
+            colorScheme.copy(
+                background = dawnCanvas,
+                surface = dawnCanvas,
+                surfaceDim = dawnCanvas,
+                surfaceBright = Color(0xFFFFFDFB),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color(0xFFFFFDFB),
+                surfaceContainer = Color(0xFFFCF9F6),
+                surfaceContainerHigh = Dawn_Background,
+                surfaceContainerHighest = Color(0xFFECE2D8)
+            )
+        } else {
+            // Airy porcelain-mist canvas softly tinted with primary/secondary + crisp white cards
+            val canvasBase = lerp(Color(0xFFEEF0F5), tintColor, 0.045f)
+            val surfaceHigh = lerp(Color(0xFFF3F4F8), tintColor, 0.03f)
+            val surfaceHighest = lerp(Color(0xFFE9ECF2), tintColor, 0.045f)
+            val outlineSubtle = lerp(Color(0xFFD8DCE6), tintColor, 0.06f)
+            colorScheme.copy(
+                background = canvasBase,
+                surface = canvasBase,
+                surfaceDim = canvasBase,
+                surfaceBright = Color.White,
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color.White,
+                surfaceContainer = Color.White,
+                surfaceContainerHigh = surfaceHigh,
+                surfaceContainerHighest = surfaceHighest,
+                outlineVariant = outlineSubtle
+            )
+        }
+    }
+}
 
 fun getCustomLightColorScheme(accent: AccentColor): ColorScheme {
     val primaryColor = when (accent) {

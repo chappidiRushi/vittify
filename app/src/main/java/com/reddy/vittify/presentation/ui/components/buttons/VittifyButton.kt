@@ -38,11 +38,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
+import com.reddy.vittify.presentation.ui.theme.vittifyDropShadow
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 
 @Immutable
 enum class VittifyButtonVariant {
@@ -216,6 +217,14 @@ fun VittifyButton(
         }
     }
 
+    val noButtonElevation = ButtonDefaults.buttonElevation(
+        defaultElevation = VittifyTheme.elevation.none,
+        pressedElevation = VittifyTheme.elevation.none,
+        focusedElevation = VittifyTheme.elevation.none,
+        hoveredElevation = VittifyTheme.elevation.none,
+        disabledElevation = VittifyTheme.elevation.none
+    )
+
     when (variant) {
         VittifyButtonVariant.Primary -> Button(
             onClick = handleClick,
@@ -223,13 +232,18 @@ fun VittifyButton(
             shape = shape,
             interactionSource = interactionSource,
             contentPadding = contentPadding,
+            elevation = noButtonElevation,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
             ),
-            modifier = pressModifier
+            modifier = pressModifier.vittifyDropShadow(
+                shape = shape,
+                tier = VittifyShadowTier.Subtle,
+                enabled = isEnabled
+            )
         ) { buttonContent() }
 
         VittifyButtonVariant.Tonal -> Button(
@@ -238,27 +252,25 @@ fun VittifyButton(
             shape = shape,
             interactionSource = interactionSource,
             contentPadding = contentPadding,
+            elevation = noButtonElevation,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
             ),
-            modifier = pressModifier
+            modifier = pressModifier.vittifyDropShadow(
+                shape = shape,
+                tier = VittifyShadowTier.Subtle,
+                enabled = isEnabled
+            )
         ) { buttonContent() }
 
         VittifyButtonVariant.Secondary -> {
-            val frostedEnabled = VittifyTheme.current.isFrostedGlassEnabled
             val secondaryContainer = if (isEnabled) {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
-            }
-            val secondaryBorder = if (frostedEnabled) {
-                null
-            } else {
-                VittifyTheme.platterBorder()
-                    ?: BorderStroke(sizes.borderThin, MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider))
             }
             Button(
                 onClick = handleClick,
@@ -266,18 +278,17 @@ fun VittifyButton(
                 shape = shape,
                 interactionSource = interactionSource,
                 contentPadding = contentPadding,
-                border = secondaryBorder,
+                elevation = noButtonElevation,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (frostedEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = Color.Transparent,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    disabledContainerColor = if (frostedEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+                    disabledContainerColor = Color.Transparent,
                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
                 ),
-                modifier = pressModifier.vittifyFrostedGlass(
+                modifier = pressModifier.vittifySurface(
                     shape = shape,
                     containerColor = secondaryContainer,
-                    tier = VittifyGlassTier.Subtle,
-                    border = secondaryBorder
+                    shadowTier = VittifyShadowTier.Subtle
                 )
             ) { buttonContent() }
         }
@@ -322,13 +333,18 @@ fun VittifyButton(
             shape = shape,
             interactionSource = interactionSource,
             contentPadding = contentPadding,
+            elevation = noButtonElevation,
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
                 disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
             ),
-            modifier = pressModifier
+            modifier = pressModifier.vittifyDropShadow(
+                shape = shape,
+                tier = VittifyShadowTier.Subtle,
+                enabled = isEnabled
+            )
         ) { buttonContent() }
     }
 }

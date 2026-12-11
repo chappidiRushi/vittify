@@ -36,11 +36,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import com.reddy.vittify.presentation.ui.theme.VittifyGlassTier
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
-import com.reddy.vittify.presentation.ui.theme.vittifyFrostedGlass
 import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
 import kotlinx.collections.immutable.ImmutableList
 
 @Immutable
@@ -117,8 +117,6 @@ fun VittifyChip(
             width = sizes.borderThin,
             color = (accentColor ?: MaterialTheme.colorScheme.primary).copy(alpha = alpha.focusedBorder)
         )
-    } else if (!VittifyTheme.current.isFrostedGlassEnabled) {
-        VittifyTheme.platterBorder()
     } else {
         null
     }
@@ -127,10 +125,10 @@ fun VittifyChip(
         Row(
             modifier = Modifier
                 .heightIn(min = if (variant == VittifyChipVariant.StatusTag) sizes.iconLg else sizes.chipHeight)
-                .vittifyFrostedGlass(
+                .vittifySurface(
                     shape = shapes.pill,
                     containerColor = containerColor,
-                    tier = VittifyGlassTier.Subtle,
+                    shadowTier = VittifyShadowTier.Subtle,
                     border = borderStroke
                 )
                 .padding(
