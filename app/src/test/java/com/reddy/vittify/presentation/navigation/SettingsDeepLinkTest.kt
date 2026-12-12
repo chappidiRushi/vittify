@@ -128,4 +128,18 @@ class SettingsDeepLinkTest {
         val pageOnlyUri = SettingsDeepLink.createUri("appearance")
         assertEquals("vittify://settings/appearance", pageOnlyUri)
     }
+
+    @Test
+    fun parse_notifications_transactionPopup_andAliases() {
+        val direct = SettingsDeepLink.parse("vittify://settings/notifications/transaction-popup")
+        assertNotNull(direct)
+        assertEquals("notifications", direct?.page)
+        assertEquals("transaction-popup", direct?.option)
+        assertTrue(direct?.destination is NotificationSettings)
+        assertEquals("transaction-popup", (direct?.destination as NotificationSettings).targetOptionId)
+
+        val alias = SettingsDeepLink.parse("settings/notifications/popup")
+        assertNotNull(alias)
+        assertEquals("transaction-popup", alias?.option)
+    }
 }

@@ -605,6 +605,18 @@ object GlobalSearchIndex {
             deepLinkUri = "settings/notifications/bank-push-notifications"
         ),
         GlobalSearchSettingItem(
+            id = "notification_transaction_popup",
+            title = "Transaction Popup",
+            subtitle = "Show a quick review popup after receiving a transaction message",
+            keywords = listOf("transaction popup", "popup", "overlay", "quick review", "sms popup", "floating alert"),
+            iconVector = Iconax.NotificationBing,
+            badgeTone = VittifyBadgeTone.CYAN,
+            targetSettingId = "notifications",
+            parentSection = "Notifications",
+            destination = NotificationSettings(targetOptionId = "transaction-popup"),
+            deepLinkUri = "settings/notifications/transaction-popup"
+        ),
+        GlobalSearchSettingItem(
             id = "notification_remind_transactions",
             title = "Unprocessed Transaction Reminders",
             subtitle = "Daily reminders to review unverified or pending transactions",

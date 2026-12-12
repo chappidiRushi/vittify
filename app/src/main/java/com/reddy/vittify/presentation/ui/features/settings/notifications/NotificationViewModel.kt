@@ -44,6 +44,9 @@ class NotificationViewModel @Inject constructor(
     subscriptionRepository: SubscriptionRepository
 ) : ViewModel() {
 
+    val transactionPopupEnabled: StateFlow<Boolean> = userPreferencesRepository.transactionPopupEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     val scanNewTransactionsEnabled: StateFlow<Boolean> = userPreferencesRepository.scanNewTransactionsEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
@@ -74,6 +77,12 @@ class NotificationViewModel @Inject constructor(
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), persistentListOf())
+
+    fun setTransactionPopupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setTransactionPopupEnabled(enabled)
+        }
+    }
 
     fun setScanNewTransactionsEnabled(enabled: Boolean) {
         viewModelScope.launch {
