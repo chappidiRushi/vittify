@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -121,6 +122,8 @@ fun VittifyChip(
         null
     }
 
+    val isInteractive = onClick != null && variant != VittifyChipVariant.StatusTag
+
     val visualChip: @Composable () -> Unit = {
         Row(
             modifier = Modifier
@@ -130,6 +133,16 @@ fun VittifyChip(
                     containerColor = containerColor,
                     shadowTier = VittifyShadowTier.Subtle,
                     border = borderStroke
+                )
+                .then(
+                    if (isInteractive) {
+                        Modifier.indication(
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = true)
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
                 .padding(
                     horizontal = if (variant == VittifyChipVariant.StatusTag) spacing.tight else spacing.compact,
@@ -171,7 +184,7 @@ fun VittifyChip(
         }
     }
 
-    if (onClick != null && variant != VittifyChipVariant.StatusTag) {
+    if (isInteractive) {
         val minHeight = if (compact) sizes.chipHeight else sizes.buttonCompactHeight
         Box(
             modifier = modifier
@@ -187,10 +200,10 @@ fun VittifyChip(
                 }
                 .clickable(
                     interactionSource = interactionSource,
-                    indication = ripple(bounded = false, radius = sizes.minTouchTarget / 2)
+                    indication = null
                 ) {
                     haptic.selection()
-                    onClick()
+                    onClick?.invoke()
                 },
             contentAlignment = Alignment.Center
         ) {

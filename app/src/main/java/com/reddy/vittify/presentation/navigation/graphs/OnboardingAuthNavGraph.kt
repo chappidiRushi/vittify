@@ -5,7 +5,6 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import com.reddy.vittify.presentation.navigation.AppLock
 import com.reddy.vittify.presentation.navigation.Home
-import com.reddy.vittify.presentation.navigation.ImportWizard
 import com.reddy.vittify.presentation.navigation.OnBoarding
 import com.reddy.vittify.presentation.navigation.PrivacyPolicy
 import com.reddy.vittify.presentation.navigation.Splash
@@ -64,9 +63,6 @@ fun NavGraphBuilder.onboardingAuthNavGraph(
                 navController.safeNavigate(Home) {
                     popUpTo(OnBoarding) { inclusive = true }
                 }
-            },
-            onRestoreBackup = {
-                navController.safeNavigate(ImportWizard)
             },
             onNavigateToTerms = {
                 navController.safeNavigate(TermsOfService)
