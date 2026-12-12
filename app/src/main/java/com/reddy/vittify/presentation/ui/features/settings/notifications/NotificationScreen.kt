@@ -2,6 +2,7 @@ package com.reddy.vittify.presentation.ui.features.settings.notifications
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Upcoming
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,6 +85,7 @@ fun NotificationScreen(
     targetOptionId: String? = null,
     notificationViewModel: NotificationViewModel = hiltViewModel()
 ) {
+    val transactionPopupEnabled by notificationViewModel.transactionPopupEnabled.collectAsStateWithLifecycle()
     val scanEnabled by notificationViewModel.scanNewTransactionsEnabled.collectAsStateWithLifecycle()
     val alertTimeMinutes by notificationViewModel.scanNewTransactionsAlertTime.collectAsStateWithLifecycle()
     val formattedAlertTime by notificationViewModel.formattedAlertTime.collectAsStateWithLifecycle()
@@ -97,6 +100,7 @@ fun NotificationScreen(
     val bringIntoViewRequesters = remember {
         mapOf(
             "bank-push-notifications" to BringIntoViewRequester(),
+            "transaction-popup" to BringIntoViewRequester(),
             "remind-transactions" to BringIntoViewRequester(),
             "alert-time" to BringIntoViewRequester(),
             "upcoming-alerts" to BringIntoViewRequester()
@@ -118,15 +122,19 @@ fun NotificationScreen(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showTimePicker by remember { mutableStateOf(false) }
     var showPermissionGuide by remember { mutableStateOf(false) }
+    var showOverlayPermissionGuide by remember { mutableStateOf(false) }
+    var pendingEnablePopup by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var isNotificationAccessGranted by remember { mutableStateOf(false) }
+    var hasOverlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
 
     LaunchedEffect(context) {
         isNotificationAccessGranted = withContext(Dispatchers.IO) {
             isNotificationListenerEnabled(context)
         }
+        hasOverlayPermission = Settings.canDrawOverlays(context)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -136,6 +144,14 @@ fun NotificationScreen(
                 coroutineScope.launch {
                     isNotificationAccessGranted = withContext(Dispatchers.IO) {
                         isNotificationListenerEnabled(context)
+                    }
+                    val overlayGranted = Settings.canDrawOverlays(context)
+                    hasOverlayPermission = overlayGranted
+                    if (pendingEnablePopup) {
+                        pendingEnablePopup = false
+                        if (overlayGranted) {
+                            notificationViewModel.setTransactionPopupEnabled(true)
+                        }
                     }
                 }
             }
@@ -200,6 +216,79 @@ fun NotificationScreen(
                     badgeTone = if (isNotificationAccessGranted) VittifyBadgeTone.GREEN else VittifyBadgeTone.ORANGE,
                     position = ListItemPosition.Single
                 )
+            }
+
+            item(key = "header_transaction_alerts", contentType = "header") {
+                VittifySectionHeader(
+                    title = stringResource(R.string.transaction_alerts_section),
+                    modifier = Modifier.padding(top = spacing.compact)
+                )
+            }
+
+            item(key = "transaction_popup", contentType = "switch") {
+                val needsPermission = transactionPopupEnabled && !hasOverlayPermission
+                val position = if (needsPermission) ListItemPosition.Top else ListItemPosition.Single
+                VittifyPreferenceSwitch(
+                    modifier = Modifier.settingOptionHighlight(
+                        id = "transaction-popup",
+                        requester = bringIntoViewRequesters["transaction-popup"],
+                        highlightedId = highlightedOptionId,
+                        shape = shapes.forListPosition(position)
+                    ),
+                    title = stringResource(R.string.transaction_popup),
+                    subtitle = stringResource(R.string.transaction_popup_desc),
+                    checked = transactionPopupEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled && !hasOverlayPermission) {
+                            showOverlayPermissionGuide = true
+                        } else {
+                            notificationViewModel.setTransactionPopupEnabled(enabled)
+                        }
+                    },
+                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Layers),
+                    badgeTone = if (needsPermission) VittifyBadgeTone.ORANGE else VittifyBadgeTone.CYAN,
+                    position = position
+                )
+            }
+
+            if (transactionPopupEnabled && !hasOverlayPermission) {
+                item(key = "transaction_popup_permission", contentType = "row") {
+                    VittifyListItem(
+                        position = ListItemPosition.Bottom,
+                        onClick = { showOverlayPermissionGuide = true },
+                        leading = {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.WarningAmber),
+                                tone = VittifyBadgeTone.ORANGE,
+                                badgeShape = VittifyBadgeShape.Squircle,
+                                badgeSize = sizes.categoryBadge,
+                                iconSize = sizes.iconMd
+                            )
+                        },
+                        headline = {
+                            Text(
+                                text = stringResource(R.string.overlay_permission_required),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        supporting = {
+                            Text(
+                                text = stringResource(R.string.transaction_popup_permission_missing),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailing = {
+                            VittifyChip(
+                                label = stringResource(R.string.open_settings),
+                                variant = VittifyChipVariant.StatusTag,
+                                accentColor = MaterialTheme.colorScheme.primary,
+                                onClick = { showOverlayPermissionGuide = true }
+                            )
+                        }
+                    )
+                }
             }
 
             item(key = "header_scan", contentType = "header") {
@@ -396,6 +485,58 @@ fun NotificationScreen(
                         PermissionStepRow("1.", stringResource(R.string.step_1))
                         PermissionStepRow("2.", stringResource(R.string.step_2))
                         PermissionStepRow("3.", stringResource(R.string.step_3))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOverlayPermissionGuide) {
+        VittifyDialog(
+            title = stringResource(R.string.overlay_permission_required),
+            tone = VittifyDialogTone.Warning,
+            icon = Icons.Rounded.Layers,
+            confirmLabel = stringResource(R.string.open_settings),
+            dismissLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                showOverlayPermissionGuide = false
+                pendingEnablePopup = true
+                val overlayIntent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}")
+                )
+                runCatching { context.startActivity(overlayIntent) }.onFailure {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+                }
+            },
+            onDismiss = {
+                showOverlayPermissionGuide = false
+                pendingEnablePopup = false
+            }
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                Text(
+                    text = stringResource(R.string.overlay_permission_required_desc),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                VittifyPlatter(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = shapes.input,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    contentPadding = PaddingValues(spacing.standard)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                        Text(
+                            text = stringResource(R.string.how_to_enable),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        PermissionStepRow("1.", stringResource(R.string.overlay_step_1))
+                        PermissionStepRow("2.", stringResource(R.string.overlay_step_2))
+                        PermissionStepRow("3.", stringResource(R.string.overlay_step_3))
                     }
                 }
             }

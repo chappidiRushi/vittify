@@ -5,6 +5,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.reddy.vittify.data.manager.SmsTransactionProcessor
+import com.reddy.vittify.data.manager.TransactionNotificationManager
 import com.reddy.vittify.data.repository.BankNotificationRepository
 import com.reddy.vittify.data.database.entity.BankNotificationEntity
 import dagger.hilt.android.AndroidEntryPoint
@@ -24,6 +25,7 @@ class BankNotificationListenerService : NotificationListenerService() {
 
     @Inject lateinit var smsTransactionProcessor: SmsTransactionProcessor
     @Inject lateinit var bankNotificationRepository: BankNotificationRepository
+    @Inject lateinit var transactionNotificationManager: TransactionNotificationManager
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -66,6 +68,15 @@ class BankNotificationListenerService : NotificationListenerService() {
                 if (result.success) {
                     Log.d(TAG, "Successfully processed bank notification: ${result.transactionId}")
                     bankNotificationRepository.markProcessed(dbId, result.transactionId)
+                    result.transactionId?.let { txId ->
+                        transactionNotificationManager.showTransactionNotification(
+                            transactionId = txId,
+                            sender = senderAlias,
+                            body = messageBody,
+                            timestamp = System.currentTimeMillis(),
+                            isFromBankPush = true
+                        )
+                    }
                 } else {
                     Log.w(TAG, "Failed to process bank notification: ${result.reason}")
                     bankNotificationRepository.markSkipped(dbId, result.reason ?: "Unknown")

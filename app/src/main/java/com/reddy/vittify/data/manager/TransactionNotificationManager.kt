@@ -1,51 +1,77 @@
 package com.reddy.vittify.data.manager
 
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.reddy.parser.core.bank.BankParserFactory
 import com.reddy.vittify.MainActivity
 import com.reddy.vittify.R
+import com.reddy.vittify.VittifyApplication
+import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.presentation.ui.features.transactions.popup.TransactionPopupActivity
+import com.reddy.vittify.presentation.ui.features.transactions.popup.TransactionPopupViewModel
 import com.reddy.vittify.receiver.NotificationActionReceiver
 import com.reddy.vittify.receiver.SmsBroadcastReceiver
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Manages posting transaction notifications with rich interactive actions
- * (category switching chips, inline category reply, and tap-to-edit).
+ * Manages posting transaction alerts: either launching the interactive [TransactionPopupActivity]
+ * when enabled and permitted, or posting rich transaction notifications with quick actions.
  */
 @Singleton
 class TransactionNotificationManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val transactionRepository: TransactionRepository
+    private val transactionRepository: TransactionRepository,
+    private val userPreferencesRepository: UserPreferencesRepository
 ) {
     companion object {
         private const val TAG = "TransactionNotificationManager"
     }
 
     /**
-     * Prepares and displays a notification for a processed transaction.
+     * Prepares and displays an alert for a processed transaction.
+     * Launches [TransactionPopupActivity] when the popup preference is enabled and allowed,
+     * falling back to a standard notification if the screen is locked or overlay permission is missing.
      *
      * @param transactionId ID of the saved transaction in the database
-     * @param sender SMS sender address
-     * @param body SMS text content
-     * @param timestamp SMS timestamp in milliseconds
+     * @param sender SMS or bank push sender address
+     * @param body Message text content
+     * @param timestamp Message timestamp in milliseconds
+     * @param isFromBankPush True when triggered by [com.reddy.vittify.receiver.BankNotificationListenerService]
      */
     suspend fun showTransactionNotification(
         transactionId: Long,
         sender: String,
         body: String,
-        timestamp: Long = System.currentTimeMillis()
+        timestamp: Long = System.currentTimeMillis(),
+        isFromBankPush: Boolean = false
     ) {
         try {
+            val popupEnabled = runCatching {
+                userPreferencesRepository.getTransactionPopupEnabled()
+            }.getOrDefault(false)
+
+            if (popupEnabled && tryShowTransactionPopup(transactionId)) {
+                return
+            }
+
+            // Avoid duplicating the bank app's own notification when popup is disabled.
+            if (isFromBankPush && !popupEnabled) {
+                return
+            }
+
             val parsers = BankParserFactory.getParsers(sender).ifEmpty {
                 BankParserFactory.getAllParsers()
             }
@@ -81,6 +107,37 @@ class TransactionNotificationManager @Inject constructor(
             )
         } catch (e: Exception) {
             Log.e(TAG, "Error preparing transaction notification", e)
+        }
+    }
+
+    private suspend fun tryShowTransactionPopup(transactionId: Long): Boolean {
+        val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val isDeviceLocked = keyguardManager?.isKeyguardLocked == true
+        if (isDeviceLocked) {
+            Log.d(TAG, "Device is locked; falling back to transaction notification")
+            return false
+        }
+
+        val isForeground = (context.applicationContext as? VittifyApplication)?.isAppInForeground == true
+        val canDrawOverlays = Settings.canDrawOverlays(context)
+        if (!canDrawOverlays && !isForeground) {
+            Log.d(TAG, "Overlay permission missing while in background; falling back to notification")
+            return false
+        }
+
+        return try {
+            val popupIntent = Intent(context, TransactionPopupActivity::class.java).apply {
+                putExtra(TransactionPopupViewModel.EXTRA_TRANSACTION_ID, transactionId)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            withContext(Dispatchers.Main) {
+                context.startActivity(popupIntent)
+            }
+            Log.d(TAG, "Launched transaction popup for ID: $transactionId")
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to launch transaction popup, falling back to notification", e)
+            false
         }
     }
 

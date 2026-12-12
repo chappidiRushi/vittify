@@ -1695,4 +1695,29 @@
     <string name="profile_customize_identity_hint">Name, avatar &amp; badge tint</string>
     <string name="profile_preview_subtitle">Profile preview</string>
     <string name="profile_choose_avatar">Choose an avatar</string>
+
+    <!-- Transaction Popup -->
+    <string name="transaction_alerts_section">Transaction Alerts</string>
+    <string name="transaction_popup">Transaction Popup</string>
+    <string name="transaction_popup_desc">Show a quick review popup after receiving a transaction message instead of a notification</string>
+    <string name="transaction_popup_permission_missing">Display over other apps permission is needed to show popups in the background. Tap to grant.</string>
+    <string name="overlay_permission_required">Overlay Permission Required</string>
+    <string name="overlay_permission_required_desc">To show the quick review popup when a transaction arrives while you are using other apps, Vittify needs permission to display over other apps. Regular notifications will be used as a fallback if this is off.</string>
+    <string name="overlay_step_1">Tap Open Settings below</string>
+    <string name="overlay_step_2">Find Vittify in the list</string>
+    <string name="overlay_step_3">Allow Display over other apps</string>
+    <string name="transaction_popup_title">New Transaction</string>
+    <string name="transaction_popup_queue_format">%1$d of %2$d</string>
+    <string name="transaction_popup_show_in_app">Show in app</string>
+    <string name="transaction_popup_save_and_next">Save &amp; Next</string>
+    <string name="transaction_popup_remember_category">Always categorize \"%1$s\" as %2$s</string>
+    <string name="transaction_popup_view_sms">View original message</string>
+    <string name="transaction_popup_hide_sms">Hide original message</string>
+    <string name="transaction_popup_discard_title">Discard Transaction?</string>
+    <string name="transaction_popup_discard_desc">This moves the detected transaction to Archived Trash and reverts any account balance change.</string>
+    <string name="transaction_popup_discard_confirm">Discard</string>
+    <string name="transaction_popup_saved">Transaction saved</string>
+    <string name="transaction_popup_from_account">From Account</string>
+    <string name="transaction_popup_to_account">To Account</string>
+    <string name="transaction_popup_select_type">Transaction Type</string>
 </resources>

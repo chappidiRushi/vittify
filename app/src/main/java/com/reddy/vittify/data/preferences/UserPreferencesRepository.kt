@@ -78,6 +78,7 @@ constructor(@ApplicationContext private val context: Context) {
         val PROFILE_BACKGROUND_COLOR = intPreferencesKey("profile_background_color")
         
         // Notification preferences
+        val TRANSACTION_POPUP_ENABLED = booleanPreferencesKey("transaction_popup_enabled")
         val SCAN_NEW_TRANSACTIONS_ENABLED = booleanPreferencesKey("scan_new_transactions_enabled")
         val SCAN_NEW_TRANSACTIONS_ALERT_TIME = longPreferencesKey("scan_new_transactions_alert_time")
         val UPCOMING_NOTIFICATIONS_ENABLED = booleanPreferencesKey("upcoming_notifications_enabled")
@@ -791,6 +792,21 @@ constructor(@ApplicationContext private val context: Context) {
     }
 
     // Notification Preferences
+    val transactionPopupEnabled: Flow<Boolean> =
+        context.dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.TRANSACTION_POPUP_ENABLED] ?: false
+        }
+
+    suspend fun getTransactionPopupEnabled(): Boolean {
+        return transactionPopupEnabled.first()
+    }
+
+    suspend fun setTransactionPopupEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.TRANSACTION_POPUP_ENABLED] = enabled
+        }
+    }
+
     val scanNewTransactionsEnabled: Flow<Boolean> =
         context.dataStore.data.map { preferences ->
             preferences[PreferencesKeys.SCAN_NEW_TRANSACTIONS_ENABLED] ?: true

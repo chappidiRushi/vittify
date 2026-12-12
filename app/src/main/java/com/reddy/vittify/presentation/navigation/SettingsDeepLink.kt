@@ -219,6 +219,7 @@ object SettingsDeepLink {
             }
             "notifications" -> when (clean) {
                 "bank-push-notifications", "bank-push", "notification-access", "push-notifications", "push-notification", "push" -> "bank-push-notifications"
+                "transaction-popup", "popup", "overlay", "transaction-overlay", "quick-popup" -> "transaction-popup"
                 "remind-transactions", "scan-alert", "reminder", "unprocessed" -> "remind-transactions"
                 "alert-time", "reminder-time", "time" -> "alert-time"
                 "upcoming-alerts", "upcoming-subscriptions", "subscriptions-alert", "upcoming" -> "upcoming-alerts"
