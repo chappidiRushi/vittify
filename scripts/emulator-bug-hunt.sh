@@ -99,6 +99,8 @@ if [[ "$RUN_MONKEY" == "true" ]]; then
   ./gradlew :app:installStandardDebug --console=plain > "$REPORT_DIR/install_debug.log" 2>&1 || true
   adb -s "$DEVICE_SERIAL" shell "pm grant $PKG android.permission.POST_NOTIFICATIONS" 2>/dev/null || true
   adb -s "$DEVICE_SERIAL" shell "am force-stop $PKG" 2>/dev/null || true
+  adb -s "$DEVICE_SERIAL" shell "am start -W -n $PKG/com.reddy.vittify.MainActivityOriginal" >/dev/null 2>&1 || true
+  sleep 2
 
   adb -s "$DEVICE_SERIAL" shell monkey -p "$PKG" \
     --throttle 120 \

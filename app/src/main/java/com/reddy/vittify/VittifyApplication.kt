@@ -2,10 +2,14 @@ package com.reddy.vittify
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.request.allowHardware
 import com.reddy.vittify.data.repository.AppLockRepository
 import com.reddy.vittify.data.webhook.WebhookSyncScheduler
 import dagger.hilt.android.HiltAndroidApp
@@ -17,7 +21,14 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
-class VittifyApplication : Application(), Configuration.Provider {
+class VittifyApplication : Application(), Configuration.Provider, SingletonImageLoader.Factory {
+
+    override fun newImageLoader(context: Context): ImageLoader {
+        // Software canvases (e.g. offscreen graphics layers, captures, or dialogs) crash when drawing HARDWARE bitmaps.
+        return ImageLoader.Builder(context)
+            .allowHardware(false)
+            .build()
+    }
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -74,9 +85,13 @@ class VittifyApplication : Application(), Configuration.Provider {
 
         // Install crash handler first — must be before any other initialization
         com.reddy.vittify.utils.CrashHandler.install(this)
-        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(this)
         registerActivityLifecycleCallbacks(AppLockLifecycleObserver())
-        applicationScope.launch {
+        applicationScope.launch(Dispatchers.IO) {
+            try {
+                com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(this@VittifyApplication)
+            } catch (e: Exception) {
+                Log.e("VittifyApplication", "Error initializing PDFBox", e)
+            }
             try {
                 webhookSyncScheduler.applyScheduling()
             } catch (e: Exception) {
