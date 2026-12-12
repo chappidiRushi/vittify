@@ -82,7 +82,7 @@ CRAWLER_EXIT=0
 if [[ -n "$TEST_CLASS" ]]; then
   run_instrumented_suite "$TEST_CLASS" "$TEST_CLASS" "$REPORT_DIR/gradle_androidTest.log" || GRADLE_EXIT=$?
 else
-  DETERMINISTIC_CLASSES="com.reddy.vittify.ExampleInstrumentedTest,com.reddy.vittify.bughunt.DatabaseMigrationAndSqliteBugHuntTest,com.reddy.vittify.bughunt.DeepLinkAndIntentBugHuntTest,com.reddy.vittify.bughunt.RealAppFlowAndEdgeCaseBugHuntTest"
+  DETERMINISTIC_CLASSES="com.reddy.vittify.ExampleInstrumentedTest,com.reddy.vittify.bughunt.DatabaseMigrationAndSqliteBugHuntTest,com.reddy.vittify.bughunt.DeepLinkAndIntentBugHuntTest,com.reddy.vittify.bughunt.RealAppFlowAndEdgeCaseBugHuntTest,com.reddy.vittify.bughunt.BusinessLogicTransactionAuditBugHuntTest"
   run_instrumented_suite "deterministic bug-hunt suites" "$DETERMINISTIC_CLASSES" "$REPORT_DIR/gradle_androidTest.log" || GRADLE_EXIT=$?
 
   # Isolate exploratory UI crawler so any process-killing crash it triggers cannot abort other suites
