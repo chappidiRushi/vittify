@@ -250,7 +250,7 @@ fun <T> VittifyBottomBar(
                                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             modifier = Modifier
                                                 .padding(horizontal = spacing.micro)
-                                                .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.buttonCompactHeight)
+                                                .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.minTouchTarget)
                                                 .clip(FloatingToolbarDefaults.ContainerShape)
                                                 .then(quickAddModifier?.invoke(this@AnimatedVisibility) ?: Modifier)
                                                 .combinedClickable(
@@ -425,6 +425,7 @@ private fun FloatingToolbarButton(
     animateLabel: Boolean = false
 ) {
     val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
 
     TonalToggleButton(
@@ -442,6 +443,7 @@ private fun FloatingToolbarButton(
         ),
         modifier = Modifier
             .padding(horizontal = spacing.micro)
+            .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.minTouchTarget)
             .then(modifier)
     ) {
         Icon(

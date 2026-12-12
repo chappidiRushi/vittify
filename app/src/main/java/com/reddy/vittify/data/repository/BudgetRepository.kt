@@ -229,39 +229,7 @@ class BudgetRepository @Inject constructor(
             }
         }
         
-        // Convert currencies to match the budget's currency
-        transactions = transactions.map { txn ->
-            if (txn.currency != budget.currency) {
-                val convertedAmount = currencyConversionService.convertAmount(txn.amount, txn.currency, budget.currency)
-                txn.copy(amount = convertedAmount ?: txn.amount, currency = budget.currency)
-            } else {
-                txn
-            }
-        }
-
-        // Calculate total spending and category spending, taking transaction items into account
-        var totalSpending = BigDecimal.ZERO
-        val categorySpending = mutableMapOf<String, BigDecimal>()
-
-        for (txn in transactions) {
-            val items = transactionItemDao.getItemsForTransactionSync(txn.id)
-            if (items.isNotEmpty()) {
-                for (item in items) {
-                    val itemAmount = if (txn.currency != budget.currency) {
-                        currencyConversionService.convertAmount(item.amount, txn.currency, budget.currency) ?: item.amount
-                    } else {
-                        item.amount
-                    }
-                    totalSpending += itemAmount
-                    val currentCatSpending = categorySpending[item.category] ?: BigDecimal.ZERO
-                    categorySpending[item.category] = currentCatSpending + itemAmount
-                }
-            } else {
-                totalSpending += txn.amount
-                val currentCatSpending = categorySpending[txn.category] ?: BigDecimal.ZERO
-                categorySpending[txn.category] = currentCatSpending + txn.amount
-            }
-        }
+        val (totalSpending, categorySpending) = computeSpendingTotals(transactions, budget.currency)
 
         val categoryLimits = budgetDao.getCategoryLimitsForBudgetSync(budget.id)
 
@@ -358,39 +326,7 @@ class BudgetRepository @Inject constructor(
             }
         }
 
-        // Convert currencies to match the budget's currency
-        transactions = transactions.map { txn ->
-            if (txn.currency != budget.currency) {
-                val convertedAmount = currencyConversionService.convertAmount(txn.amount, txn.currency, budget.currency)
-                txn.copy(amount = convertedAmount ?: txn.amount, currency = budget.currency)
-            } else {
-                txn
-            }
-        }
-
-        // Calculate total spending and category spending, taking transaction items into account
-        var totalSpending = BigDecimal.ZERO
-        val categorySpending = mutableMapOf<String, BigDecimal>()
-
-        for (txn in transactions) {
-            val items = transactionItemDao.getItemsForTransactionSync(txn.id)
-            if (items.isNotEmpty()) {
-                for (item in items) {
-                    val itemAmount = if (txn.currency != budget.currency) {
-                        currencyConversionService.convertAmount(item.amount, txn.currency, budget.currency) ?: item.amount
-                    } else {
-                        item.amount
-                    }
-                    totalSpending += itemAmount
-                    val currentCatSpending = categorySpending[item.category] ?: BigDecimal.ZERO
-                    categorySpending[item.category] = currentCatSpending + itemAmount
-                }
-            } else {
-                totalSpending += txn.amount
-                val currentCatSpending = categorySpending[txn.category] ?: BigDecimal.ZERO
-                categorySpending[txn.category] = currentCatSpending + txn.amount
-            }
-        }
+        val (totalSpending, categorySpending) = computeSpendingTotals(transactions, budget.currency)
 
         // Get category limits for this budget
         val categoryLimits = allCategoryLimits.filter { it.budgetId == budget.id }
@@ -415,6 +351,40 @@ class BudgetRepository @Inject constructor(
             daysRemaining = daysRemaining,
             daysInMonth = totalDays
         )
+    }
+
+    private suspend fun computeSpendingTotals(
+        transactions: List<TransactionEntity>,
+        targetCurrency: String
+    ): Pair<BigDecimal, Map<String, BigDecimal>> {
+        var totalSpending = BigDecimal.ZERO
+        val categorySpending = mutableMapOf<String, BigDecimal>()
+
+        for (txn in transactions) {
+            val needsConversion = !txn.currency.equals(targetCurrency, ignoreCase = true)
+            val items = transactionItemDao.getItemsForTransactionSync(txn.id)
+            if (items.isNotEmpty()) {
+                for (item in items) {
+                    val itemAmount = if (needsConversion) {
+                        currencyConversionService.convertAmount(item.amount, txn.currency, targetCurrency)
+                    } else {
+                        item.amount
+                    }
+                    totalSpending += itemAmount
+                    categorySpending[item.category] = (categorySpending[item.category] ?: BigDecimal.ZERO) + itemAmount
+                }
+            } else {
+                val txnAmount = if (needsConversion) {
+                    currencyConversionService.convertAmount(txn.amount, txn.currency, targetCurrency)
+                } else {
+                    txn.amount
+                }
+                totalSpending += txnAmount
+                categorySpending[txn.category] = (categorySpending[txn.category] ?: BigDecimal.ZERO) + txnAmount
+            }
+        }
+
+        return totalSpending to categorySpending
     }
 
     suspend fun getCategoryLimitsWithSpending(budgetId: Long): List<CategoryLimitWithSpending> {

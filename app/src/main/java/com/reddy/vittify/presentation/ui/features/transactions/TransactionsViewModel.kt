@@ -524,13 +524,7 @@ class TransactionsViewModel @Inject constructor(
     fun duplicateTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
             try {
-                val duplicate = transaction.copy(
-                    id = 0,
-                    uuid = UUID.randomUUID().toString(),
-                    createdAt = LocalDateTime.now(),
-                    updatedAt = LocalDateTime.now()
-                )
-                transactionRepository.insertTransaction(duplicate)
+                transactionRepository.duplicateTransaction(transaction)
             } catch (e: Exception) {
                 Log.e("TransactionsViewModel", "Failed to duplicate transaction", e)
             }

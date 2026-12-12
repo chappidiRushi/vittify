@@ -1,7 +1,13 @@
 package com.reddy.vittify.presentation.ui.components.feedback
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -118,6 +124,7 @@ fun VittifyStepProgressBar(
     val safeStep = currentStep.coerceIn(1, safeTotal)
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
+    val alpha = VittifyTheme.alpha
     val motion = VittifyTheme.motion
 
     Column(
@@ -145,22 +152,37 @@ fun VittifyStepProgressBar(
                 leadingAction?.invoke()
             }
 
-            Column(
-                modifier = Modifier.weight(2f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = stepLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = stepTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+            AnimatedContent(
+                targetState = safeStep to stepTitle,
+                transitionSpec = {
+                    if (motion.reducedMotion) {
+                        fadeIn(motion.quickTweenFloatSpec) togetherWith fadeOut(motion.quickTweenFloatSpec)
+                    } else {
+                        val direction = if (targetState.first >= initialState.first) 1 else -1
+                        (slideInVertically { direction * it / 3 } + fadeIn(motion.quickTweenFloatSpec)) togetherWith
+                            (slideOutVertically { -direction * it / 3 } + fadeOut(motion.quickTweenFloatSpec))
+                    }
+                },
+                label = "step_header_title",
+                modifier = Modifier.weight(2f)
+            ) { (_, title) ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stepLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
 
             Box(
@@ -171,7 +193,7 @@ fun VittifyStepProgressBar(
             }
         }
 
-        Spacer(modifier = Modifier.height(spacing.tight))
+        Spacer(modifier = Modifier.height(spacing.compact))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -184,7 +206,7 @@ fun VittifyStepProgressBar(
 
                 val targetColor = when {
                     isCompleted || isActive -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.focusedBorder)
                 }
                 val animatedColor by animateColorAsState(
                     targetValue = targetColor,

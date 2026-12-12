@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +48,7 @@ fun VittifyCheckbox(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     indeterminate: Boolean = false,
+    shape: Shape = VittifyTheme.shapes.pill,
     checkedColor: Color = MaterialTheme.colorScheme.primary,
     uncheckedBorderColor: Color = MaterialTheme.colorScheme.outline,
     checkmarkColor: Color = MaterialTheme.colorScheme.onPrimary
@@ -123,9 +125,9 @@ fun VittifyCheckbox(
         Box(
             modifier = Modifier
                 .size(sizes.checkboxVisual)
-                .clip(shapes.pill)
+                .clip(shape)
                 .background(backgroundColor)
-                .border(sizes.borderSelected, borderColor, shapes.pill),
+                .border(sizes.borderSelected, borderColor, shape),
             contentAlignment = Alignment.Center
         ) {
             Icon(

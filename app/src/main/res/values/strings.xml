@@ -1565,8 +1565,13 @@
     <string name="welcome_subtitle_v2">A tiny, smart financial companion that makes tracking money delightfully simple.</string>
     <string name="privacy_manifesto_title">100% On-Device Parsing, Optional Cloud AI</string>
     <string name="privacy_manifesto_desc">Vittify runs completely on your phone. We never upload your personal bank SMS, statements, or balances to cloud servers.</string>
+    <string name="exchange_rates_notice_summary">Rates shown are estimates for informational reference only.</string>
+    <string name="details_label">Details</string>
+    <string name="hide_details">Hide</string>
     <string name="terms_and_privacy_title">Terms of Service &amp; Privacy</string>
-    <string name="terms_agreement_checkbox">I have read and agree to the Terms of Service and Privacy Policy.</string>
+    <string name="terms_agreement_prefix">I have read and agree to the </string>
+    <string name="terms_agreement_connector"> and </string>
+    <string name="terms_agreement_suffix">.</string>
     <string name="agree_and_get_started">Agree &amp; Get Started</string>
 
     <string name="permissions_hub_title">Permissions Hub</string>

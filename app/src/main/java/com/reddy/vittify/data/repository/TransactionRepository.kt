@@ -225,12 +225,39 @@ class TransactionRepository @Inject constructor(
         } else {
             transactionDao.softDeleteTransactions(transactionIds, now)
         }
-        transactions.forEach { triggerRecalculationForTransaction(it.copy(isDeleted = true, updatedAt = now)) }
         transactions.forEach {
             val deleted = it.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deleted)
             syncChangeTracker?.get()?.trackTransaction(deleted, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
         }
+    }
+
+    /**
+     * Duplicates an active transaction, clears stale anchor/sync metadata,
+     * copies any split line items, and applies the balance effect to the affected account(s).
+     */
+    suspend fun duplicateTransaction(transaction: TransactionEntity): Long {
+        val now = LocalDateTime.now()
+        val duplicate = transaction.copy(
+            id = 0,
+            uuid = java.util.UUID.randomUUID().toString(),
+            balanceAfter = null,
+            isDeleted = false,
+            createdAt = now,
+            updatedAt = now
+        )
+        val newId = insertTransaction(duplicate)
+        if (newId != -1L) {
+            val items = getItemsForTransactionSync(transaction.id)
+            if (items.isNotEmpty()) {
+                insertTransactionItems(items.map { it.copy(id = 0, transactionId = newId) })
+            }
+            transactionBalanceService.get().applyTransaction(
+                transaction = duplicate.copy(id = newId),
+                transactionId = newId
+            )
+        }
+        return newId
     }
 
     suspend fun undoDeleteTransactions(transactions: List<TransactionEntity>) {
@@ -639,24 +666,40 @@ class TransactionRepository @Inject constructor(
         // Fetch all active transactions
         val allTxns = transactionDao.getAllTransactionsIncludingDeleted().first().filter { !it.isDeleted }
 
-        // Find transactions related to the deleted account
+        // Find transactions related to the deleted account.
+        // When explicit account IDs are present, match strictly by ID so surviving accounts
+        // sharing the same accountLast4 are never corrupted.
+        fun isSourceDeletedAccount(tx: TransactionEntity): Boolean {
+            if (!tx.fromAccountId.isNullOrBlank()) return tx.fromAccountId in deletedIdSet
+            if (!tx.accountId.isNullOrBlank()) return tx.accountId in deletedIdSet
+            return isAccountMatch(accountLast4, tx.fromAccount)
+        }
+
+        fun isDestDeletedAccount(tx: TransactionEntity): Boolean {
+            if (!tx.toAccountId.isNullOrBlank()) return tx.toAccountId in deletedIdSet
+            return isAccountMatch(accountLast4, tx.toAccount)
+        }
+
         val relatedTxns = allTxns.filter { tx ->
-            val matchesId = (tx.accountId != null && tx.accountId in deletedIdSet) ||
-                    (tx.fromAccountId != null && tx.fromAccountId in deletedIdSet) ||
-                    (tx.toAccountId != null && tx.toAccountId in deletedIdSet)
-            val matchesLast4 = isAccountMatch(accountLast4, tx.fromAccount) ||
-                    isAccountMatch(accountLast4, tx.toAccount)
-            matchesId || matchesLast4
+            if (tx.transactionType == TransactionType.TRANSFER) {
+                isSourceDeletedAccount(tx) || isDestDeletedAccount(tx) ||
+                    (!tx.accountId.isNullOrBlank() && tx.accountId in deletedIdSet)
+            } else {
+                if (!tx.accountId.isNullOrBlank() || !tx.fromAccountId.isNullOrBlank()) {
+                    (tx.accountId != null && tx.accountId in deletedIdSet) ||
+                        (tx.fromAccountId != null && tx.fromAccountId in deletedIdSet)
+                } else {
+                    isAccountMatch(accountLast4, tx.fromAccount)
+                }
+            }
         }
 
         val toDelete = mutableListOf<TransactionEntity>()
 
         for (tx in relatedTxns) {
             if (tx.transactionType == TransactionType.TRANSFER) {
-                val isSourceDeleted = (tx.fromAccountId != null && tx.fromAccountId in deletedIdSet) ||
-                        isAccountMatch(accountLast4, tx.fromAccount)
-                val isDestDeleted = (tx.toAccountId != null && tx.toAccountId in deletedIdSet) ||
-                        isAccountMatch(accountLast4, tx.toAccount)
+                val isSourceDeleted = isSourceDeletedAccount(tx)
+                val isDestDeleted = isDestDeletedAccount(tx)
 
                 when {
                     isSourceDeleted && !isDestDeleted -> {

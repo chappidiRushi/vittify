@@ -1034,7 +1034,10 @@ class TransactionDetailViewModel @Inject constructor(
                         )
                     }
 
-                    syncSubscriptionForTransaction(updatedTxn)
+                    syncSubscriptionForTransaction(
+                        transaction = updatedTxn,
+                        wasRecurring = originalTransaction?.isRecurring == true
+                    )
 
                     if (state.applyToAllFromMerchant) {
                         merchantMappingRepository.setMapping(
@@ -1104,7 +1107,7 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1130,7 +1133,7 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1156,7 +1159,7 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1181,7 +1184,7 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1206,7 +1209,7 @@ class TransactionDetailViewModel @Inject constructor(
                     )
                     transactionBalanceService.updateTransaction(currentTxn, next)
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1235,7 +1238,7 @@ class TransactionDetailViewModel @Inject constructor(
                     )
                     transactionBalanceService.updateTransaction(currentTxn, next)
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update {
@@ -1280,7 +1283,7 @@ class TransactionDetailViewModel @Inject constructor(
                     )
                     transactionBalanceService.updateTransaction(currentTxn, next)
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next)
+                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1370,13 +1373,7 @@ class TransactionDetailViewModel @Inject constructor(
             _uiState.value.transaction?.let { txn ->
                 try {
                     withContext(Dispatchers.IO) {
-                        val duplicate = txn.copy(
-                            id = 0,
-                            uuid = UUID.randomUUID().toString(),
-                            createdAt = LocalDateTime.now(),
-                            updatedAt = LocalDateTime.now()
-                        )
-                        transactionRepository.insertTransaction(duplicate)
+                        transactionRepository.duplicateTransaction(txn)
                     }
                     _uiState.update { it.copy(duplicateSuccess = true) }
                 } catch (_: Exception) {
@@ -1390,7 +1387,10 @@ class TransactionDetailViewModel @Inject constructor(
         _uiState.update { it.copy(duplicateSuccess = false) }
     }
 
-    private suspend fun syncSubscriptionForTransaction(transaction: TransactionEntity) {
+    private suspend fun syncSubscriptionForTransaction(
+        transaction: TransactionEntity,
+        wasRecurring: Boolean = false
+    ) {
         val bankName = transaction.accountId?.let { id -> accountBalanceRepository.getAccountById(id)?.bankName } ?: "Manual"
         if (transaction.isRecurring) {
             val existing = subscriptionRepository.matchTransactionToSubscription(
@@ -1425,7 +1425,8 @@ class TransactionDetailViewModel @Inject constructor(
                 updatedAt = LocalDateTime.now()
             )
             subscriptionRepository.insertSubscription(subscription)
-        } else {
+        } else if (wasRecurring) {
+            // Only hide a matching subscription when the user explicitly turned off recurring on this transaction
             val existing = subscriptionRepository.matchTransactionToSubscription(
                 transaction.merchantName,
                 transaction.amount

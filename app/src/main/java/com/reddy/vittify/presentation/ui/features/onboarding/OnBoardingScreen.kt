@@ -10,8 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -91,7 +94,6 @@ private fun getAllPermissions(): Array<String> = buildList {
 fun OnBoardingScreen(
     modifier: Modifier = Modifier,
     onOnBoardingComplete: () -> Unit,
-    onRestoreBackup: () -> Unit = {},
     onNavigateToTerms: () -> Unit = {},
     onNavigateToPrivacy: () -> Unit = {},
     onBoardingViewModel: OnBoardingViewModel = hiltViewModel()
@@ -213,14 +215,17 @@ fun OnBoardingScreen(
             targetState = uiState.currentStep,
             transitionSpec = {
                 if (motion.reducedMotion) {
-                    fadeIn() togetherWith fadeOut()
-                } else if (targetState > initialState) {
-                    (slideInHorizontally { it / 3 } + fadeIn() togetherWith
-                        slideOutHorizontally { -it / 3 } + fadeOut())
-                        .using(SizeTransform(clip = false))
+                    fadeIn(motion.quickTweenFloatSpec) togetherWith fadeOut(motion.quickTweenFloatSpec)
                 } else {
-                    (slideInHorizontally { -it / 3 } + fadeIn() togetherWith
-                        slideOutHorizontally { it / 3 } + fadeOut())
+                    val isForward = targetState > initialState
+                    val enterOffset: (Int) -> Int = { if (isForward) it / 4 else -it / 4 }
+                    val exitOffset: (Int) -> Int = { if (isForward) -it / 5 else it / 5 }
+                    (slideInHorizontally(tween(motion.standardDurationMs), initialOffsetX = enterOffset) +
+                        scaleIn(initialScale = 0.97f, animationSpec = motion.smoothFloatSpec) +
+                        fadeIn(tween(motion.standardDurationMs)) togetherWith
+                        slideOutHorizontally(tween(motion.standardDurationMs), targetOffsetX = exitOffset) +
+                        scaleOut(targetScale = 0.95f, animationSpec = motion.smoothFloatSpec) +
+                        fadeOut(motion.quickTweenFloatSpec))
                         .using(SizeTransform(clip = false))
                 }
             },

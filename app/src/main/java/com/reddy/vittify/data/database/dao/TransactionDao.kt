@@ -268,8 +268,8 @@ interface TransactionDao {
             OR from_account_id = :accountId
             OR to_account_id = :accountId
             OR (transaction_type = 'TRANSFER' AND :accountLast4 != '' AND (
-                to_account = :accountLast4 OR to_account LIKE '%' || :accountLast4
-                OR from_account = :accountLast4 OR from_account LIKE '%' || :accountLast4
+                ((to_account_id IS NULL OR to_account_id = '') AND (to_account = :accountLast4 OR to_account LIKE '%' || :accountLast4))
+                OR ((from_account_id IS NULL OR from_account_id = '') AND (account_id IS NULL OR account_id = '') AND (from_account = :accountLast4 OR from_account LIKE '%' || :accountLast4))
             ))
         )
         ORDER BY date_time DESC
@@ -294,8 +294,8 @@ interface TransactionDao {
             (t.from_account = :bankName OR t.to_account = :bankName)
             OR
             (t.transaction_type = 'TRANSFER' AND :accountLast4 != '' AND (
-                t.to_account = :accountLast4 OR t.to_account LIKE '%' || :accountLast4
-                OR t.from_account = :accountLast4 OR t.from_account LIKE '%' || :accountLast4
+                ((t.to_account_id IS NULL OR t.to_account_id = '') AND (t.to_account = :accountLast4 OR t.to_account LIKE '%' || :accountLast4))
+                OR ((t.from_account_id IS NULL OR t.from_account_id = '') AND (t.account_id IS NULL OR t.account_id = '') AND (t.from_account = :accountLast4 OR t.from_account LIKE '%' || :accountLast4))
             ))
         )
         ORDER BY t.date_time DESC
@@ -316,8 +316,8 @@ interface TransactionDao {
             OR from_account_id = :accountId
             OR to_account_id = :accountId
             OR (transaction_type = 'TRANSFER' AND :accountLast4 != '' AND (
-                to_account = :accountLast4 OR to_account LIKE '%' || :accountLast4
-                OR from_account = :accountLast4 OR from_account LIKE '%' || :accountLast4
+                ((to_account_id IS NULL OR to_account_id = '') AND (to_account = :accountLast4 OR to_account LIKE '%' || :accountLast4))
+                OR ((from_account_id IS NULL OR from_account_id = '') AND (account_id IS NULL OR account_id = '') AND (from_account = :accountLast4 OR from_account LIKE '%' || :accountLast4))
             ))
         )
         ORDER BY date_time DESC
@@ -345,8 +345,8 @@ interface TransactionDao {
             (t.from_account = :bankName OR t.to_account = :bankName)
             OR
             (t.transaction_type = 'TRANSFER' AND :accountLast4 != '' AND (
-                t.to_account = :accountLast4 OR t.to_account LIKE '%' || :accountLast4
-                OR t.from_account = :accountLast4 OR t.from_account LIKE '%' || :accountLast4
+                ((t.to_account_id IS NULL OR t.to_account_id = '') AND (t.to_account = :accountLast4 OR t.to_account LIKE '%' || :accountLast4))
+                OR ((t.from_account_id IS NULL OR t.from_account_id = '') AND (t.account_id IS NULL OR t.account_id = '') AND (t.from_account = :accountLast4 OR t.from_account LIKE '%' || :accountLast4))
             ))
         )
         ORDER BY t.date_time DESC

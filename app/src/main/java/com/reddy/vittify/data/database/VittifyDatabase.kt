@@ -160,7 +160,6 @@ abstract class VittifyDatabase : RoomDatabase() {
                                 MIGRATION_20_21,
                                 MIGRATION_21_22,
                                 MIGRATION_22_23,
-                                MIGRATION_29_30,
             MIGRATION_48_49,
             MIGRATION_49_50,
             MIGRATION_50_51,
@@ -169,8 +168,6 @@ abstract class VittifyDatabase : RoomDatabase() {
             MIGRATION_53_54,
             MIGRATION_54_55,
             MIGRATION_55_56,
-            MIGRATION_56_57,
-            MIGRATION_57_58,
             MIGRATION_58_59,
             MIGRATION_59_60,
             MIGRATION_60_61,
@@ -1101,19 +1098,19 @@ class Migration43To44 : AutoMigrationSpec {
     override fun onPostMigrate(db: SupportSQLiteDatabase) {
         super.onPostMigrate(db)
         
-        // Insert Income category
+        // Insert Income category (icon_name/default_icon_name are added later in AutoMigration 45 -> 46)
         db.execSQL(
             """
             INSERT OR IGNORE INTO categories (
-                name, color, icon_res_id, icon_name, description, is_system, is_income, display_order,
-                default_name, default_color, default_icon_res_id, default_icon_name, default_description,
+                name, color, icon_res_id, description, is_system, is_income, display_order,
+                default_name, default_color, default_icon_res_id, default_description,
                 created_at, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, 1, 1, 0, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+            VALUES (?, ?, ?, ?, 1, 1, 0, ?, ?, ?, ?, datetime('now'), datetime('now'))
             """.trimIndent(),
             arrayOf<Any>(
-                "Income", "#4CAF50", com.reddy.vittify.R.drawable.type_finance_money_bag, "type_finance_money_bag", "Generic income",
-                "Income", "#4CAF50", com.reddy.vittify.R.drawable.type_finance_money_bag, "type_finance_money_bag", "Generic income"
+                "Income", "#4CAF50", com.reddy.vittify.R.drawable.type_finance_money_bag, "Generic income",
+                "Income", "#4CAF50", com.reddy.vittify.R.drawable.type_finance_money_bag, "Generic income"
             )
         )
         
@@ -1137,28 +1134,17 @@ class Migration43To44 : AutoMigrationSpec {
             )
             
             incomeSubcategories.forEach { (name, iconResId, color) ->
-                val iconName = when(name) {
-                    "Freelance" -> "type_stationary_clipboard"
-                    "Business" -> "type_finance_classical_building"
-                    "Bonus" -> "type_stationary_wrapped_gift"
-                    "Gift" -> "type_stationary_wrapped_gift"
-                    "Interest" -> "type_finance_chart_decreasing"
-                    "Refund" -> "type_finance_currency_exchange"
-                    "Other" -> "type_stationary_clipboard"
-                    else -> ""
-                }
-                
                 db.execSQL(
                     """
                     INSERT OR IGNORE INTO subcategories (
-                        category_id, name, icon_res_id, icon_name, color, is_system,
-                        default_name, default_color, default_icon_res_id, default_icon_name
+                        category_id, name, icon_res_id, color, is_system,
+                        default_name, default_color, default_icon_res_id
                     )
-                    VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, 1, ?, ?, ?)
                     """.trimIndent(),
                     arrayOf<Any>(
-                        incomeCategoryId, name, iconResId, iconName, color,
-                        name, color, iconResId, iconName
+                        incomeCategoryId, name, iconResId, color,
+                        name, color, iconResId
                     )
                 )
             }
@@ -1183,14 +1169,14 @@ class Migration44To45 : AutoMigrationSpec {
         cursorIncome.close()
 
         if (incomeCategoryId != -1L) {
-            // Ensure Salary subcategory exists under Income
+            // Ensure Salary subcategory exists under Income (icon_name is added later in AutoMigration 45 -> 46)
             db.execSQL(
                 """
                 INSERT OR IGNORE INTO subcategories (
-                    category_id, name, icon_res_id, icon_name, color, is_system,
-                    default_name, default_color, default_icon_res_id, default_icon_name
+                    category_id, name, icon_res_id, color, is_system,
+                    default_name, default_color, default_icon_res_id
                 )
-                VALUES (?, 'Salary', ?, 'type_finance_coin', '#8BC34A', 1, 'Salary', '#8BC34A', ?, 'type_finance_coin')
+                VALUES (?, 'Salary', ?, '#8BC34A', 1, 'Salary', '#8BC34A', ?)
                 """.trimIndent(),
                 arrayOf<Any>(
                     incomeCategoryId, 

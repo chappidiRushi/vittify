@@ -1,8 +1,13 @@
 package com.reddy.vittify.presentation.ui.components.buttons
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,7 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -203,13 +211,38 @@ fun VittifyButton(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        var lastTrailingIcon by remember { mutableStateOf(trailingIcon) }
                         if (trailingIcon != null) {
-                            Spacer(modifier = Modifier.width(spacing.tight))
-                            Icon(
-                                imageVector = trailingIcon,
-                                contentDescription = null,
-                                modifier = Modifier.size(sizes.iconSm)
-                            )
+                            lastTrailingIcon = trailingIcon
+                        }
+                        AnimatedVisibility(
+                            visible = trailingIcon != null,
+                            enter = if (motion.reducedMotion) {
+                                fadeIn(motion.quickTweenFloatSpec)
+                            } else {
+                                fadeIn(motion.quickTweenFloatSpec) + expandHorizontally(
+                                    animationSpec = tween(motion.standardDurationMs),
+                                    expandFrom = Alignment.Start
+                                )
+                            },
+                            exit = if (motion.reducedMotion) {
+                                fadeOut(motion.quickTweenFloatSpec)
+                            } else {
+                                fadeOut(motion.quickTweenFloatSpec) + shrinkHorizontally(
+                                    shrinkTowards = Alignment.Start
+                                )
+                            }
+                        ) {
+                            lastTrailingIcon?.let { icon ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Spacer(modifier = Modifier.width(spacing.tight))
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(sizes.iconSm)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -226,25 +259,45 @@ fun VittifyButton(
     )
 
     when (variant) {
-        VittifyButtonVariant.Primary -> Button(
-            onClick = handleClick,
-            enabled = isEnabled,
-            shape = shape,
-            interactionSource = interactionSource,
-            contentPadding = contentPadding,
-            elevation = noButtonElevation,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.disabled)
-            ),
-            modifier = pressModifier.vittifyDropShadow(
-                shape = shape,
-                tier = VittifyShadowTier.Subtle,
-                enabled = isEnabled
+        VittifyButtonVariant.Primary -> {
+            val primaryContainerColor by animateColorAsState(
+                targetValue = if (isEnabled || state == VittifyButtonState.Loading || state == VittifyButtonState.Success) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                animationSpec = motion.snappyColorSpec,
+                label = "primary_btn_container"
             )
-        ) { buttonContent() }
+            val primaryContentColor by animateColorAsState(
+                targetValue = if (isEnabled || state == VittifyButtonState.Loading || state == VittifyButtonState.Success) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.subtleText)
+                },
+                animationSpec = motion.snappyColorSpec,
+                label = "primary_btn_content"
+            )
+            Button(
+                onClick = handleClick,
+                enabled = isEnabled,
+                shape = shape,
+                interactionSource = interactionSource,
+                contentPadding = contentPadding,
+                elevation = noButtonElevation,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = primaryContainerColor,
+                    contentColor = primaryContentColor,
+                    disabledContainerColor = primaryContainerColor,
+                    disabledContentColor = primaryContentColor
+                ),
+                modifier = pressModifier.vittifyDropShadow(
+                    shape = shape,
+                    tier = VittifyShadowTier.Subtle,
+                    enabled = isEnabled
+                )
+            ) { buttonContent() }
+        }
 
         VittifyButtonVariant.Tonal -> Button(
             onClick = handleClick,

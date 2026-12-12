@@ -9,6 +9,7 @@ import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.MerchantMappingRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.domain.model.rule.TransactionField
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
 import com.reddy.vittify.data.manager.TransactionDeduplication
@@ -210,7 +211,14 @@ class SmsTransactionProcessor @Inject constructor(
             } else {
                 finalEntity
             }
-            val finalEntityForInsert = accountBalanceRepository.resolveEntityAccountNumber(entityWithPreferredMerchant, parsedTransaction)
+            val ruleModifiedAccount = ruleApplications.any { app ->
+                app.fieldsModified.any { it.field == TransactionField.ACCOUNT }
+            }
+            val finalEntityForInsert = if (!ruleModifiedAccount && entityWithPreferredMerchant.accountId.isNullOrBlank()) {
+                accountBalanceRepository.resolveEntityAccountNumber(entityWithPreferredMerchant, parsedTransaction)
+            } else {
+                entityWithPreferredMerchant
+            }
 
             val rowId = transactionRepository.insertTransaction(finalEntityForInsert)
             if (rowId != -1L) {
