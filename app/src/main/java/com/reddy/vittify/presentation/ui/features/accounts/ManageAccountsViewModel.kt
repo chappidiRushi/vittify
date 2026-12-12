@@ -731,19 +731,26 @@ constructor(
                     )
                 }
 
-                // Update target balance if requested
-                if (newBalance != null) {
-                    val currentLatest = accountBalanceRepository.getLatestBalance(targetAccount.bankName, targetAccount.accountLast4)
-                    val currentBalance = currentLatest?.balance ?: BigDecimal.ZERO
-                    val delta = newBalance - currentBalance
+                val currentTargetBalance = accountBalanceRepository.getLatestBalance(
+                    targetAccount.bankName,
+                    targetAccount.accountLast4
+                )?.balance ?: targetAccount.balance
+                val mergedSourcesBalance = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
+                    val latestSrc = accountBalanceRepository.getLatestBalance(src.bankName, src.accountLast4) ?: src
+                    acc + latestSrc.balance
+                }
+                val combinedBalance = currentTargetBalance + mergedSourcesBalance
 
-                    if (delta != BigDecimal.ZERO) {
+                if (newBalance != null) {
+                    val delta = newBalance - combinedBalance
+                    if (delta.compareTo(BigDecimal.ZERO) != 0) {
                         val type = if (targetAccount.isCreditCard) {
                             if (delta > BigDecimal.ZERO) DBTransactionType.EXPENSE else DBTransactionType.INCOME
                         } else {
                             if (delta > BigDecimal.ZERO) DBTransactionType.INCOME else DBTransactionType.EXPENSE
                         }
 
+                        accountBalanceRepository.updateBalanceById(targetAccount.id, combinedBalance)
                         addTransactionUseCase.execute(
                             amount = delta.abs(),
                             merchant = "Merge Correction",
@@ -753,9 +760,14 @@ constructor(
                             bankName = targetAccount.bankName,
                             accountLast4 = targetAccount.accountLast4,
                             currency = targetAccount.currency,
+                            sourceAccountId = targetAccount.id,
                             createSubscription = false
                         )
+                    } else {
+                        accountBalanceRepository.updateBalanceById(targetAccount.id, combinedBalance)
                     }
+                } else {
+                    accountBalanceRepository.updateBalanceById(targetAccount.id, combinedBalance)
                 }
 
                 // Delete source accounts
@@ -803,7 +815,8 @@ constructor(
                     date = LocalDateTime.now(),
                     bankName = fromAccount.bankName,
                     accountLast4 = fromAccount.accountLast4,
-                    currency = creditCard.currency,
+                    currency = fromAccount.currency,
+                    sourceAccountId = fromAccount.id,
                     targetAccountBankName = creditCard.bankName,
                     targetAccountLast4 = creditCard.accountLast4,
                     createSubscription = false

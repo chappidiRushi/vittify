@@ -2,6 +2,7 @@ package com.reddy.vittify.domain.service
 
 import android.util.Log
 import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.dao.TransactionDao
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
@@ -10,6 +11,7 @@ import com.reddy.vittify.domain.model.BalanceCalculator
 import java.math.BigDecimal
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 /**
  * Centralized service for all balance mutations tied to transactions.
@@ -18,7 +20,8 @@ import javax.inject.Singleton
 @Singleton
 class TransactionBalanceService @Inject constructor(
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val currencyConversionService: CurrencyConversionService? = null
+    private val currencyConversionService: CurrencyConversionService? = null,
+    private val transactionDao: TransactionDao? = null
 ) {
     companion object {
         private const val TAG = "TransactionBalanceService"
@@ -81,6 +84,34 @@ class TransactionBalanceService @Inject constructor(
     }
 
     /**
+     * Returns true when [account] has an active transaction with a non-null `balanceAfter`
+     * anchor that chronologically follows [transaction].
+     * In that case, `BalanceCalculator.calculateAuditBalances` anchors on that later SMS
+     * snapshot and ignores effects prior to it, so mutating [account]'s balance for a
+     * backdated entry would double-count it and create an audit discrepancy.
+     */
+    private suspend fun isBehindLatestBalanceAnchor(
+        account: AccountBalanceEntity,
+        transaction: TransactionEntity
+    ): Boolean {
+        val dao = transactionDao ?: return false
+        val byId = dao.getTransactionsByAccountId(account.id, account.accountLast4).first()
+        val byAcc = dao.getTransactionsByAccount(account.bankName, account.accountLast4).first()
+        val latestAnchor = (byId + byAcc)
+            .distinctBy { it.id }
+            .filter { !it.isDeleted && it.transactionType != TransactionType.BALANCE_UPDATE && it.balanceAfter != null }
+            .maxWithOrNull(compareBy<TransactionEntity> { it.dateTime }.thenBy { it.id })
+            ?: return false
+
+        if (transaction.id != 0L && transaction.id == latestAnchor.id) return false
+        return transaction.dateTime.isBefore(latestAnchor.dateTime) ||
+            (transaction.dateTime.isEqual(latestAnchor.dateTime) &&
+                transaction.balanceAfter == null &&
+                transaction.id != 0L &&
+                transaction.id < latestAnchor.id)
+    }
+
+    /**
      * Calculates the signed balance effect of a transaction on a specific account.
      * Positive = balance increases (or debt increases for credit cards).
      * Negative = balance decreases (or debt decreases for credit cards).
@@ -91,6 +122,9 @@ class TransactionBalanceService @Inject constructor(
         transaction: TransactionEntity
     ): BigDecimal {
         if (transaction.transactionType == TransactionType.BALANCE_UPDATE || transaction.isDeleted) {
+            return BigDecimal.ZERO
+        }
+        if (isBehindLatestBalanceAnchor(account, transaction)) {
             return BigDecimal.ZERO
         }
 
@@ -244,7 +278,7 @@ class TransactionBalanceService @Inject constructor(
 
         if (transaction.transactionType == TransactionType.TRANSFER) {
             val fromAcc = resolvePrimaryAccount(transaction)
-            if (fromAcc != null) {
+            if (fromAcc != null && !isBehindLatestBalanceAnchor(fromAcc, transaction)) {
                 val sourceAmount = getAmountForAccount(transaction, fromAcc, isTargetAccount = false)
                 val effect = BalanceCalculator.balanceEffect(
                     amount = sourceAmount,
@@ -256,7 +290,7 @@ class TransactionBalanceService @Inject constructor(
             }
 
             val toAcc = resolveTargetAccount(transaction)
-            if (toAcc != null && toAcc.id != fromAcc?.id) {
+            if (toAcc != null && toAcc.id != fromAcc?.id && !isBehindLatestBalanceAnchor(toAcc, transaction)) {
                 val targetAmount = getAmountForAccount(transaction, toAcc, isTargetAccount = true)
                 val effect = BalanceCalculator.balanceEffect(
                     amount = targetAmount,
@@ -268,7 +302,7 @@ class TransactionBalanceService @Inject constructor(
             }
         } else {
             val primaryAccount = resolvePrimaryAccount(transaction)
-            if (primaryAccount != null) {
+            if (primaryAccount != null && !isBehindLatestBalanceAnchor(primaryAccount, transaction)) {
                 val amount = getAmountForAccount(transaction, primaryAccount, isTargetAccount = false)
                 val effect = BalanceCalculator.balanceEffect(
                     amount = amount,
@@ -287,7 +321,13 @@ class TransactionBalanceService @Inject constructor(
         explicitBalance: BigDecimal?
     ) {
         if (explicitBalance != null) {
-            accountBalanceRepository.updateBalance(account.copy(balance = explicitBalance))
+            if (!isBehindLatestBalanceAnchor(account, transaction)) {
+                accountBalanceRepository.updateBalance(account.copy(balance = explicitBalance))
+            }
+            return
+        }
+
+        if (isBehindLatestBalanceAnchor(account, transaction)) {
             return
         }
 
@@ -311,7 +351,7 @@ class TransactionBalanceService @Inject constructor(
         // 1. Source Account
         val fromAcc = primaryAccount ?: resolvePrimaryAccount(transaction)
 
-        if (fromAcc != null) {
+        if (fromAcc != null && !isBehindLatestBalanceAnchor(fromAcc, transaction)) {
             val sourceAmount = getAmountForAccount(transaction, fromAcc, isTargetAccount = false)
             val sourceBalance = explicitBalance ?: BalanceCalculator.apply(
                 currentBalance = fromAcc.balance,
@@ -326,7 +366,7 @@ class TransactionBalanceService @Inject constructor(
         // 2. Destination Account
         val toAcc = resolveTargetAccount(transaction)
 
-        if (toAcc != null && toAcc.id != fromAcc?.id) {
+        if (toAcc != null && toAcc.id != fromAcc?.id && !isBehindLatestBalanceAnchor(toAcc, transaction)) {
             val targetAmount = getAmountForAccount(transaction, toAcc, isTargetAccount = true)
             val targetBalance = BalanceCalculator.apply(
                 currentBalance = toAcc.balance,

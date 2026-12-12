@@ -336,7 +336,7 @@ class HomeViewModel @Inject constructor(
             !hiddenAccounts.contains("${account.bankName}_${account.accountLast4}")
         }
 
-        val regularAccounts = visible.filter { !it.isCreditCard && it.balance != BigDecimal.ZERO }
+        val regularAccounts = visible.filter { !it.isCreditCard && it.balance.compareTo(BigDecimal.ZERO) != 0 }
         val creditCards = visible.filter { it.isCreditCard }
 
         val accountCurrencies = (regularAccounts.map { it.currency } + creditCards.map { it.currency }).distinct()

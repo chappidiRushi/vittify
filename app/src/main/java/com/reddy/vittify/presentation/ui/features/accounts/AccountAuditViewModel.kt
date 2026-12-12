@@ -2,6 +2,7 @@ package com.reddy.vittify.presentation.ui.features.accounts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
@@ -53,7 +54,8 @@ data class AccountAuditUiState(
 class AccountAuditViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val addTransactionUseCase: AddTransactionUseCase
+    private val addTransactionUseCase: AddTransactionUseCase,
+    private val currencyConversionService: CurrencyConversionService
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountAuditUiState())
@@ -110,7 +112,8 @@ class AccountAuditViewModel @Inject constructor(
                 )
 
                 // 3. Compute audit summary using unified BalanceCalculator single source of truth
-                val audit = BalanceCalculator.computeAccountAudit(account, transactions)
+                val convertedAmounts = buildConvertedAmounts(account, transactions)
+                val audit = BalanceCalculator.computeAccountAudit(account, transactions, convertedAmounts)
 
                 // 4. Find suspected duplicates using unified method
                 val duplicateSuspects = BalanceCalculator.findDuplicateTransactions(transactions)
@@ -119,7 +122,8 @@ class AccountAuditViewModel @Inject constructor(
                 val ledgerRows = BalanceCalculator.buildLedgerRows(
                     account = account,
                     chronologicalTransactions = audit.chronologicalTransactions,
-                    initialBalance = audit.initialBalance
+                    initialBalance = audit.initialBalance,
+                    convertedAmounts = convertedAmounts
                 )
 
                 _uiState.update {
@@ -286,7 +290,8 @@ class AccountAuditViewModel @Inject constructor(
                         bankName = latestBalance.bankName,
                         accountLast4 = latestBalance.accountLast4
                     )
-                    val audit = BalanceCalculator.computeAccountAudit(latestBalance, transactions)
+                    val convertedAmounts = buildConvertedAmounts(latestBalance, transactions)
+                    val audit = BalanceCalculator.computeAccountAudit(latestBalance, transactions, convertedAmounts)
                     accountBalanceRepository.updateBalanceById(latestBalance.id, audit.expectedBalance)
                 }
 
@@ -307,5 +312,23 @@ class AccountAuditViewModel @Inject constructor(
 
     fun clearMessages() {
         _uiState.update { it.copy(successMessage = null, errorMessage = null) }
+    }
+
+    private suspend fun buildConvertedAmounts(
+        account: AccountBalanceEntity,
+        transactions: List<TransactionEntity>
+    ): Map<Long, BigDecimal> {
+        val accCurrency = account.currency
+        if (accCurrency.isBlank()) return emptyMap()
+        return transactions
+            .filter { it.currency.isNotBlank() && !it.currency.equals(accCurrency, ignoreCase = true) }
+            .associate { tx ->
+                tx.id to currencyConversionService.convertAmount(
+                    amount = tx.amount,
+                    fromCurrency = tx.currency,
+                    toCurrency = accCurrency,
+                    date = tx.dateTime.toLocalDate()
+                )
+            }
     }
 }

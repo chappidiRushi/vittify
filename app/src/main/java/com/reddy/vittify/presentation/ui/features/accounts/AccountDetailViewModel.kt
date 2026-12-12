@@ -333,13 +333,7 @@ class AccountDetailViewModel @Inject constructor(
 
     fun duplicateTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
-            val duplicate = transaction.copy(
-                id = 0,
-                uuid = UUID.randomUUID().toString(),
-                createdAt = LocalDateTime.now(),
-                updatedAt = LocalDateTime.now()
-            )
-            transactionRepository.insertTransaction(duplicate)
+            transactionRepository.duplicateTransaction(transaction)
         }
     }
     

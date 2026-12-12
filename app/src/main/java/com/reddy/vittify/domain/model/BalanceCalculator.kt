@@ -198,16 +198,18 @@ object BalanceCalculator {
     /**
      * Returns the effective amount for a transaction relative to an account and its direction.
      * For transfers entering an account (DESTINATION), uses targetAmount if available.
-     * Otherwise uses amount.
+     * Otherwise uses convertedAmounts[transaction.id] if present, falling back to transaction.amount.
      */
+    @JvmOverloads
     fun getEffectiveAmount(
         transaction: TransactionEntity,
-        direction: TransferDirection
+        direction: TransferDirection,
+        convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): BigDecimal {
         return if (direction == TransferDirection.DESTINATION && transaction.targetAmount != null) {
             transaction.targetAmount
         } else {
-            transaction.amount
+            convertedAmounts[transaction.id] ?: transaction.amount
         }
     }
 
@@ -247,6 +249,7 @@ object BalanceCalculator {
      * Calculates the initial (starting) balance and expected current balance for an account
      * based on its transaction history and optional anchor balance points.
      */
+    @JvmOverloads
     fun calculateAuditBalances(
         transactions: List<TransactionEntity>,
         accountLast4: String,
@@ -254,7 +257,8 @@ object BalanceCalculator {
         currentBalance: BigDecimal,
         accountId: String? = null,
         bankName: String? = null,
-        accountName: String? = null
+        accountName: String? = null,
+        convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): AuditBalances {
         val chronologicalTransactions = transactions.sortedBy { it.dateTime }
         if (chronologicalTransactions.isEmpty()) {
@@ -283,14 +287,14 @@ object BalanceCalculator {
 
             val afterAnchorEffects = chronologicalTransactions.drop(anchorIndex + 1).fold(BigDecimal.ZERO) { acc, t ->
                 val direction = getDirection(t)
-                val effAmount = getEffectiveAmount(t, direction)
+                val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
                 acc + balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
             }
             val expectedBalance = anchorBalance + afterAnchorEffects
 
             val upToAnchorEffects = chronologicalTransactions.take(anchorIndex + 1).fold(BigDecimal.ZERO) { acc, t ->
                 val direction = getDirection(t)
-                val effAmount = getEffectiveAmount(t, direction)
+                val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
                 acc + balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
             }
             val initialBalance = anchorBalance - upToAnchorEffects
@@ -302,7 +306,7 @@ object BalanceCalculator {
         } else {
             val totalNetEffect = chronologicalTransactions.fold(BigDecimal.ZERO) { acc, t ->
                 val direction = getDirection(t)
-                val effAmount = getEffectiveAmount(t, direction)
+                val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
                 acc + balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
             }
 
@@ -317,9 +321,11 @@ object BalanceCalculator {
      * Unified single-source-of-truth method to compute audit balances and totals for any account.
      * Accurately handles transfers, cross-currency amounts, credit cards, and ledger chronology.
      */
+    @JvmOverloads
     fun computeAccountAudit(
         account: AccountBalanceEntity,
-        transactions: List<TransactionEntity>
+        transactions: List<TransactionEntity>,
+        convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): AccountAuditSummary {
         val chronological = transactions.sortedBy { it.dateTime }
 
@@ -334,12 +340,31 @@ object BalanceCalculator {
         }
 
         val totalIncome = chronological
-            .filter { it.transactionType == TransactionType.INCOME || it.transactionType == TransactionType.CREDIT }
-            .fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+            .filter {
+                if (account.isCreditCard) {
+                    it.transactionType == TransactionType.INCOME
+                } else {
+                    it.transactionType == TransactionType.INCOME || it.transactionType == TransactionType.CREDIT
+                }
+            }
+            .fold(BigDecimal.ZERO) { acc, t ->
+                acc + getEffectiveAmount(t, TransferDirection.NONE, convertedAmounts)
+            }
 
         val totalExpenses = chronological
-            .filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.INVESTMENT }
-            .fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+            .filter {
+                if (account.isCreditCard) {
+                    it.transactionType == TransactionType.EXPENSE ||
+                        it.transactionType == TransactionType.INVESTMENT ||
+                        it.transactionType == TransactionType.CREDIT
+                } else {
+                    it.transactionType == TransactionType.EXPENSE ||
+                        it.transactionType == TransactionType.INVESTMENT
+                }
+            }
+            .fold(BigDecimal.ZERO) { acc, t ->
+                acc + getEffectiveAmount(t, TransferDirection.NONE, convertedAmounts)
+            }
 
         val totalTransfersIn = chronological
             .filter {
@@ -347,7 +372,7 @@ object BalanceCalculator {
                 resolveDirection(it) == TransferDirection.DESTINATION
             }
             .fold(BigDecimal.ZERO) { acc, t ->
-                acc + getEffectiveAmount(t, TransferDirection.DESTINATION)
+                acc + getEffectiveAmount(t, TransferDirection.DESTINATION, convertedAmounts)
             }
 
         val totalTransfersOut = chronological
@@ -356,7 +381,7 @@ object BalanceCalculator {
                 resolveDirection(it) == TransferDirection.SOURCE
             }
             .fold(BigDecimal.ZERO) { acc, t ->
-                acc + getEffectiveAmount(t, TransferDirection.SOURCE)
+                acc + getEffectiveAmount(t, TransferDirection.SOURCE, convertedAmounts)
             }
 
         val auditBalances = calculateAuditBalances(
@@ -366,7 +391,8 @@ object BalanceCalculator {
             currentBalance = account.balance,
             accountId = account.id.ifBlank { null },
             bankName = account.bankName,
-            accountName = account.accountName
+            accountName = account.accountName,
+            convertedAmounts = convertedAmounts
         )
 
         val discrepancy = auditBalances.expectedBalance - account.balance
@@ -387,10 +413,12 @@ object BalanceCalculator {
     /**
      * Builds chronological bank-statement ledger rows with a running balance.
      */
+    @JvmOverloads
     fun buildLedgerRows(
         account: AccountBalanceEntity,
         chronologicalTransactions: List<TransactionEntity>,
-        initialBalance: BigDecimal
+        initialBalance: BigDecimal,
+        convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): List<LedgerRow> {
         var runningBalance = initialBalance
         return chronologicalTransactions.mapIndexed { index, tx ->
@@ -406,7 +434,7 @@ object BalanceCalculator {
                 TransferDirection.NONE
             }
 
-            val effAmount = getEffectiveAmount(tx, direction)
+            val effAmount = getEffectiveAmount(tx, direction, convertedAmounts)
 
             val effect = balanceEffect(
                 amount = effAmount,
@@ -461,13 +489,15 @@ object BalanceCalculator {
                 if (other.id in seen) continue
 
                 val sameAmount = current.amount.compareTo(other.amount) == 0
+                val sameCurrency = current.currency.equals(other.currency, ignoreCase = true)
                 val sameMerchant = current.merchantName.equals(other.merchantName, ignoreCase = true)
                 val sameType = current.transactionType == other.transactionType
+                val sameAccount = haveCompatibleAccountContext(current, other)
                 val withinWindow = kotlin.math.abs(
                     Duration.between(current.dateTime, other.dateTime).toMinutes()
                 ) <= 5
 
-                if (sameAmount && sameMerchant && sameType && withinWindow) {
+                if (sameAmount && sameCurrency && sameMerchant && sameType && sameAccount && withinWindow) {
                     duplicates.add(other)
                     seen.add(other.id)
                 }
@@ -486,6 +516,23 @@ object BalanceCalculator {
             }
         }
         return groups
+    }
+
+    private fun haveCompatibleAccountContext(a: TransactionEntity, b: TransactionEntity): Boolean {
+        val primaryA = a.accountId?.ifBlank { null } ?: a.fromAccountId?.ifBlank { null }
+        val primaryB = b.accountId?.ifBlank { null } ?: b.fromAccountId?.ifBlank { null }
+        if (primaryA != null && primaryB != null && primaryA != primaryB) return false
+
+        val last4A = a.fromAccount?.trim()?.ifBlank { null }
+        val last4B = b.fromAccount?.trim()?.ifBlank { null }
+        if (last4A != null && last4B != null && !last4A.equals(last4B, ignoreCase = true)) return false
+
+        if (a.transactionType == TransactionType.TRANSFER) {
+            val toA = a.toAccountId?.ifBlank { null } ?: a.toAccount?.trim()?.ifBlank { null }
+            val toB = b.toAccountId?.ifBlank { null } ?: b.toAccount?.trim()?.ifBlank { null }
+            if (toA != null && toB != null && !toA.equals(toB, ignoreCase = true)) return false
+        }
+        return true
     }
 
     // ─────────────────────────────────────────────────────────────────────────
