@@ -73,34 +73,52 @@ class CashewSqliteParser @Inject constructor(
                 val accounts = mutableListOf<ImportAccountItem>()
                 val walletIdToAccountMap = mutableMapOf<String, ImportAccountItem>()
 
+                val usedLast4s = mutableSetOf<String>()
                 db.rawQuery(
-                    "SELECT wallet_pk, name, colour, currency FROM wallets WHERE archived = 0 ORDER BY `order` ASC",
+                    """
+                    SELECT wallet_pk, name, colour, currency, archived
+                    FROM wallets
+                    WHERE archived = 0 OR wallet_pk IN (SELECT DISTINCT wallet_fk FROM transactions WHERE wallet_fk IS NOT NULL)
+                    ORDER BY archived ASC, `order` ASC
+                    """.trimIndent(),
                     null
                 ).use { cursor ->
                     val pkIndex = cursor.getColumnIndex("wallet_pk")
                     val nameIndex = cursor.getColumnIndex("name")
                     val colourIndex = cursor.getColumnIndex("colour")
                     val currencyIndex = cursor.getColumnIndex("currency")
+                    val archivedIndex = cursor.getColumnIndex("archived")
 
                     while (cursor.moveToNext()) {
                         val walletPk = cursor.getString(pkIndex) ?: continue
-                        val name = cursor.getString(nameIndex) ?: "Wallet"
+                        val rawName = cursor.getString(nameIndex) ?: "Wallet"
+                        val isArchived = archivedIndex >= 0 && cursor.getInt(archivedIndex) == 1
+                        val name = if (isArchived) "$rawName (Archived)" else rawName
                         val rawColour = cursor.getString(colourIndex)
                         val rawCurrency = cursor.getString(currencyIndex)
 
                         val hexColor = parseCashewColor(rawColour)
                         val currency = rawCurrency?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotBlank() } ?: "INR"
                         val balance = walletBalances[walletPk] ?: BigDecimal.ZERO
+                        val isWallet = ImportParserUtils.looksLikeWallet(rawName, null)
+                        val resolvedLast4 = ImportParserUtils.resolveLast4(
+                            bankName = name,
+                            accountHint = null,
+                            isWallet = isWallet,
+                            seedKey = walletPk,
+                            usedNonWalletLast4s = usedLast4s
+                        )
 
                         val account = ImportAccountItem(
                             id = NanoId.generate(),
                             originalId = walletPk,
                             bankName = name,
-                            accountLast4 = "",
+                            accountLast4 = resolvedLast4,
                             accountName = name,
                             balance = balance,
                             currency = currency,
                             color = hexColor,
+                            isWallet = isWallet,
                             isSelected = true
                         )
                         accounts.add(account)
@@ -114,10 +132,11 @@ class CashewSqliteParser @Inject constructor(
                         id = NanoId.generate(),
                         originalId = "0",
                         bankName = "Cashew Wallet",
-                        accountLast4 = "",
+                        accountLast4 = "wallet",
                         accountName = "Cashew Wallet",
                         balance = BigDecimal.ZERO,
                         currency = "INR",
+                        isWallet = true,
                         isSelected = true
                     )
                     accounts.add(defaultAccount)
@@ -240,8 +259,8 @@ class CashewSqliteParser @Inject constructor(
                                 paired to raw
                             }
 
-                            val sourceAccount = walletIdToAccountMap[sourceTx.walletFk] ?: accounts.firstOrNull()
-                            val destAccount = walletIdToAccountMap[destTx.walletFk] ?: accounts.firstOrNull()
+                            val sourceAccount = sourceTx.walletFk?.let { walletIdToAccountMap[it] }
+                            val destAccount = destTx.walletFk?.let { walletIdToAccountMap[it] }
 
                             val sourceAmount = BigDecimal.valueOf(abs(sourceTx.amount)).setScale(2, java.math.RoundingMode.HALF_UP)
                             val destAmount = BigDecimal.valueOf(abs(destTx.amount)).setScale(2, java.math.RoundingMode.HALF_UP)
@@ -291,7 +310,7 @@ class CashewSqliteParser @Inject constructor(
 
                     // Standard Non-Transfer Transaction
                     processedPks.add(raw.pk)
-                    val matchedAccount = walletIdToAccountMap[raw.walletFk] ?: accounts.firstOrNull()
+                    val matchedAccount = raw.walletFk?.let { walletIdToAccountMap[it] }
                     val categoryName = categoryMap[raw.categoryFk]?.name ?: "Other"
                     val subCategoryName = raw.subCategoryFk?.let { categoryMap[it]?.name }
 

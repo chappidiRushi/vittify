@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.reddy.vittify.data.backup.BackupImporter
 import com.reddy.vittify.data.backup.importwizard.CategoryMatchStatus
 import com.reddy.vittify.data.backup.importwizard.ImportAccountItem
 import com.reddy.vittify.data.backup.importwizard.ImportCategoryItem
@@ -19,6 +20,7 @@ import com.reddy.vittify.data.backup.importwizard.parsers.ExcelImportParser
 import com.reddy.vittify.data.backup.importwizard.parsers.VittifyBackupParser
 import com.reddy.vittify.data.backup.importwizard.templates.CsvTemplateGenerator
 import com.reddy.vittify.data.backup.importwizard.templates.ExcelTemplateGenerator
+import com.reddy.vittify.data.backup.sanitize
 import com.reddy.vittify.data.database.VittifyDatabase
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
@@ -53,6 +55,7 @@ import javax.inject.Inject
 class ImportWizardViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: VittifyDatabase,
+    private val backupImporter: BackupImporter,
     private val cashewSqliteParser: CashewSqliteParser,
     private val vittifyBackupParser: VittifyBackupParser,
     private val excelImportParser: ExcelImportParser,
@@ -123,11 +126,12 @@ class ImportWizardViewModel @Inject constructor(
                         }
                     }
 
-                    val matchedCategories = autoMapCategories(parsed.categories)
-                    val matchedTransactions = autoMapTransactions(parsed.transactions, parsed.accounts)
+                    val matchedCategories = autoMapCategories(parsed.categories, source)
+                    val matchedTransactions = autoMapTransactions(parsed.transactions, parsed.accounts, source)
 
                     _uiState.value.copy(
                         isParsing = false,
+                        sourceUri = uri,
                         parsedData = parsed,
                         accounts = parsed.accounts,
                         categories = matchedCategories,
@@ -160,16 +164,80 @@ class ImportWizardViewModel @Inject constructor(
         }
     }
 
-    private fun autoMapCategories(imported: List<ImportCategoryItem>): List<ImportCategoryItem> {
+    private fun autoMapCategories(
+        imported: List<ImportCategoryItem>,
+        source: ImportSource
+    ): List<ImportCategoryItem> {
         val appCats = _uiState.value.existingCategories
         val appSubcats = _uiState.value.existingSubcategories
 
         return imported.map { item ->
             val cleanName = item.name.trim().lowercase(Locale.ROOT)
 
-            // If this is a subcategory (has a parentCategoryName), match against subcategories only
+            // For native Vittify backup restores:
+            // - System categories/subcategories match existing system entries (createAsNew = false)
+            // - Custom (non-system) categories/subcategories MUST be restored after wipe (createAsNew = true)
+            if (source == ImportSource.VITTIFY) {
+                if (item.isSystem) {
+                    if (item.parentCategoryName.isNullOrBlank()) {
+                        val matchKey = (item.defaultName ?: item.name).trim().lowercase(Locale.ROOT)
+                        val exactSys = appCats.firstOrNull {
+                            it.isSystem && (
+                                (it.defaultName ?: it.name).trim().lowercase(Locale.ROOT) == matchKey ||
+                                    it.name.trim().lowercase(Locale.ROOT) == cleanName
+                                )
+                        }
+                        if (exactSys != null) {
+                            return@map item.copy(
+                                matchStatus = CategoryMatchStatus.EXACT_MATCH,
+                                mappedCategoryId = exactSys.id,
+                                mappedCategoryName = item.name,
+                                createAsNew = false
+                            )
+                        }
+                    } else {
+                        val parentNameLow = item.parentCategoryName.trim().lowercase(Locale.ROOT)
+                        val exactParent = appCats.firstOrNull {
+                            it.name.trim().lowercase(Locale.ROOT) == parentNameLow ||
+                                (it.defaultName ?: "").trim().lowercase(Locale.ROOT) == parentNameLow
+                        }
+                        val exactSysSub = if (exactParent != null) {
+                            appSubcats.firstOrNull {
+                                it.categoryId == exactParent.id &&
+                                    it.isSystem &&
+                                    ((it.defaultName ?: it.name).trim().lowercase(Locale.ROOT) == cleanName ||
+                                        it.name.trim().lowercase(Locale.ROOT) == cleanName)
+                            }
+                        } else null
+                        if (exactSysSub != null && exactParent != null) {
+                            return@map item.copy(
+                                matchStatus = CategoryMatchStatus.EXACT_MATCH,
+                                mappedCategoryId = exactParent.id,
+                                mappedCategoryName = exactParent.name,
+                                mappedSubcategoryId = exactSysSub.id,
+                                mappedSubcategoryName = item.name,
+                                createAsNew = false
+                            )
+                        }
+                    }
+                }
+                return@map item.copy(
+                    matchStatus = CategoryMatchStatus.NEW_CATEGORY,
+                    createAsNew = true
+                )
+            }
+
+            // External sources (CSV / Excel / Cashew): map onto existing in-app categories/subcategories
             if (!item.parentCategoryName.isNullOrBlank()) {
-                val exactSub = appSubcats.firstOrNull { it.name.trim().lowercase(Locale.ROOT) == cleanName }
+                val parentLow = item.parentCategoryName.trim().lowercase(Locale.ROOT)
+                val exactParent = appCats.firstOrNull { it.name.trim().lowercase(Locale.ROOT) == parentLow }
+                val exactSub = if (exactParent != null) {
+                    appSubcats.firstOrNull {
+                        it.categoryId == exactParent.id && it.name.trim().lowercase(Locale.ROOT) == cleanName
+                    }
+                } else {
+                    appSubcats.firstOrNull { it.name.trim().lowercase(Locale.ROOT) == cleanName }
+                }
                 if (exactSub != null) {
                     val parent = appCats.firstOrNull { it.id == exactSub.categoryId }
                     return@map item.copy(
@@ -236,21 +304,35 @@ class ImportWizardViewModel @Inject constructor(
 
     private fun autoMapTransactions(
         transactions: List<ImportTransactionItem>,
-        accounts: List<ImportAccountItem>
+        accounts: List<ImportAccountItem>,
+        source: ImportSource
     ): List<ImportTransactionItem> {
-        val accountNameMap = accounts.associateBy { it.bankName.trim().lowercase(Locale.ROOT) }
-        val accountLast4Map = accounts.filter { it.accountLast4.isNotBlank() }.associateBy { it.accountLast4.trim() }
+        val validAccountIds = accounts.map { it.id }.toSet()
+        val accountsByName = accounts.groupBy { it.bankName.trim().lowercase(Locale.ROOT) }
+        val accountsByLast4 = accounts.filter { it.accountLast4.isNotBlank() }.groupBy { it.accountLast4.trim() }
 
         return transactions.map { txn ->
-            val bankMatch = txn.originalBankName?.let { accountNameMap[it.trim().lowercase(Locale.ROOT)] }
-            val last4Match = txn.originalAccountLast4?.takeIf { it.isNotBlank() }?.let { accountLast4Map[it.trim()] }
-            val fromAccount = txn.mappedAccountId ?: bankMatch?.id ?: last4Match?.id ?: accounts.firstOrNull()?.id
+            val existingValidFrom = txn.mappedAccountId?.takeIf { it in validAccountIds }
+            val bankMatch = txn.originalBankName?.let { accountsByName[it.trim().lowercase(Locale.ROOT)]?.singleOrNull() }
+            val last4Match = txn.originalAccountLast4?.takeIf { it.isNotBlank() }?.let { accountsByLast4[it.trim()]?.singleOrNull() }
+
+            val fromAccount = if (source == ImportSource.VITTIFY) {
+                existingValidFrom ?: bankMatch?.id ?: last4Match?.id
+            } else {
+                existingValidFrom ?: bankMatch?.id ?: last4Match?.id ?: accounts.firstOrNull()?.id
+            }
 
             val isTransfer = txn.transactionType == TransactionType.TRANSFER
             val toAccount = if (isTransfer) {
-                val toBankMatch = txn.toBankName?.let { accountNameMap[it.trim().lowercase(Locale.ROOT)] }
-                val toLast4Match = txn.toAccountLast4?.takeIf { it.isNotBlank() }?.let { accountLast4Map[it.trim()] }
-                txn.mappedToAccountId ?: toBankMatch?.id ?: toLast4Match?.id ?: accounts.firstOrNull { it.id != fromAccount }?.id ?: accounts.firstOrNull()?.id
+                val existingValidTo = txn.mappedToAccountId?.takeIf { it in validAccountIds }
+                val toBankMatch = txn.toBankName?.let { accountsByName[it.trim().lowercase(Locale.ROOT)]?.singleOrNull() }
+                val toLast4Match = txn.toAccountLast4?.takeIf { it.isNotBlank() }?.let { accountsByLast4[it.trim()]?.singleOrNull() }
+                if (source == ImportSource.VITTIFY) {
+                    existingValidTo ?: toBankMatch?.id ?: toLast4Match?.id
+                } else {
+                    existingValidTo ?: toBankMatch?.id ?: toLast4Match?.id
+                        ?: accounts.firstOrNull { it.id != fromAccount }?.id ?: accounts.firstOrNull()?.id
+                }
             } else null
 
             txn.copy(
@@ -266,7 +348,9 @@ class ImportWizardViewModel @Inject constructor(
             val toAcc = _uiState.value.accounts.firstOrNull { it.id == toAccountId }
             list[index] = list[index].copy(
                 mappedToAccountId = toAccountId,
-                toBankName = toAcc?.bankName
+                toBankName = toAcc?.bankName,
+                toAccountLast4 = toAcc?.accountLast4,
+                targetCurrency = toAcc?.currency ?: list[index].targetCurrency
             )
             _uiState.update { it.copy(transactions = list).withDerivedCounts() }
         }
@@ -356,9 +440,24 @@ class ImportWizardViewModel @Inject constructor(
             val oldAccount = list[index]
             list[index] = updatedAccount
             val updatedTxns = _uiState.value.transactions.map { txn ->
-                if (txn.mappedAccountId == oldAccount.id || txn.originalBankName.equals(oldAccount.bankName, ignoreCase = true)) {
-                    txn.copy(mappedAccountId = updatedAccount.id, originalBankName = updatedAccount.bankName)
-                } else txn
+                var next = txn
+                if (next.mappedAccountId == oldAccount.id) {
+                    next = next.copy(
+                        mappedAccountId = updatedAccount.id,
+                        originalBankName = updatedAccount.bankName,
+                        originalAccountLast4 = updatedAccount.accountLast4,
+                        currency = updatedAccount.currency
+                    )
+                }
+                if (next.mappedToAccountId == oldAccount.id) {
+                    next = next.copy(
+                        mappedToAccountId = updatedAccount.id,
+                        toBankName = updatedAccount.bankName,
+                        toAccountLast4 = updatedAccount.accountLast4,
+                        targetCurrency = updatedAccount.currency
+                    )
+                }
+                next
             }
             _uiState.update { it.copy(accounts = list, transactions = updatedTxns).withDerivedCounts() }
         }
@@ -533,7 +632,12 @@ class ImportWizardViewModel @Inject constructor(
     fun mapTransactionAccount(index: Int, accountId: String) {
         val list = _uiState.value.transactions.toMutableList()
         if (index in list.indices) {
-            list[index] = list[index].copy(mappedAccountId = accountId)
+            val acc = _uiState.value.accounts.firstOrNull { it.id == accountId }
+            list[index] = list[index].copy(
+                mappedAccountId = accountId,
+                originalBankName = acc?.bankName ?: list[index].originalBankName,
+                originalAccountLast4 = acc?.accountLast4 ?: list[index].originalAccountLast4
+            )
             _uiState.update { it.copy(transactions = list).withDerivedCounts() }
         }
     }
@@ -561,7 +665,74 @@ class ImportWizardViewModel @Inject constructor(
 
             try {
                 withContext(Dispatchers.IO) {
+                    val stateSnapshot = _uiState.value
+                    val source = stateSnapshot.selectedSource
+                    val vittifyBackup = stateSnapshot.parsedData?.vittifyBackup
                     val currentDeviceId = p2pPreferences.getDeviceId()
+
+                    // Guard: preferences/rules/budgets-only Vittify backup should restore those settings
+                    // without wiping user transactions/accounts or creating dummy accounts.
+                    val isMetadataOnlyVittifyBackup = source == ImportSource.VITTIFY &&
+                        vittifyBackup != null &&
+                        stateSnapshot.accounts.isEmpty() &&
+                        stateSnapshot.transactions.isEmpty() &&
+                        stateSnapshot.subscriptions.isEmpty() &&
+                        stateSnapshot.categories.none { !it.isSystem }
+
+                    if (isMetadataOnlyVittifyBackup && vittifyBackup != null) {
+                        _uiState.update { it.copy(importProgressFraction = 0.45f, importProgressMessage = "Restoring settings & rules...") }
+                        stateSnapshot.sourceUri?.let { backupImporter.extractBackupFiles(it) }
+                        database.withTransaction {
+                            val dbSnap = vittifyBackup.database
+                            if (dbSnap.rules.isNotEmpty()) {
+                                database.ruleDao().deleteAllRules()
+                                dbSnap.rules.forEach { database.ruleDao().insertRule(it.sanitize()) }
+                            }
+                            if (dbSnap.exchangeRates.isNotEmpty()) {
+                                dbSnap.exchangeRates.forEach { database.exchangeRateDao().insertExchangeRate(it.sanitize()) }
+                            }
+                            if (dbSnap.merchantMappings.isNotEmpty()) {
+                                dbSnap.merchantMappings.forEach { database.merchantMappingDao().insertMapping(it.sanitize()) }
+                            }
+                            if (dbSnap.budgets.isNotEmpty()) {
+                                val budgetIdMap = mutableMapOf<Long, Long>()
+                                dbSnap.budgets.forEach { b ->
+                                    val sanitized = b.sanitize().copy(
+                                        id = 0,
+                                        ownerId = b.ownerId.takeIf { it.isNotBlank() } ?: currentDeviceId
+                                    )
+                                    val newId = database.budgetDao().insertBudget(sanitized)
+                                    if (b.id != 0L) budgetIdMap[b.id] = newId
+                                }
+                                dbSnap.budgetCategoryLimits.forEach { limit ->
+                                    val newBudgetId = budgetIdMap[limit.budgetId] ?: return@forEach
+                                    database.budgetDao().insertCategoryLimit(limit.copy(id = 0, budgetId = newBudgetId))
+                                }
+                            }
+                            if (dbSnap.webhookProfiles.isNotEmpty()) {
+                                backupImporter.restoreWebhookProfiles(dbSnap.webhookProfiles)
+                            }
+                            backupImporter.restorePreferences(vittifyBackup.preferences)
+                        }
+
+                        _uiState.update {
+                            it.copy(
+                                importProgressFraction = 1f,
+                                importProgressMessage = "Import completed successfully!",
+                                importedAccountsCount = 0,
+                                importedCategoriesCount = 0,
+                                importedSubscriptionsCount = 0,
+                                importedTransactionsCount = 0,
+                                currentStep = ImportWizardStep.SUCCESS
+                            )
+                        }
+                        return@withContext
+                    }
+
+                    // Extract ZIP attachments and profile images ONLY once user confirms import
+                    if (source == ImportSource.VITTIFY) {
+                        stateSnapshot.sourceUri?.let { backupImporter.extractBackupFiles(it) }
+                    }
 
                     database.withTransaction {
                         // 1. Wipe all existing data while PRESERVING default system categories & subcategories
@@ -573,16 +744,16 @@ class ImportWizardViewModel @Inject constructor(
                         database.accountBalanceDao().deleteAllBalances()
                         database.subscriptionDao().deleteAllSubscriptions()
                         database.merchantMappingDao().deleteAllMappings()
-                        database.unrecognizedSmsDao().deleteAll()
+                        database.unrecognizedSmsDao().purgeAll()
                         database.budgetDao().deleteAllBudgets()
                         database.ruleDao().deleteAllRules()
                         database.ruleApplicationDao().deleteAllApplications()
                         database.exchangeRateDao().deleteAllRates()
                         database.transactionItemDao().deleteAllItems()
 
-                        // 2. Insert Selected Bank Accounts
+                        // 2. Insert Selected Bank Accounts (preserving full metadata)
                         _uiState.update { it.copy(importProgressFraction = 0.35f, importProgressMessage = "Importing bank accounts...") }
-                        val activeAccounts = _uiState.value.accounts.filter { it.isSelected }
+                        val activeAccounts = stateSnapshot.accounts.filter { it.isSelected }
                         val accountIdMap = mutableMapOf<String, String>() // oldId -> newId
 
                         activeAccounts.forEach { acc ->
@@ -596,97 +767,202 @@ class ImportWizardViewModel @Inject constructor(
                                 currency = acc.currency,
                                 isCreditCard = acc.isCreditCard,
                                 isWallet = acc.isWallet,
+                                creditLimit = acc.creditLimit,
+                                iconResId = acc.iconResId,
+                                iconName = acc.iconName,
                                 color = acc.color,
-                                ownerId = currentDeviceId
+                                isSample = acc.isSample,
+                                customId = acc.customId,
+                                timestamp = acc.timestamp ?: LocalDateTime.now(),
+                                createdAt = acc.createdAt ?: LocalDateTime.now(),
+                                updatedAt = acc.updatedAt ?: LocalDateTime.now(),
+                                ownerId = acc.ownerId?.takeIf { it.isNotBlank() } ?: currentDeviceId
                             )
                             database.accountBalanceDao().insertBalance(entity)
                             acc.originalId?.let { accountIdMap[it] = finalId }
                             accountIdMap[acc.id] = finalId
                         }
 
-                        // Fallback default account if none selected
-                        val primaryAccountId = activeAccounts.firstOrNull()?.id ?: run {
+                        // Fallback default wallet only for non-empty non-Vittify imports with no accounts selected
+                        val activeTransactions = stateSnapshot.transactions.filter { it.isSelected }
+                        val primaryAccountId: String? = activeAccounts.firstOrNull()?.id ?: if (
+                            source != ImportSource.VITTIFY && activeTransactions.isNotEmpty()
+                        ) {
                             val defaultAcc = AccountBalanceEntity(
                                 id = NanoId.generate(),
                                 bankName = "Primary Account",
-                                accountLast4 = "",
+                                accountLast4 = "wallet",
                                 accountName = "Primary Account",
+                                isWallet = true,
                                 ownerId = currentDeviceId
                             )
                             database.accountBalanceDao().insertBalance(defaultAcc)
                             defaultAcc.id
-                        }
+                        } else null
 
-                        // 3. Insert / Map Categories
+                        // 3. Insert / Map Categories & Subcategories
                         _uiState.update { it.copy(importProgressFraction = 0.55f, importProgressMessage = "Configuring categories...") }
-                        val activeCategories = _uiState.value.categories.filter { it.isSelected }
+                        val activeCategories = stateSnapshot.categories.filter { it.isSelected }
                         val categoryNameToFinalName = mutableMapOf<String, String>()
-                        val subcategoryNameToFinalName = mutableMapOf<String, String>()
+                        val subcategoryKeyToFinalPair = mutableMapOf<Pair<String, String>, Pair<String, String>>()
+                        val subcategoryNameFallbackMap = mutableMapOf<String, String>()
 
-                        activeCategories.forEach { cat ->
+                        // Pass 3a: Parent categories first (so subcategories always find customized/new parents)
+                        activeCategories.filter { it.parentCategoryName.isNullOrBlank() }.forEach { cat ->
+                            if (source == ImportSource.VITTIFY && cat.isSystem) {
+                                val defaultKey = (cat.defaultName ?: cat.name).trim()
+                                val allExisting = database.categoryDao().getAllCategories().first()
+                                val existingSys = allExisting.firstOrNull {
+                                    it.isSystem && (
+                                        (it.defaultName ?: it.name).equals(defaultKey, ignoreCase = true) ||
+                                            it.name.equals(cat.name, ignoreCase = true)
+                                        )
+                                }
+                                if (existingSys != null) {
+                                    val nameCollision = existingSys.name != cat.name &&
+                                        database.categoryDao().getCategoryByName(cat.name) != null
+                                    val targetName = if (nameCollision) existingSys.name else cat.name
+                                    database.categoryDao().updateCategory(
+                                        existingSys.copy(
+                                            name = targetName,
+                                            description = cat.description.ifBlank { existingSys.description },
+                                            color = cat.color,
+                                            iconResId = if (cat.iconResId != 0) cat.iconResId else existingSys.iconResId,
+                                            iconName = cat.iconName.ifBlank { existingSys.iconName },
+                                            isIncome = cat.categoryType == CategoryType.INCOME,
+                                            categoryType = cat.categoryType,
+                                            displayOrder = cat.displayOrder
+                                        )
+                                    )
+                                    categoryNameToFinalName[cat.name] = targetName
+                                    return@forEach
+                                }
+                            }
+
                             if (cat.createAsNew) {
-                                if (cat.parentCategoryName.isNullOrBlank()) {
-                                    // New parent category
-                                    val existing = database.categoryDao().getCategoryByName(cat.name)
-                                    if (existing == null) {
-                                        val catEntity = CategoryEntity(
+                                val existing = database.categoryDao().getCategoryByName(cat.name)
+                                if (existing == null) {
+                                    val catEntity = CategoryEntity(
+                                        name = cat.name,
+                                        color = cat.color,
+                                        iconResId = cat.iconResId,
+                                        iconName = cat.iconName,
+                                        description = cat.description,
+                                        isSystem = cat.isSystem,
+                                        isIncome = cat.categoryType == CategoryType.INCOME,
+                                        categoryType = cat.categoryType,
+                                        displayOrder = cat.displayOrder,
+                                        defaultName = cat.defaultName,
+                                        defaultColor = cat.defaultColor,
+                                        defaultIconResId = cat.defaultIconResId,
+                                        defaultIconName = cat.defaultIconName,
+                                        defaultDescription = cat.defaultDescription,
+                                        defaultCategoryType = cat.defaultCategoryType
+                                    )
+                                    database.categoryDao().insertCategory(catEntity)
+                                }
+                                categoryNameToFinalName[cat.name] = cat.name
+                            } else if (cat.createAsSubcategoryUnderParent && cat.mappedCategoryId != null) {
+                                val existingSubs = database.subcategoryDao().getSubcategoriesByCategoryId(cat.mappedCategoryId).first()
+                                if (existingSubs.none { it.name.equals(cat.name, ignoreCase = true) }) {
+                                    database.subcategoryDao().insertSubcategory(
+                                        SubcategoryEntity(
+                                            categoryId = cat.mappedCategoryId,
                                             name = cat.name,
                                             color = cat.color,
-                                            iconName = cat.iconName,
-                                            isIncome = cat.isIncome,
-                                            categoryType = if (cat.isIncome) CategoryType.INCOME else CategoryType.EXPENSE
+                                            iconResId = cat.iconResId,
+                                            iconName = cat.iconName
                                         )
-                                        database.categoryDao().insertCategory(catEntity)
-                                    }
-                                    categoryNameToFinalName[cat.name] = cat.name
-                                } else {
-                                    // New subcategory under parent
-                                    var parent = database.categoryDao().getCategoryByName(cat.parentCategoryName)
+                                    )
+                                }
+                                val parentFinal = cat.mappedCategoryName ?: ""
+                                categoryNameToFinalName[cat.name] = parentFinal
+                                subcategoryKeyToFinalPair[cat.name to cat.name] = parentFinal to cat.name
+                                subcategoryNameFallbackMap[cat.name] = cat.name
+                            } else {
+                                cat.mappedCategoryName?.let { mappedParent ->
+                                    categoryNameToFinalName[cat.name] = mappedParent
+                                }
+                                cat.mappedSubcategoryName?.let { mappedSub ->
+                                    val mappedParent = cat.mappedCategoryName ?: cat.name
+                                    subcategoryKeyToFinalPair[cat.name to cat.name] = mappedParent to mappedSub
+                                    subcategoryNameFallbackMap[cat.name] = mappedSub
+                                }
+                            }
+                        }
+
+                        // Pass 3b: Subcategories (keyed by parentCategoryName + name to avoid collisions)
+                        activeCategories.filter { !it.parentCategoryName.isNullOrBlank() }.forEach { sub ->
+                            val rawParentName = sub.parentCategoryName!!
+                            val resolvedParentName = categoryNameToFinalName[rawParentName] ?: rawParentName
+
+                            if (sub.createAsNew || (source == ImportSource.VITTIFY && !sub.isSystem)) {
+                                if (sub.createAsNew || sub.mappedCategoryId == null) {
+                                    var parent = database.categoryDao().getCategoryByName(resolvedParentName)
                                     if (parent == null) {
                                         val parentEntity = CategoryEntity(
-                                            name = cat.parentCategoryName,
+                                            name = resolvedParentName,
                                             color = "#757575",
-                                            isIncome = cat.isIncome
+                                            isIncome = sub.isIncome,
+                                            categoryType = sub.categoryType
                                         )
                                         val pId = database.categoryDao().insertCategory(parentEntity)
                                         parent = database.categoryDao().getCategoryById(pId)
                                     }
                                     if (parent != null) {
-                                        val subEntity = SubcategoryEntity(
-                                            categoryId = parent.id,
-                                            name = cat.name,
-                                            color = cat.color,
-                                            iconName = cat.iconName
-                                        )
-                                        database.subcategoryDao().insertSubcategory(subEntity)
-                                        subcategoryNameToFinalName[cat.name] = cat.name
-                                        categoryNameToFinalName[cat.name] = parent.name
+                                        val existingSubs = database.subcategoryDao().getSubcategoriesByCategoryId(parent.id).first()
+                                        if (existingSubs.none { it.name.equals(sub.name, ignoreCase = true) }) {
+                                            database.subcategoryDao().insertSubcategory(
+                                                SubcategoryEntity(
+                                                    categoryId = parent.id,
+                                                    name = sub.name,
+                                                    color = sub.color,
+                                                    iconResId = sub.iconResId,
+                                                    iconName = sub.iconName,
+                                                    isSystem = sub.isSystem,
+                                                    defaultName = sub.defaultName,
+                                                    defaultColor = sub.defaultColor,
+                                                    defaultIconResId = sub.defaultIconResId,
+                                                    defaultIconName = sub.defaultIconName
+                                                )
+                                            )
+                                        }
+                                        subcategoryKeyToFinalPair[rawParentName to sub.name] = parent.name to sub.name
+                                        subcategoryNameFallbackMap[sub.name] = sub.name
                                     }
+                                } else {
+                                    val parentName = sub.mappedCategoryName ?: resolvedParentName
+                                    val subName = sub.mappedSubcategoryName ?: sub.name
+                                    subcategoryKeyToFinalPair[rawParentName to sub.name] = parentName to subName
+                                    subcategoryNameFallbackMap[sub.name] = subName
                                 }
-                            } else if (cat.createAsSubcategoryUnderParent && cat.mappedCategoryId != null) {
-                                // Create a subcategory with this imported category's name under chosen parent category
-                                val existingSubs = database.subcategoryDao().getSubcategoriesByCategoryId(cat.mappedCategoryId).first()
-                                if (existingSubs.none { it.name.equals(cat.name, ignoreCase = true) }) {
-                                    val subEntity = SubcategoryEntity(
-                                        categoryId = cat.mappedCategoryId,
-                                        name = cat.name,
-                                        color = cat.color,
-                                        iconName = cat.iconName
+                            } else if (sub.createAsSubcategoryUnderParent && sub.mappedCategoryId != null) {
+                                val existingSubs = database.subcategoryDao().getSubcategoriesByCategoryId(sub.mappedCategoryId).first()
+                                if (existingSubs.none { it.name.equals(sub.name, ignoreCase = true) }) {
+                                    database.subcategoryDao().insertSubcategory(
+                                        SubcategoryEntity(
+                                            categoryId = sub.mappedCategoryId,
+                                            name = sub.name,
+                                            color = sub.color,
+                                            iconResId = sub.iconResId,
+                                            iconName = sub.iconName
+                                        )
                                     )
-                                    database.subcategoryDao().insertSubcategory(subEntity)
                                 }
-                                categoryNameToFinalName[cat.name] = cat.mappedCategoryName ?: ""
-                                subcategoryNameToFinalName[cat.name] = cat.name
+                                val parentName = sub.mappedCategoryName ?: resolvedParentName
+                                subcategoryKeyToFinalPair[rawParentName to sub.name] = parentName to sub.name
+                                subcategoryNameFallbackMap[sub.name] = sub.name
                             } else {
-                                // Mapped to existing in-app category
-                                cat.mappedCategoryName?.let { categoryNameToFinalName[cat.name] = it }
-                                cat.mappedSubcategoryName?.let { subcategoryNameToFinalName[cat.name] = it }
+                                val parentName = sub.mappedCategoryName ?: resolvedParentName
+                                val subName = sub.mappedSubcategoryName ?: sub.name
+                                subcategoryKeyToFinalPair[rawParentName to sub.name] = parentName to subName
+                                subcategoryNameFallbackMap[sub.name] = subName
                             }
                         }
 
-                        // 4. Insert Subscriptions
+                        // 4. Insert Subscriptions (preserving full metadata)
                         _uiState.update { it.copy(importProgressFraction = 0.70f, importProgressMessage = "Adding subscriptions...") }
-                        val activeSubscriptions = _uiState.value.subscriptions.filter { it.isSelected }
+                        val activeSubscriptions = stateSnapshot.subscriptions.filter { it.isSelected }
                         activeSubscriptions.forEach { sub ->
                             val finalCat = sub.categoryName?.let { categoryNameToFinalName[it] ?: it }
                             val subEntity = SubscriptionEntity(
@@ -695,27 +971,46 @@ class ImportWizardViewModel @Inject constructor(
                                 billingCycle = sub.billingCycle,
                                 nextPaymentDate = sub.nextPaymentDate,
                                 category = finalCat,
+                                subcategory = sub.subcategory,
                                 bankName = sub.bankName,
+                                umn = sub.umn,
+                                smsBody = sub.smsBody,
+                                lastPaidDate = sub.lastPaidDate,
                                 currency = sub.currency,
-                                ownerId = currentDeviceId,
-                                state = SubscriptionState.ACTIVE
+                                ownerId = sub.ownerId?.takeIf { it.isNotBlank() } ?: currentDeviceId,
+                                state = sub.state,
+                                isSample = sub.isSample,
+                                createdAt = sub.createdAt ?: LocalDateTime.now(),
+                                updatedAt = sub.updatedAt ?: LocalDateTime.now()
                             )
                             database.subscriptionDao().insertSubscription(subEntity)
                         }
 
-                        // 5. Insert Transactions
+                        // 5. Insert Transactions (preserving last4s, metadata, and strict accountIdMap resolution)
                         _uiState.update { it.copy(importProgressFraction = 0.85f, importProgressMessage = "Writing transactions...") }
-                        val activeTransactions = _uiState.value.transactions.filter { it.isSelected }
-                        val transactionEntities = activeTransactions.map { txn ->
+                        val txnIdMap = mutableMapOf<Long, Long>()
+                        activeTransactions.forEach { txn ->
                             val isTransfer = txn.transactionType == TransactionType.TRANSFER
-                            val finalAccountId = txn.mappedAccountId?.let { accountIdMap[it] ?: it } ?: primaryAccountId
+                            val finalAccountId = txn.mappedAccountId?.let { accountIdMap[it] }
+                                ?: if (source != ImportSource.VITTIFY) primaryAccountId else null
                             val finalToAccountId = if (isTransfer) {
-                                txn.mappedToAccountId?.let { accountIdMap[it] ?: it }
+                                txn.mappedToAccountId?.let { accountIdMap[it] }
                             } else null
-                            val finalCat = categoryNameToFinalName[txn.categoryName] ?: txn.categoryName
-                            val finalSubcat = txn.subcategoryName?.let { subcategoryNameToFinalName[it] ?: it }
 
-                            TransactionEntity(
+                            val finalFromLast4 = if (finalAccountId != null || source != ImportSource.VITTIFY) {
+                                txn.originalAccountLast4?.takeIf { it.isNotBlank() }
+                                    ?: if (source != ImportSource.VITTIFY) txn.originalBankName else null
+                            } else null
+                            val finalToLast4 = if (isTransfer && (finalToAccountId != null || source != ImportSource.VITTIFY)) {
+                                txn.toAccountLast4?.takeIf { it.isNotBlank() }
+                                    ?: if (source != ImportSource.VITTIFY) txn.toBankName else null
+                            } else null
+
+                            val subPair = txn.subcategoryName?.let { subcategoryKeyToFinalPair[txn.categoryName to it] }
+                            val finalCat = subPair?.first ?: (categoryNameToFinalName[txn.categoryName] ?: txn.categoryName)
+                            val finalSubcat = subPair?.second ?: txn.subcategoryName?.let { subcategoryNameFallbackMap[it] ?: it }
+
+                            val entity = TransactionEntity(
                                 amount = txn.amount,
                                 targetAmount = if (isTransfer) txn.targetAmount else null,
                                 merchantName = txn.merchantName,
@@ -724,18 +1019,127 @@ class ImportWizardViewModel @Inject constructor(
                                 transactionType = txn.transactionType,
                                 dateTime = txn.dateTime,
                                 description = txn.description,
+                                smsBody = txn.smsBody,
+                                smsSender = txn.smsSender,
+                                balanceAfter = txn.balanceAfter,
+                                reference = txn.reference,
+                                billingCycle = txn.billingCycle,
+                                attachments = txn.attachments,
+                                isRecurring = txn.isRecurring,
+                                isDeleted = txn.isDeleted,
+                                isSample = txn.isSample,
+                                isDuplicateDismissed = txn.isDuplicateDismissed,
+                                createdAt = txn.createdAt ?: LocalDateTime.now(),
+                                updatedAt = txn.updatedAt ?: LocalDateTime.now(),
                                 currency = txn.currency,
                                 accountId = finalAccountId,
-                                fromAccountId = if (isTransfer) finalAccountId else null,
+                                fromAccountId = if (isTransfer) finalAccountId else finalAccountId,
                                 toAccountId = finalToAccountId,
-                                fromAccount = txn.originalBankName,
-                                toAccount = txn.toBankName,
-                                uuid = UUID.randomUUID().toString(),
-                                ownerId = currentDeviceId
+                                fromAccount = finalFromLast4,
+                                toAccount = finalToLast4,
+                                uuid = txn.uuid?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                                ownerId = txn.ownerId?.takeIf { it.isNotBlank() } ?: currentDeviceId
                             )
+                            val insertedId = database.transactionDao().insertTransaction(entity)
+                            if (txn.id != 0L && insertedId > 0L) {
+                                txnIdMap[txn.id] = insertedId
+                            }
                         }
 
-                        database.transactionDao().insertTransactions(transactionEntities)
+                        // 6. For Vittify Backup restores, also restore all non-wizard tables & preferences
+                        if (source == ImportSource.VITTIFY && vittifyBackup != null) {
+                            val dbSnap = vittifyBackup.database
+                            val validTxnIds = txnIdMap.values.toSet()
+
+                            // Transaction split line items
+                            dbSnap.transactionItems.forEach { rawItem ->
+                                val item = rawItem.sanitize()
+                                val mappedTxId = txnIdMap[item.transactionId] ?: return@forEach
+                                if (mappedTxId in validTxnIds) {
+                                    database.transactionItemDao().insertItem(
+                                        item.copy(id = 0, transactionId = mappedTxId)
+                                    )
+                                }
+                            }
+
+                            // Cards
+                            dbSnap.cards.forEach { rawCard ->
+                                val card = rawCard.sanitize()
+                                database.cardDao().insertCard(
+                                    card.copy(id = 0, ownerId = card.ownerId.takeIf { it.isNotBlank() } ?: currentDeviceId)
+                                )
+                            }
+
+                            // Merchant mappings
+                            dbSnap.merchantMappings.forEach { mapping ->
+                                database.merchantMappingDao().insertMapping(mapping.sanitize())
+                            }
+
+                            // Unrecognized SMS
+                            dbSnap.unrecognizedSms.forEach { sms ->
+                                database.unrecognizedSmsDao().insert(sms.sanitize().copy(id = 0))
+                            }
+
+                            // Exchange rates
+                            dbSnap.exchangeRates.forEach { rate ->
+                                database.exchangeRateDao().insertExchangeRate(rate.sanitize().copy(id = 0))
+                            }
+
+                            // Budgets + category limits (remap edited account keys/ids & preserve ownerId)
+                            val originalById = stateSnapshot.parsedData?.accounts?.associateBy { it.id } ?: emptyMap()
+                            val accountKeyRemap = mutableMapOf<String, String>()
+                            activeAccounts.forEach { finalAcc ->
+                                val origAcc = originalById[finalAcc.id] ?: finalAcc.originalId?.let { originalById[it] }
+                                if (origAcc != null) {
+                                    accountKeyRemap["${origAcc.bankName}:${origAcc.accountLast4}"] =
+                                        "${finalAcc.bankName}:${finalAcc.accountLast4}"
+                                }
+                            }
+                            val budgetIdMap = mutableMapOf<Long, Long>()
+                            dbSnap.budgets.forEach { rawBudget ->
+                                val budget = rawBudget.sanitize()
+                                val remappedAccountIds = budget.accountIds.map { ref ->
+                                    accountKeyRemap[ref] ?: accountIdMap[ref] ?: ref
+                                }
+                                val newId = database.budgetDao().insertBudget(
+                                    budget.copy(
+                                        id = 0,
+                                        accountIds = remappedAccountIds,
+                                        ownerId = budget.ownerId.takeIf { it.isNotBlank() } ?: currentDeviceId
+                                    )
+                                )
+                                if (budget.id != 0L) budgetIdMap[budget.id] = newId
+                            }
+                            dbSnap.budgetCategoryLimits.forEach { limit ->
+                                val newBudgetId = budgetIdMap[limit.budgetId] ?: return@forEach
+                                database.budgetDao().insertCategoryLimit(limit.copy(id = 0, budgetId = newBudgetId))
+                            }
+
+                            // Custom rules + rule applications
+                            val validRuleIds = mutableSetOf<String>()
+                            dbSnap.rules.forEach { rawRule ->
+                                val rule = rawRule.sanitize()
+                                database.ruleDao().insertRule(rule)
+                                validRuleIds.add(rule.id)
+                            }
+                            dbSnap.ruleApplications.forEach { rawApp ->
+                                val app = rawApp.sanitize()
+                                if (app.ruleId !in validRuleIds) return@forEach
+                                val oldTxId = app.transactionId.toLongOrNull() ?: return@forEach
+                                val newTxId = txnIdMap[oldTxId] ?: return@forEach
+                                database.ruleApplicationDao().insertApplication(
+                                    app.copy(transactionId = newTxId.toString())
+                                )
+                            }
+
+                            // Webhook profiles
+                            if (dbSnap.webhookProfiles.isNotEmpty()) {
+                                backupImporter.restoreWebhookProfiles(dbSnap.webhookProfiles)
+                            }
+
+                            // User preferences
+                            backupImporter.restorePreferences(vittifyBackup.preferences)
+                        }
 
                         p2pPreferences.setInitialDataSeeded(false)
 
@@ -746,7 +1150,7 @@ class ImportWizardViewModel @Inject constructor(
                                 importedAccountsCount = activeAccounts.size,
                                 importedCategoriesCount = activeCategories.size,
                                 importedSubscriptionsCount = activeSubscriptions.size,
-                                importedTransactionsCount = transactionEntities.size,
+                                importedTransactionsCount = activeTransactions.size,
                                 currentStep = ImportWizardStep.SUCCESS
                             )
                         }

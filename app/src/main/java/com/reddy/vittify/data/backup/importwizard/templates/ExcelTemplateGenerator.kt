@@ -384,7 +384,7 @@ class ExcelTemplateGenerator @Inject constructor(
     }
 
     private fun createTransactionsSheet(sheet: XSSFSheet, headerStyle: org.apache.poi.xssf.usermodel.XSSFCellStyle, categoryCount: Int) {
-        val headers = listOf("Date", "Time", "Merchant", "Category", "Subcategory", "Type", "Amount", "Bank", "Account", "Note")
+        val headers = listOf("Date", "Time", "Merchant", "Category", "Subcategory", "Type", "Amount", "Bank", "Account", "To Bank", "To Account", "Note")
         val headerRow = sheet.createRow(0)
         headers.forEachIndexed { i, h ->
             val cell = headerRow.createCell(i)
@@ -393,10 +393,10 @@ class ExcelTemplateGenerator @Inject constructor(
         }
 
         val samples = listOf(
-            listOf("2026-10-01", "09:30:00", "Starbucks Coffee", "Food & Drinks", "Tea & Coffee", "EXPENSE", "350.00", "HDFC Bank", "4321", "Morning mocha"),
-            listOf("2026-10-02", "14:15:00", "TechCorp Ltd", "Income", "Salary", "INCOME", "75000.00", "State Bank of India", "Salary", "Monthly pay"),
-            listOf("2026-10-03", "19:45:00", "Amazon.in", "Shopping", "Electronics", "EXPENSE", "1499.00", "ICICI Bank", "Coral CC", "USB Cable & Adapter"),
-            listOf("2026-10-04", "11:00:00", "Self Transfer", "Other", "General", "TRANSFER", "5000.00", "State Bank of India", "Salary", "Transfer to HDFC")
+            listOf("2026-10-01", "09:30:00", "Starbucks Coffee", "Food & Drinks", "Tea & Coffee", "EXPENSE", "350.00", "HDFC Bank", "4321", "", "", "Morning mocha"),
+            listOf("2026-10-02", "14:15:00", "TechCorp Ltd", "Income", "Salary", "INCOME", "75000.00", "State Bank of India", "Salary", "", "", "Monthly pay"),
+            listOf("2026-10-03", "19:45:00", "Amazon.in", "Shopping", "Electronics", "EXPENSE", "1499.00", "ICICI Bank", "Coral CC", "", "", "USB Cable & Adapter"),
+            listOf("2026-10-04", "11:00:00", "Self Transfer", "Other", "General", "TRANSFER", "5000.00", "State Bank of India", "Salary", "HDFC Bank", "4321", "Transfer to HDFC")
         )
 
         samples.forEachIndexed { rIdx, rowData ->
@@ -417,7 +417,7 @@ class ExcelTemplateGenerator @Inject constructor(
         sheet.addValidationData(catValidation)
 
         // Dependent Dropdown for Subcategory (Column E, index 4) populated dynamically based on Category cell D2
-        val subcatConstraint = dvHelper.createFormulaListConstraint("INDIRECT(SUBSTITUTE(SUBSTITUTE(D2, \"&\", \"_\"), \" \", \"_\"))")
+        val subcatConstraint = dvHelper.createFormulaListConstraint("INDIRECT(SUBSTITUTE(SUBSTITUTE(SUBSTITUTE(D2, \"&\", \"_\"), \" \", \"_\"), \"-\", \"_\"))")
         val subcatAddressList = CellRangeAddressList(1, 1000, 4, 4)
         val subcatValidation = dvHelper.createValidation(subcatConstraint, subcatAddressList)
         subcatValidation.showErrorBox = false

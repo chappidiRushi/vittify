@@ -306,8 +306,22 @@ class WebDavStorageProvider @Inject constructor() : CloudStorageProvider {
     }
 
     private fun buildFullUrl(baseUrl: String, relativePath: String): String {
+        val trimmedPath = relativePath.trim()
+        if (trimmedPath.startsWith("http://") || trimmedPath.startsWith("https://")) {
+            return trimmedPath
+        }
         val cleanBase = cleanUrl(baseUrl)
-        val cleanRelative = relativePath.trim().removePrefix("/")
+        if (trimmedPath.startsWith("/")) {
+            try {
+                val baseUri = java.net.URI(cleanBase)
+                val basePath = baseUri.path?.trimEnd('/') ?: ""
+                if (basePath.isNotEmpty() && (trimmedPath == basePath || trimmedPath.startsWith("$basePath/"))) {
+                    return "${baseUri.scheme}://${baseUri.authority}$trimmedPath"
+                }
+            } catch (_: Exception) {
+            }
+        }
+        val cleanRelative = trimmedPath.removePrefix("/")
         return "$cleanBase/$cleanRelative"
     }
 

@@ -81,16 +81,22 @@ class CloudBackupManager @Inject constructor(
             val isEncrypted = cloudCredentialStore.isE2eEncryptionEnabled()
             if (isEncrypted) {
                 val passphrase = cloudCredentialStore.getE2ePassphrase()
-                if (passphrase.isNotBlank()) {
-                    val encryptedFile = File(context.cacheDir, "${fileToUpload.nameWithoutExtension}.enc")
-                    val encResult = encryptionEngine.encryptFile(fileToUpload, encryptedFile, passphrase)
-                    if (encResult.isSuccess && encResult.getOrNull() != null) {
-                        // Clean up plaintext zip
-                        fileToUpload.delete()
-                        fileToUpload = encResult.getOrNull()!!
-                    } else {
-                        return@withContext Result.failure(Exception("Failed to encrypt backup file before upload."))
-                    }
+                if (passphrase.isBlank()) {
+                    if (fileToUpload.exists()) fileToUpload.delete()
+                    return@withContext Result.failure(
+                        IllegalStateException("E2E encryption is enabled, but no passphrase is set. Please configure a passphrase first.")
+                    )
+                }
+                val encryptedFile = File(context.cacheDir, "${fileToUpload.nameWithoutExtension}.enc")
+                val encResult = encryptionEngine.encryptFile(fileToUpload, encryptedFile, passphrase)
+                if (fileToUpload.exists()) fileToUpload.delete()
+                if (encResult.isSuccess && encResult.getOrNull() != null) {
+                    fileToUpload = encResult.getOrNull()!!
+                } else {
+                    if (encryptedFile.exists()) encryptedFile.delete()
+                    return@withContext Result.failure(
+                        encResult.exceptionOrNull() ?: Exception("Failed to encrypt backup file before upload.")
+                    )
                 }
             }
 
