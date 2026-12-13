@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.settings.importwizard
 
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import com.reddy.vittify.data.backup.importwizard.ImportAccountItem
 import com.reddy.vittify.data.backup.importwizard.ImportCategoryItem
@@ -11,6 +12,7 @@ import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
+import com.reddy.vittify.data.database.entity.TransactionType
 
 enum class ImportWizardStep(val stepNumber: Int, val title: String) {
     SELECT_SOURCE(1, "Select Source"),
@@ -29,6 +31,7 @@ enum class ImportWizardStep(val stepNumber: Int, val title: String) {
 data class ImportWizardUiState(
     val currentStep: ImportWizardStep = ImportWizardStep.SELECT_SOURCE,
     val selectedSource: ImportSource? = null,
+    val sourceUri: Uri? = null,
     val parsedData: ParsedImportData? = null,
     val isParsing: Boolean = false,
     val errorMessage: String? = null,
@@ -62,13 +65,24 @@ data class ImportWizardUiState(
     val hasUnmappedTransactions: Boolean
         get() = unmappedTransactionsCount > 0
 
-    fun withDerivedCounts(): ImportWizardUiState = copy(
-        selectedAccounts = accounts.filter { it.isSelected },
-        selectedAccountsCount = accounts.count { it.isSelected },
-        selectedCategoriesCount = categories.count { it.isSelected },
-        newCategoriesCount = categories.count { it.isSelected && it.createAsNew },
-        selectedSubscriptionsCount = subscriptions.count { it.isSelected },
-        selectedTransactionsCount = transactions.count { it.isSelected },
-        unmappedTransactionsCount = transactions.count { it.isSelected && it.mappedAccountId.isNullOrBlank() }
-    )
+    fun withDerivedCounts(): ImportWizardUiState {
+        val activeAccounts = accounts.filter { it.isSelected }
+        val activeAccountIds = activeAccounts.map { it.id }.toSet()
+        return copy(
+            selectedAccounts = activeAccounts,
+            selectedAccountsCount = activeAccounts.size,
+            selectedCategoriesCount = categories.count { it.isSelected },
+            newCategoriesCount = categories.count { it.isSelected && it.createAsNew },
+            selectedSubscriptionsCount = subscriptions.count { it.isSelected },
+            selectedTransactionsCount = transactions.count { it.isSelected },
+            unmappedTransactionsCount = transactions.count { txn ->
+                txn.isSelected && (
+                    txn.mappedAccountId.isNullOrBlank() ||
+                        txn.mappedAccountId !in activeAccountIds ||
+                        (txn.transactionType == TransactionType.TRANSFER &&
+                            (txn.mappedToAccountId.isNullOrBlank() || txn.mappedToAccountId !in activeAccountIds))
+                )
+            }
+        )
+    }
 }

@@ -2,6 +2,9 @@ package com.reddy.vittify.data.backup.importwizard
 
 import androidx.annotation.StringRes
 import com.reddy.vittify.R
+import com.reddy.vittify.data.backup.VittifyBackup
+import com.reddy.vittify.data.database.entity.CategoryType
+import com.reddy.vittify.data.database.entity.SubscriptionState
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.utils.NanoId
 import java.math.BigDecimal
@@ -70,6 +73,15 @@ data class ImportAccountItem(
     val currency: String = "INR",
     val isCreditCard: Boolean = false,
     val isWallet: Boolean = false,
+    val creditLimit: BigDecimal? = null,
+    val iconResId: Int = 0,
+    val iconName: String = "",
+    val customId: String? = null,
+    val isSample: Boolean = false,
+    val timestamp: LocalDateTime? = null,
+    val createdAt: LocalDateTime? = null,
+    val updatedAt: LocalDateTime? = null,
+    val ownerId: String? = null,
     val color: String = "#33B5E5",
     val isSelected: Boolean = true
 ) {
@@ -92,6 +104,17 @@ data class ImportCategoryItem(
     val originalId: String? = null,
     val name: String,
     val isIncome: Boolean = false,
+    val categoryType: CategoryType = if (isIncome) CategoryType.INCOME else CategoryType.EXPENSE,
+    val description: String = "",
+    val iconResId: Int = 0,
+    val displayOrder: Int = 999,
+    val isSystem: Boolean = false,
+    val defaultName: String? = null,
+    val defaultColor: String? = null,
+    val defaultIconResId: Int? = null,
+    val defaultIconName: String? = null,
+    val defaultDescription: String? = null,
+    val defaultCategoryType: String? = null,
     val color: String = "#757575",
     val iconName: String = "",
     val parentCategoryName: String? = null,
@@ -115,7 +138,16 @@ data class ImportSubscriptionItem(
     val billingCycle: String = "MONTHLY",
     val nextPaymentDate: LocalDate? = null,
     val categoryName: String? = null,
+    val subcategory: String? = null,
     val bankName: String? = null,
+    val umn: String? = null,
+    val smsBody: String? = null,
+    val lastPaidDate: LocalDate? = null,
+    val state: SubscriptionState = SubscriptionState.ACTIVE,
+    val isSample: Boolean = false,
+    val createdAt: LocalDateTime? = null,
+    val updatedAt: LocalDateTime? = null,
+    val ownerId: String? = null,
     val currency: String = "INR",
     val isSelected: Boolean = true
 )
@@ -141,6 +173,20 @@ data class ImportTransactionItem(
     val targetCurrency: String? = null,
     val currency: String = "INR",
     val description: String? = null,
+    val uuid: String? = null,
+    val smsBody: String? = null,
+    val smsSender: String? = null,
+    val balanceAfter: BigDecimal? = null,
+    val reference: String? = null,
+    val billingCycle: String? = null,
+    val attachments: String = "",
+    val isRecurring: Boolean = false,
+    val isDeleted: Boolean = false,
+    val isSample: Boolean = false,
+    val isDuplicateDismissed: Boolean = false,
+    val createdAt: LocalDateTime? = null,
+    val updatedAt: LocalDateTime? = null,
+    val ownerId: String? = null,
     val isSelected: Boolean = true
 )
 
@@ -153,7 +199,8 @@ data class ParsedImportData(
     val categories: List<ImportCategoryItem> = emptyList(),
     val subscriptions: List<ImportSubscriptionItem> = emptyList(),
     val transactions: List<ImportTransactionItem> = emptyList(),
-    val rawMetadata: String? = null
+    val rawMetadata: String? = null,
+    val vittifyBackup: VittifyBackup? = null
 )
 
 /**

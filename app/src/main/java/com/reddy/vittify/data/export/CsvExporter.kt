@@ -69,58 +69,12 @@ class CsvExporter @Inject constructor(
             // Write CSV using OpenCSV for proper escaping
             FileWriter(file).use { fileWriter ->
                 CSVWriter(fileWriter).use { csvWriter ->
-                    // Write header
-                    csvWriter.writeNext(arrayOf(
-                        "Date",
-                        "Time", 
-                        "Merchant",
-                        "Category",
-                        "Type",
-                        "Amount",
-                        "Bank",
-                        "Account",
-                        "Balance After",
-                        "Description",
-                        "SMS Body"
-                    ))
-                    
-                    val accountsMap = accountBalanceRepository.getAllLatestBalances().first().associateBy { it.id.toString() }
-
-                    // Write transactions with progress updates
-                    val totalTransactions = transactions.size
-                    transactions.forEachIndexed { index, transaction ->
-                        val account = transaction.accountId?.let { accountsMap[it] }
-                        val bankName = account?.bankName ?: ""
-                        val accountNumber = account?.accountLast4 ?: transaction.fromAccount ?: ""
-
-                        // Write transaction row
-                        csvWriter.writeNext(arrayOf(
-                            transaction.dateTime.format(dateFormatter),
-                            transaction.dateTime.format(timeFormatter),
-                            transaction.merchantName,
-                            transaction.category,
-                            when (transaction.transactionType) {
-                                TransactionType.INCOME -> "Income"
-                                TransactionType.EXPENSE -> "Expense"
-                                TransactionType.CREDIT -> "Credit Card"
-                                TransactionType.TRANSFER -> "Transfer"
-                                TransactionType.INVESTMENT -> "Investment"
-                                TransactionType.BALANCE_UPDATE -> "Balance Update"
-                            },
-                            transaction.amount.toString(),
-                            bankName,
-                            accountNumber,
-                            transaction.balanceAfter?.toString() ?: "",
-                            transaction.description ?: "",
-                            transaction.smsBody ?: ""
-                        ))
-                        
-                        // Update progress (10% to 90% for writing)
-                        val progress = 0.1f + (0.8f * (index + 1) / totalTransactions)
-                        if (index % 100 == 0 || index == totalTransactions - 1) {
+                    writeTransactionsToCsv(csvWriter, transactions) { index, total ->
+                        val progress = 0.1f + (0.8f * (index + 1) / total)
+                        if (index % 100 == 0 || index == total - 1) {
                             emit(ExportResult.Progress(
                                 progress,
-                                "Exporting ${index + 1} of $totalTransactions transactions..."
+                                "Exporting ${index + 1} of $total transactions..."
                             ))
                         }
                     }
@@ -170,50 +124,7 @@ class CsvExporter @Inject constructor(
         
         FileWriter(file).use { fileWriter ->
             CSVWriter(fileWriter).use { csvWriter ->
-                // Write header
-                csvWriter.writeNext(arrayOf(
-                    "Date",
-                    "Time",
-                    "Merchant",
-                    "Category",
-                    "Type",
-                    "Amount",
-                    "Bank",
-                    "Account",
-                    "Balance After",
-                    "Description",
-                    "SMS Body"
-                ))
-                
-                val accountsMap = accountBalanceRepository.getAllLatestBalances().first().associateBy { it.id.toString() }
-
-                // Write transactions
-                transactions.forEach { transaction ->
-                    val account = transaction.accountId?.let { accountsMap[it] }
-                    val bankName = account?.bankName ?: ""
-                    val accountNumber = account?.accountLast4 ?: transaction.fromAccount ?: ""
-
-                    csvWriter.writeNext(arrayOf(
-                        transaction.dateTime.format(dateFormatter),
-                        transaction.dateTime.format(timeFormatter),
-                        transaction.merchantName,
-                        transaction.category,
-                        when (transaction.transactionType) {
-                                TransactionType.INCOME -> "Income"
-                                TransactionType.EXPENSE -> "Expense"
-                                TransactionType.CREDIT -> "Credit Card"
-                                TransactionType.TRANSFER -> "Transfer"
-                                TransactionType.INVESTMENT -> "Investment"
-                                TransactionType.BALANCE_UPDATE -> "Balance Update"
-                            },
-                        transaction.amount.toString(),
-                        bankName,
-                        accountNumber,
-                        transaction.balanceAfter?.toString() ?: "",
-                        transaction.description ?: "",
-                        transaction.smsBody ?: ""
-                    ))
-                }
+                writeTransactionsToCsv(csvWriter, transactions)
             }
         }
         
@@ -224,6 +135,71 @@ class CsvExporter @Inject constructor(
         )
     }
     
+    private suspend inline fun writeTransactionsToCsv(
+        csvWriter: CSVWriter,
+        transactions: List<TransactionEntity>,
+        onProgress: (index: Int, total: Int) -> Unit = { _, _ -> }
+    ) {
+        csvWriter.writeNext(arrayOf(
+            "Date",
+            "Time",
+            "Merchant",
+            "Category",
+            "Subcategory",
+            "Type",
+            "Amount",
+            "Currency",
+            "Bank",
+            "Account",
+            "To Bank",
+            "To Account",
+            "Target Amount",
+            "Balance After",
+            "Description",
+            "SMS Body"
+        ))
+
+        val accountsMap = accountBalanceRepository.getAllLatestBalances().first().associateBy { it.id }
+        val total = transactions.size
+
+        transactions.forEachIndexed { index, transaction ->
+            val account = transaction.accountId?.let { accountsMap[it] }
+                ?: transaction.fromAccountId?.let { accountsMap[it] }
+            val toAcc = transaction.toAccountId?.let { accountsMap[it] }
+            val bankName = account?.bankName ?: ""
+            val accountNumber = account?.accountLast4 ?: transaction.fromAccount ?: ""
+            val toBankName = toAcc?.bankName ?: ""
+            val toAccountNumber = toAcc?.accountLast4 ?: transaction.toAccount ?: ""
+
+            csvWriter.writeNext(arrayOf(
+                transaction.dateTime.format(dateFormatter),
+                transaction.dateTime.format(timeFormatter),
+                transaction.merchantName,
+                transaction.category,
+                transaction.subcategory ?: "",
+                when (transaction.transactionType) {
+                    TransactionType.INCOME -> "Income"
+                    TransactionType.EXPENSE -> "Expense"
+                    TransactionType.CREDIT -> "Credit Card"
+                    TransactionType.TRANSFER -> "Transfer"
+                    TransactionType.INVESTMENT -> "Investment"
+                    TransactionType.BALANCE_UPDATE -> "Balance Update"
+                },
+                transaction.amount.toString(),
+                transaction.currency,
+                bankName,
+                accountNumber,
+                toBankName,
+                toAccountNumber,
+                transaction.targetAmount?.toString() ?: "",
+                transaction.balanceAfter?.toString() ?: "",
+                transaction.description ?: "",
+                transaction.smsBody ?: ""
+            ))
+            onProgress(index, total)
+        }
+    }
+
     /**
      * Cleans up old export files older than 24 hours
      */

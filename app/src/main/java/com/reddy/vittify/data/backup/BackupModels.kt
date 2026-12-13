@@ -193,7 +193,21 @@ data class PreferencesSnapshot(
     val homeWidgets: HomeWidgetPreferences? = null,
 
     @SerializedName("currency")
-    val currency: CurrencyPreferences? = null
+    val currency: CurrencyPreferences? = null,
+
+    @SerializedName("account")
+    val account: AccountPreferences? = null
+)
+
+/**
+ * Account preferences stored outside DataStore (account_prefs)
+ */
+data class AccountPreferences(
+    @SerializedName("main_account")
+    val mainAccount: String? = null,
+
+    @SerializedName("hidden_accounts")
+    val hiddenAccounts: Set<String>? = null
 )
 
 /**

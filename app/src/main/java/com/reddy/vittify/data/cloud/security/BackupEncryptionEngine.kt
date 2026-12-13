@@ -33,6 +33,9 @@ class BackupEncryptionEngine @Inject constructor() {
      * Encrypt a local backup file (.zip) to an encrypted file (.enc) using the provided passphrase.
      */
     fun encryptFile(inputFile: File, outputFile: File, passphrase: String): Result<File> {
+        if (passphrase.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Passphrase cannot be empty."))
+        }
         return try {
             val secureRandom = SecureRandom()
             val salt = ByteArray(SALT_LENGTH_BYTES).also { secureRandom.nextBytes(it) }
@@ -77,6 +80,9 @@ class BackupEncryptionEngine @Inject constructor() {
      * Decrypt an encrypted backup file (.enc) to a plaintext destination file (.zip) using the provided passphrase.
      */
     fun decryptFile(encryptedFile: File, outputFile: File, passphrase: String): Result<File> {
+        if (passphrase.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Passphrase cannot be empty."))
+        }
         return try {
             FileInputStream(encryptedFile).use { fis ->
                 // Read magic header
@@ -119,6 +125,7 @@ class BackupEncryptionEngine @Inject constructor() {
 
             Result.success(outputFile)
         } catch (e: Exception) {
+            if (outputFile.exists()) outputFile.delete()
             Log.e("BackupEncryptionEngine", "Decryption failed", e)
             Result.failure(IllegalArgumentException("Failed to decrypt backup. Incorrect passphrase or corrupted file.", e))
         }

@@ -320,9 +320,12 @@ class OnBoardingViewModel @Inject constructor(
             if (result.isSuccess) {
                 _uiState.update { it.copy(isRestoring = false, restoreSuccessful = true) }
                 showToast(context.getString(R.string.snapshot_restored_success))
-                // Refresh accounts and advance to Profile
+                // Preserve backed-up main_account if restored; otherwise default to first account
+                val restoredMain = sharedPrefs.getString("main_account", null)
                 val accounts = accountBalanceRepository.getAllLatestBalances().first()
-                if (accounts.isNotEmpty()) {
+                if (!restoredMain.isNullOrBlank()) {
+                    _uiState.update { it.copy(mainAccountKey = restoredMain) }
+                } else if (accounts.isNotEmpty()) {
                     setAsMainAccount(accounts.first().bankName, accounts.first().accountLast4)
                 }
                 setStep(5)
@@ -348,8 +351,11 @@ class OnBoardingViewModel @Inject constructor(
                     is com.reddy.vittify.data.backup.ImportResult.Success -> {
                         _uiState.update { it.copy(isRestoring = false, restoreSuccessful = true) }
                         showToast(context.getString(R.string.restored_data_success))
+                        val restoredMain = sharedPrefs.getString("main_account", null)
                         val accounts = accountBalanceRepository.getAllLatestBalances().first()
-                        if (accounts.isNotEmpty()) {
+                        if (!restoredMain.isNullOrBlank()) {
+                            _uiState.update { it.copy(mainAccountKey = restoredMain) }
+                        } else if (accounts.isNotEmpty()) {
                             setAsMainAccount(accounts.first().bankName, accounts.first().accountLast4)
                         }
                         setStep(5)

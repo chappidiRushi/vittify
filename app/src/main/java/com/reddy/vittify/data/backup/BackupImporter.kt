@@ -28,6 +28,7 @@ import java.io.FileOutputStream
 import java.io.File
 import java.math.BigDecimal
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -37,7 +38,8 @@ class BackupImporter @Inject constructor(
     private val database: VittifyDatabase,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val webhookRepository: WebhookRepository,
-    private val p2pPreferences: P2pSyncPreferencesRepository
+    private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val transactionBalanceService: dagger.Lazy<com.reddy.vittify.domain.service.TransactionBalanceService>
 ) {
 
     private val gson = GsonBuilder()
@@ -110,70 +112,127 @@ class BackupImporter @Inject constructor(
         }
     }
 
-    suspend fun readBackup(uri: Uri): VittifyBackup? = readBackupFile(uri)
+    suspend fun readBackup(uri: Uri, extractFiles: Boolean = false): VittifyBackup? =
+        readBackupFile(uri, extractFiles)
+
+    suspend fun extractBackupFiles(uri: Uri) = withContext(Dispatchers.IO) {
+        readBackupFile(uri, extractFiles = true)
+    }
+
+    suspend fun restorePreferences(preferences: PreferencesSnapshot?) = importPreferences(preferences)
+
+    suspend fun restoreWebhookProfiles(profiles: List<WebhookProfileBackup>) {
+        if (profiles.isEmpty()) return
+        val baseCurrency = userPreferencesRepository.baseCurrency.first()
+        profiles.forEach { profile ->
+            webhookRepository.saveProfile(profile.toDraft(baseCurrency))
+        }
+    }
 
     /**
-     * Read and parse backup file
+     * Read and parse backup file (ZIP or JSON).
+     * When [extractFiles] is false (e.g. previewing in Import Wizard), no files are written to filesDir.
      */
-    /**
-     * Read and parse backup file (ZIP or JSON)
-     */
-    private suspend fun readBackupFile(uri: Uri): VittifyBackup? {
+    private suspend fun readBackupFile(uri: Uri, extractFiles: Boolean = true): VittifyBackup? {
         return withContext(Dispatchers.IO) {
-            // Try to read as ZIP first
-            try {
+            val isZip = context.contentResolver.openInputStream(uri)?.use { stream ->
+                val header = ByteArray(2)
+                val read = stream.read(header)
+                read == 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()
+            } ?: throw Exception("Failed to open backup file")
+
+            if (isZip) {
                 context.contentResolver.openInputStream(uri)?.use { inputStream ->
                     val zipInput = ZipInputStream(inputStream)
                     var backup: VittifyBackup? = null
                     var entry = zipInput.nextEntry
 
-                    if (entry != null) {
-                        val attachmentsDir = File(context.filesDir, "attachments")
-                        if (!attachmentsDir.exists()) attachmentsDir.mkdirs()
+                    val attachmentsDir = File(context.filesDir, "attachments")
+                    val profileDir = File(context.filesDir, "profile")
 
-                        while (entry != null) {
-                            val name = entry.name
-                            if (name == "backup.json") {
-                                // Read JSON
-                                val bytes = zipInput.readBytes()
-                                val content = String(bytes, Charsets.UTF_8)
-                                backup = gson.fromJson(content, VittifyBackup::class.java)
-                            } else if (name.startsWith("attachments/") && !entry.isDirectory) {
-                                // Extract Attachment
-                                val fileName = File(name).name
+                    while (entry != null) {
+                        val name = entry.name
+                        if (name == "backup.json") {
+                            val bytes = zipInput.readBytes()
+                            val content = String(bytes, Charsets.UTF_8)
+                            backup = try {
+                                gson.fromJson(content, VittifyBackup::class.java)?.also { parsed ->
+                                    verifyChecksumIfPresent(content, parsed)
+                                }
+                            } catch (e: SecurityException) {
+                                throw e
+                            } catch (e: Exception) {
+                                throw IllegalArgumentException("Malformed backup.json in archive: ${e.message}", e)
+                            }
+                        } else if (extractFiles && name.startsWith("attachments/") && !entry.isDirectory) {
+                            val fileName = File(name).name
+                            if (fileName.isNotBlank()) {
+                                if (!attachmentsDir.exists()) attachmentsDir.mkdirs()
                                 val outFile = File(attachmentsDir, fileName)
                                 FileOutputStream(outFile).use { output ->
                                     zipInput.copyTo(output)
                                 }
-                            } else if (name.startsWith("profile/") && !entry.isDirectory) {
-                                // Extract Profile Images
-                                val profileDir = File(context.filesDir, "profile")
+                            }
+                        } else if (extractFiles && name.startsWith("profile/") && !entry.isDirectory) {
+                            val fileName = File(name).name
+                            if (fileName.isNotBlank()) {
                                 if (!profileDir.exists()) profileDir.mkdirs()
-
-                                val fileName = File(name).name
                                 val outFile = File(profileDir, fileName)
                                 FileOutputStream(outFile).use { output ->
                                     zipInput.copyTo(output)
                                 }
                             }
-                            zipInput.closeEntry()
-                            entry = zipInput.nextEntry
                         }
-                        // If we found a backup.json, return it
-                        if (backup != null) return@withContext backup
+                        zipInput.closeEntry()
+                        entry = zipInput.nextEntry
                     }
-                }
-            } catch (e: Exception) {
-                // Not a ZIP or failed, fall back to legacy JSON
-                Log.d("BackupImporter", "Failed to read as ZIP, trying legacy JSON: ${e.message}")
+
+                    return@withContext backup
+                        ?: throw IllegalArgumentException("Backup archive does not contain backup.json")
+                } ?: throw Exception("Failed to read backup archive")
             }
 
             // Legacy JSON handling
             context.contentResolver.openInputStream(uri)?.use { inputStream ->
                 val reader = BufferedReader(InputStreamReader(inputStream))
                 val content = reader.readText()
-                gson.fromJson(content, VittifyBackup::class.java)
+                gson.fromJson(content, VittifyBackup::class.java)?.also { parsed ->
+                    verifyChecksumIfPresent(content, parsed)
+                }
             } ?: throw Exception("Failed to read backup file")
+        }
+    }
+
+    private fun verifyChecksumIfPresent(rawJson: String, backup: VittifyBackup) {
+        val rawChecksum: String? = backup.checksum
+        val expectedChecksum = rawChecksum?.trim().orEmpty()
+        if (expectedChecksum.isBlank()) return
+
+        val canonicalRaw = rawJson.replaceFirst(
+            Regex("""("_checksum"\s*:\s*)"${Regex.escape(rawChecksum!!)}""""),
+            """$1"""""
+        )
+        val digest = MessageDigest.getInstance("SHA-256")
+        if (canonicalRaw != rawJson) {
+            val rawHash = digest.digest(canonicalRaw.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            if (rawHash.equals(expectedChecksum, ignoreCase = true)) return
+        }
+
+        // Fallback to pretty-printed canonical serialization in case whitespace was reformatted
+        val prettyGson = GsonBuilder()
+            .setPrettyPrinting()
+            .setDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
+            .registerTypeAdapter(LocalDateTime::class.java, LocalDateTimeTypeAdapter())
+            .registerTypeAdapter(LocalDate::class.java, LocalDateTypeAdapter())
+            .registerTypeAdapter(BigDecimal::class.java, BigDecimalTypeAdapter())
+            .create()
+        val prettyCanonical = prettyGson.toJson(backup.copy(checksum = ""))
+        val prettyHash = MessageDigest.getInstance("SHA-256")
+            .digest(prettyCanonical.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        if (!prettyHash.equals(expectedChecksum, ignoreCase = true)) {
+            throw SecurityException("Backup integrity check failed: checksum mismatch. File may be corrupted or tampered with.")
         }
     }
 
@@ -207,32 +266,61 @@ class BackupImporter @Inject constructor(
 
         return database.withTransaction {
             try {
+                val backupCategories = backup.database.categories ?: emptyList()
+
                 // Clear existing data
                 database.transactionDao().deleteAllTransactions()
-                database.categoryDao().deleteAllCategories()
                 database.cardDao().deleteAllCards()
                 database.accountBalanceDao().deleteAllBalances()
                 database.subscriptionDao().deleteAllSubscriptions()
                 database.merchantMappingDao().deleteAllMappings()
-                database.unrecognizedSmsDao().deleteAll()
+                database.unrecognizedSmsDao().purgeAll()
                 database.budgetDao().deleteAllBudgets()
-                database.subcategoryDao().getAllSubcategories().first().forEach {
-                    database.subcategoryDao().deleteSubcategory(it)
-                }
                 database.ruleDao().deleteAllRules()
                 database.ruleApplicationDao().deleteAllApplications()
                 database.exchangeRateDao().deleteAllRates()
                 database.transactionItemDao().deleteAllItems()
 
-                // Import categories
-                (backup.database.categories ?: emptyList()).forEach { category ->
-                    database.categoryDao().insertCategory(category.sanitize())
-                    importedCategories++
-                }
+                val categoryIdMap = mutableMapOf<Long, Long>()
+                val validCategoryIds = mutableSetOf<Long>()
 
-                // Import subcategories
-                (backup.database.subcategories ?: emptyList()).forEach { subcategory ->
-                    database.subcategoryDao().insertSubcategory(subcategory.sanitize())
+                if (backupCategories.isNotEmpty()) {
+                    database.categoryDao().deleteAllCategories()
+                    backupCategories.forEach { category ->
+                        val sanitized = category.sanitize()
+                        val existingByName = database.categoryDao().getCategoryByName(sanitized.name)
+                        if (existingByName == null) {
+                            val rowId = database.categoryDao().insertCategory(sanitized)
+                            val insertedId = if (rowId > 0L) rowId else sanitized.id
+                            if (sanitized.id != 0L) categoryIdMap[sanitized.id] = insertedId
+                            validCategoryIds.add(insertedId)
+                            importedCategories++
+                        } else {
+                            if (sanitized.id != 0L) categoryIdMap[sanitized.id] = existingByName.id
+                            validCategoryIds.add(existingByName.id)
+                        }
+                    }
+
+                    // Import subcategories only if their parent category exists
+                    (backup.database.subcategories ?: emptyList()).forEach { subcategory ->
+                        val sanitized = subcategory.sanitize()
+                        val resolvedCatId = categoryIdMap[sanitized.categoryId]
+                            ?: sanitized.categoryId.takeIf { it in validCategoryIds }
+                            ?: return@forEach
+                        database.subcategoryDao().insertSubcategory(sanitized.copy(categoryId = resolvedCatId))
+                    }
+                } else {
+                    // Partial backup (e.g. includeProfileData = false): preserve existing system categories
+                    database.subcategoryDao().deleteNonSystemSubcategories()
+                    database.categoryDao().deleteNonSystemCategories()
+                    val existingCats = database.categoryDao().getAllCategories().first()
+                    existingCats.forEach { validCategoryIds.add(it.id) }
+                    (backup.database.subcategories ?: emptyList()).forEach { subcategory ->
+                        val sanitized = subcategory.sanitize()
+                        if (sanitized.categoryId in validCategoryIds) {
+                            database.subcategoryDao().insertSubcategory(sanitized)
+                        }
+                    }
                 }
 
                 // Import account balances
@@ -253,30 +341,37 @@ class BackupImporter @Inject constructor(
                         }
                         toInsert
                     }
-                val accountByLast4 = insertedBalances.associate { it.accountLast4 to it.id }
+                val accountsByLast4 = insertedBalances
+                    .filter { it.accountLast4.isNotBlank() }
+                    .groupBy { it.accountLast4 }
 
                 // Import cards
                 (backup.database.cards ?: emptyList()).forEach { card ->
                     database.cardDao().insertCard(card.sanitize().copy(ownerId = targetOwnerId))
                 }
 
-                // Import transactions
+                // Import transactions and track old -> new ID mapping for child rows
+                val transactionIdMap = mutableMapOf<Long, Long>()
+                val validTransactionIds = mutableSetOf<Long>()
                 (backup.database.transactions ?: emptyList()).forEach { transaction ->
                     val sanitized = transaction.sanitize()
+                    val fromAcc = sanitized.fromAccount?.let { resolveAccountByLast4(accountsByLast4[it], sanitized.smsBody) }
+                    val toAcc = sanitized.toAccount?.let { resolveAccountByLast4(accountsByLast4[it], sanitized.smsBody) }
+
                     val mappedAccountId = (sanitized.accountId?.let { accountIdMap[it] } ?: sanitized.accountId)
                         ?.takeIf { it.isNotBlank() }
-                        ?: sanitized.fromAccount?.let { accountByLast4[it] }
-                        ?: sanitized.toAccount?.let { accountByLast4[it] }
+                        ?: fromAcc?.id
+                        ?: toAcc?.id
 
                     val mappedFromAccountId = (sanitized.fromAccountId?.let { accountIdMap[it] } ?: sanitized.fromAccountId)
                         ?.takeIf { it.isNotBlank() }
-                        ?: sanitized.fromAccount?.let { accountByLast4[it] }
+                        ?: fromAcc?.id
 
                     val mappedToAccountId = (sanitized.toAccountId?.let { accountIdMap[it] } ?: sanitized.toAccountId)
                         ?.takeIf { it.isNotBlank() }
-                        ?: sanitized.toAccount?.let { accountByLast4[it] }
+                        ?: toAcc?.id
 
-                    database.transactionDao().insertTransaction(
+                    val insertedRowId = database.transactionDao().insertTransaction(
                         sanitized.copy(
                             accountId = mappedAccountId,
                             fromAccountId = mappedFromAccountId,
@@ -284,12 +379,21 @@ class BackupImporter @Inject constructor(
                             ownerId = targetOwnerId
                         )
                     )
+                    val finalTxnId = if (insertedRowId > 0L) insertedRowId else sanitized.id
+                    if (finalTxnId > 0L) {
+                        if (sanitized.id != 0L) transactionIdMap[sanitized.id] = finalTxnId
+                        validTransactionIds.add(finalTxnId)
+                    }
                     importedTransactions++
                 }
 
-                // Import transaction items
+                // Import transaction items only when parent transaction exists
                 (backup.database.transactionItems ?: emptyList()).forEach { item ->
-                    database.transactionItemDao().insertItem(item.sanitize())
+                    val sanitized = item.sanitize()
+                    val resolvedTxId = transactionIdMap[sanitized.transactionId]
+                        ?: sanitized.transactionId.takeIf { it in validTransactionIds }
+                        ?: return@forEach
+                    database.transactionItemDao().insertItem(sanitized.copy(transactionId = resolvedTxId))
                 }
 
                 // Import subscriptions
@@ -304,7 +408,7 @@ class BackupImporter @Inject constructor(
 
                 // Import unrecognized SMS
                 (backup.database.unrecognizedSms ?: emptyList()).forEach { sms ->
-                    database.unrecognizedSmsDao().insert(sms.sanitize())
+                    database.unrecognizedSmsDao().insert(sms.sanitize().copy(isDeleted = false))
                 }
 
                 // Import exchange rates
@@ -312,22 +416,42 @@ class BackupImporter @Inject constructor(
                     database.exchangeRateDao().insertExchangeRate(rate.sanitize())
                 }
 
-                // Import budgets
+                // Import budgets and track valid budget IDs for limits
+                val budgetIdMap = mutableMapOf<Long, Long>()
+                val validBudgetIds = mutableSetOf<Long>()
                 (backup.database.budgets ?: emptyList()).forEach { budget ->
-                    database.budgetDao().insertBudget(budget.sanitize().copy(ownerId = targetOwnerId))
+                    val sanitized = budget.sanitize().copy(ownerId = targetOwnerId)
+                    val rowId = database.budgetDao().insertBudget(sanitized)
+                    val finalBudgetId = if (rowId > 0L) rowId else sanitized.id
+                    if (sanitized.id != 0L) budgetIdMap[sanitized.id] = finalBudgetId
+                    validBudgetIds.add(finalBudgetId)
                 }
 
                 (backup.database.budgetCategoryLimits ?: emptyList()).forEach { limit ->
-                    database.budgetDao().insertCategoryLimit(limit)
+                    val resolvedBudgetId = budgetIdMap[limit.budgetId]
+                        ?: limit.budgetId.takeIf { it in validBudgetIds }
+                        ?: return@forEach
+                    database.budgetDao().insertCategoryLimit(limit.copy(budgetId = resolvedBudgetId))
                 }
 
-                // Import rules
+                // Import rules and rule applications only when both rule & transaction exist
+                val validRuleIds = mutableSetOf<String>()
                 (backup.database.rules ?: emptyList()).forEach { rule ->
-                    database.ruleDao().insertRule(rule.sanitize())
+                    val sanitized = rule.sanitize()
+                    database.ruleDao().insertRule(sanitized)
+                    validRuleIds.add(sanitized.id)
                 }
 
                 (backup.database.ruleApplications ?: emptyList()).forEach { app ->
-                    database.ruleApplicationDao().insertApplication(app.sanitize())
+                    val sanitized = app.sanitize()
+                    if (sanitized.ruleId !in validRuleIds) return@forEach
+                    val oldTxId = sanitized.transactionId.toLongOrNull() ?: return@forEach
+                    val resolvedTxId = transactionIdMap[oldTxId]
+                        ?: oldTxId.takeIf { it in validTransactionIds }
+                        ?: return@forEach
+                    database.ruleApplicationDao().insertApplication(
+                        sanitized.copy(transactionId = resolvedTxId.toString())
+                    )
                 }
 
                 val webhookProfiles = backup.database.webhookProfiles ?: emptyList()
@@ -410,32 +534,43 @@ class BackupImporter @Inject constructor(
                 }
 
                 // Import accounts and cards before transactions to resolve and remap account references
-                val accountIdMap = importAccountBalancesWithMerge(backup.database.accountBalances ?: emptyList(), targetOwnerId)
+                val accountsWithBackupBalance = mutableSetOf<String>()
+                val accountIdMap = importAccountBalancesWithMerge(
+                    balances = backup.database.accountBalances ?: emptyList(),
+                    targetOwnerId = targetOwnerId,
+                    accountsWithBackupBalance = accountsWithBackupBalance
+                )
                 importCardsWithMerge(backup.database.cards ?: emptyList(), targetOwnerId)
 
                 val accountsInDb = database.accountBalanceDao().getAllBalances().first()
-                val accountByLast4 = accountsInDb.associate { it.accountLast4 to it.id }
+                val accountsByLast4 = accountsInDb
+                    .filter { it.accountLast4.isNotBlank() }
+                    .groupBy { it.accountLast4 }
 
-                // Mapping to track OldTransactionID -> NewTransactionID for rule applications and transaction items
+                // Mapping to track OldTransactionID -> (NewTransactionID, shouldImportItems)
                 val transactionIdMap = mutableMapOf<Long, Long>()
+                val txnItemsActionMap = mutableMapOf<Long, Pair<Long, Boolean>>()
+                val newlyInsertedTxns = mutableListOf<TransactionEntity>()
 
                 // Import transactions — UUID-first identity, smsBody fallback
                 (backup.database.transactions ?: emptyList()).forEach { backupTxn ->
                     val sanitizedTxn = backupTxn.sanitize()
+                    val fromAcc = sanitizedTxn.fromAccount?.let { resolveAccountByLast4(accountsByLast4[it], sanitizedTxn.smsBody) }
+                    val toAcc = sanitizedTxn.toAccount?.let { resolveAccountByLast4(accountsByLast4[it], sanitizedTxn.smsBody) }
 
-                    // Remap account IDs using the accountIdMap or matching accountLast4
+                    // Remap account IDs using the accountIdMap or unambiguous accountLast4
                     val mappedAccountId = (sanitizedTxn.accountId?.let { accountIdMap[it] } ?: sanitizedTxn.accountId)
                         ?.takeIf { it.isNotBlank() }
-                        ?: sanitizedTxn.fromAccount?.let { accountByLast4[it] }
-                        ?: sanitizedTxn.toAccount?.let { accountByLast4[it] }
+                        ?: fromAcc?.id
+                        ?: toAcc?.id
 
                     val mappedFromAccountId = (sanitizedTxn.fromAccountId?.let { accountIdMap[it] } ?: sanitizedTxn.fromAccountId)
                         ?.takeIf { it.isNotBlank() }
-                        ?: sanitizedTxn.fromAccount?.let { accountByLast4[it] }
+                        ?: fromAcc?.id
 
                     val mappedToAccountId = (sanitizedTxn.toAccountId?.let { accountIdMap[it] } ?: sanitizedTxn.toAccountId)
                         ?.takeIf { it.isNotBlank() }
-                        ?: sanitizedTxn.toAccount?.let { accountByLast4[it] }
+                        ?: toAcc?.id
 
                     val preparedTxn = sanitizedTxn.copy(
                         accountId = mappedAccountId,
@@ -459,6 +594,8 @@ class BackupImporter @Inject constructor(
                         )
                         val newId = database.transactionDao().insertTransaction(newTransaction)
                         transactionIdMap[backupTxn.id] = newId
+                        txnItemsActionMap[backupTxn.id] = newId to true
+                        newlyInsertedTxns.add(newTransaction.copy(id = newId))
                         importedTransactions++
                     } else {
                         transactionIdMap[backupTxn.id] = existingTxn.id
@@ -482,6 +619,8 @@ class BackupImporter @Inject constructor(
                                 ownerId = existingTxn.ownerId.ifBlank { targetOwnerId }
                             )
                             database.transactionDao().updateTransaction(updatedTxn)
+                            database.transactionItemDao().deleteItemsForTransaction(existingTxn.id)
+                            txnItemsActionMap[backupTxn.id] = existingTxn.id to true
                             importedTransactions++
                         } else {
                             // Even if not updating, ensure existingTxn gets accountId linked if it was missing
@@ -492,15 +631,29 @@ class BackupImporter @Inject constructor(
                                     toAccountId = preparedTxn.toAccountId ?: existingTxn.toAccountId
                                 ))
                             }
+                            val existingItemCount = database.transactionItemDao().getItemsForTransactionSync(existingTxn.id).size
+                            txnItemsActionMap[backupTxn.id] = existingTxn.id to (existingItemCount == 0)
                             skippedDuplicates++
                         }
                     }
                 }
 
-                // Import transaction items with re-parenting
+                // Apply balance effect for newly merged transactions on accounts whose balance was NOT replaced by backup snapshot
+                newlyInsertedTxns.forEach { inserted ->
+                    val primaryId = inserted.accountId ?: inserted.fromAccountId
+                    val toId = inserted.toAccountId
+                    val needsBalanceUpdate = (primaryId != null && primaryId !in accountsWithBackupBalance) ||
+                        (inserted.transactionType == TransactionType.TRANSFER && toId != null && toId !in accountsWithBackupBalance)
+                    if (needsBalanceUpdate) {
+                        transactionBalanceService.get().applyTransaction(inserted, inserted.id)
+                    }
+                }
+
+                // Import transaction items with re-parenting (skip orphans, never duplicate on skipped txns)
                 (backup.database.transactionItems ?: emptyList()).forEach { item ->
-                    val newTxId = transactionIdMap[item.transactionId] ?: item.transactionId
-                    if (newTxId != 0L) {
+                    val action = txnItemsActionMap[item.transactionId] ?: return@forEach
+                    val (newTxId, shouldInsertItems) = action
+                    if (newTxId != 0L && shouldInsertItems) {
                         database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
                     }
                 }
@@ -510,13 +663,13 @@ class BackupImporter @Inject constructor(
                     database.ruleDao().insertRule(rule.sanitize())
                 }
 
-                // Import rule applications
+                // Import rule applications only when both rule & transaction exist
                 (backup.database.ruleApplications ?: emptyList()).forEach { app ->
-                    val newTxId = transactionIdMap[app.transactionId.toLongOrNull() ?: -1L]
-                    if (newTxId != null) {
-                        val newApp = app.sanitize().copy(transactionId = newTxId.toString())
-                        database.ruleApplicationDao().insertApplication(newApp)
-                    }
+                    val sanitized = app.sanitize()
+                    if (database.ruleDao().getRuleById(sanitized.ruleId) == null) return@forEach
+                    val newTxId = transactionIdMap[sanitized.transactionId.toLongOrNull() ?: -1L] ?: return@forEach
+                    val newApp = sanitized.copy(transactionId = newTxId.toString())
+                    database.ruleApplicationDao().insertApplication(newApp)
                 }
 
                 // Import other entities with duplicate checking
@@ -585,6 +738,14 @@ class BackupImporter @Inject constructor(
                             categoryIdMap[sanitizedCategory.id] = existingCategory.id
                         }
                     }
+                } else if (filter.includeSubcategories) {
+                    // Populate categoryIdMap from backup category names against existing DB categories
+                    (backup.database.categories ?: emptyList()).forEach { category ->
+                        val sanitized = category.sanitize()
+                        database.categoryDao().getCategoryByName(sanitized.name)?.let { existing ->
+                            categoryIdMap[sanitized.id] = existing.id
+                        }
+                    }
                 }
 
                 if (filter.includeSubcategories) {
@@ -602,8 +763,13 @@ class BackupImporter @Inject constructor(
                 }
 
                 // Import accounts and cards before transactions to resolve and remap account references
+                val accountsWithBackupBalance = mutableSetOf<String>()
                 val accountIdMap: Map<String, String> = if (filter.includeAccountBalances) {
-                    importAccountBalancesWithMerge(backup.database.accountBalances ?: emptyList(), targetOwnerId)
+                    importAccountBalancesWithMerge(
+                        balances = backup.database.accountBalances ?: emptyList(),
+                        targetOwnerId = targetOwnerId,
+                        accountsWithBackupBalance = accountsWithBackupBalance
+                    )
                 } else {
                     emptyMap()
                 }
@@ -613,27 +779,33 @@ class BackupImporter @Inject constructor(
                 }
 
                 val accountsInDb = database.accountBalanceDao().getAllBalances().first()
-                val accountByLast4 = accountsInDb.associate { it.accountLast4 to it.id }
+                val accountsByLast4 = accountsInDb
+                    .filter { it.accountLast4.isNotBlank() }
+                    .groupBy { it.accountLast4 }
 
                 val transactionIdMap = mutableMapOf<Long, Long>()
+                val txnItemsActionMap = mutableMapOf<Long, Pair<Long, Boolean>>()
+                val newlyInsertedTxns = mutableListOf<TransactionEntity>()
 
                 if (filter.includeTransactions) {
                     (backup.database.transactions ?: emptyList()).forEach { backupTxn ->
                         val sanitizedTxn = backupTxn.sanitize()
+                        val fromAcc = sanitizedTxn.fromAccount?.let { resolveAccountByLast4(accountsByLast4[it], sanitizedTxn.smsBody) }
+                        val toAcc = sanitizedTxn.toAccount?.let { resolveAccountByLast4(accountsByLast4[it], sanitizedTxn.smsBody) }
 
-                        // Remap account IDs using accountIdMap or matching accountLast4
+                        // Remap account IDs using accountIdMap or unambiguous accountLast4
                         val mappedAccountId = (sanitizedTxn.accountId?.let { accountIdMap[it] } ?: sanitizedTxn.accountId)
                             ?.takeIf { it.isNotBlank() }
-                            ?: sanitizedTxn.fromAccount?.let { accountByLast4[it] }
-                            ?: sanitizedTxn.toAccount?.let { accountByLast4[it] }
+                            ?: fromAcc?.id
+                            ?: toAcc?.id
 
                         val mappedFromAccountId = (sanitizedTxn.fromAccountId?.let { accountIdMap[it] } ?: sanitizedTxn.fromAccountId)
                             ?.takeIf { it.isNotBlank() }
-                            ?: sanitizedTxn.fromAccount?.let { accountByLast4[it] }
+                            ?: fromAcc?.id
 
                         val mappedToAccountId = (sanitizedTxn.toAccountId?.let { accountIdMap[it] } ?: sanitizedTxn.toAccountId)
                             ?.takeIf { it.isNotBlank() }
-                            ?: sanitizedTxn.toAccount?.let { accountByLast4[it] }
+                            ?: toAcc?.id
 
                         val preparedTxn = sanitizedTxn.copy(
                             accountId = mappedAccountId,
@@ -657,6 +829,8 @@ class BackupImporter @Inject constructor(
                             )
                             val newId = database.transactionDao().insertTransaction(newTransaction)
                             transactionIdMap[backupTxn.id] = newId
+                            txnItemsActionMap[backupTxn.id] = newId to true
+                            newlyInsertedTxns.add(newTransaction.copy(id = newId))
                             importedTransactions++
                         } else {
                             transactionIdMap[backupTxn.id] = existingTxn.id
@@ -664,7 +838,7 @@ class BackupImporter @Inject constructor(
                                 preparedTxn.updatedAt.isAfter(existingTxn.updatedAt) -> true
                                 preparedTxn.updatedAt.isAfter(preparedTxn.dateTime) &&
                                         !existingTxn.updatedAt.isAfter(existingTxn.dateTime) -> true
-                            else -> false
+                                else -> false
                             }
                             if (shouldUpdate) {
                                 // Preserve local id, UUID, and avoid overwriting existing account link with null
@@ -678,6 +852,8 @@ class BackupImporter @Inject constructor(
                                     ownerId = existingTxn.ownerId.ifBlank { targetOwnerId }
                                 )
                                 database.transactionDao().updateTransaction(updatedTxn)
+                                database.transactionItemDao().deleteItemsForTransaction(existingTxn.id)
+                                txnItemsActionMap[backupTxn.id] = existingTxn.id to true
                                 importedTransactions++
                             } else {
                                 if (existingTxn.accountId.isNullOrBlank() && !preparedTxn.accountId.isNullOrBlank()) {
@@ -687,16 +863,29 @@ class BackupImporter @Inject constructor(
                                         toAccountId = preparedTxn.toAccountId ?: existingTxn.toAccountId
                                     ))
                                 }
+                                val existingItemCount = database.transactionItemDao().getItemsForTransactionSync(existingTxn.id).size
+                                txnItemsActionMap[backupTxn.id] = existingTxn.id to (existingItemCount == 0)
                                 skippedDuplicates++
                             }
+                        }
+                    }
+
+                    newlyInsertedTxns.forEach { inserted ->
+                        val primaryId = inserted.accountId ?: inserted.fromAccountId
+                        val toId = inserted.toAccountId
+                        val needsBalanceUpdate = (primaryId != null && primaryId !in accountsWithBackupBalance) ||
+                            (inserted.transactionType == TransactionType.TRANSFER && toId != null && toId !in accountsWithBackupBalance)
+                        if (needsBalanceUpdate) {
+                            transactionBalanceService.get().applyTransaction(inserted, inserted.id)
                         }
                     }
                 }
 
                 if (filter.includeTransactionItems && filter.includeTransactions) {
                     (backup.database.transactionItems ?: emptyList()).forEach { item ->
-                        val newTxId = transactionIdMap[item.transactionId] ?: item.transactionId
-                        if (newTxId != 0L) {
+                        val action = txnItemsActionMap[item.transactionId] ?: return@forEach
+                        val (newTxId, shouldInsertItems) = action
+                        if (newTxId != 0L && shouldInsertItems) {
                             database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
                         }
                     }
@@ -710,11 +899,11 @@ class BackupImporter @Inject constructor(
 
                 if (filter.includeRuleApplications) {
                     (backup.database.ruleApplications ?: emptyList()).forEach { app ->
-                        val newTxId = transactionIdMap[app.transactionId.toLongOrNull() ?: -1L]
-                        if (newTxId != null) {
-                            val newApp = app.sanitize().copy(transactionId = newTxId.toString())
-                            database.ruleApplicationDao().insertApplication(newApp)
-                        }
+                        val sanitized = app.sanitize()
+                        if (database.ruleDao().getRuleById(sanitized.ruleId) == null) return@forEach
+                        val newTxId = transactionIdMap[sanitized.transactionId.toLongOrNull() ?: -1L] ?: return@forEach
+                        val newApp = sanitized.copy(transactionId = newTxId.toString())
+                        database.ruleApplicationDao().insertApplication(newApp)
                     }
                 }
 
@@ -777,7 +966,8 @@ class BackupImporter @Inject constructor(
      */
     private suspend fun importAccountBalancesWithMerge(
         balances: List<AccountBalanceEntity>,
-        targetOwnerId: String
+        targetOwnerId: String,
+        accountsWithBackupBalance: MutableSet<String> = mutableSetOf()
     ): Map<String, String> {
         val accountIdMap = mutableMapOf<String, String>()
 
@@ -794,15 +984,21 @@ class BackupImporter @Inject constructor(
                 val finalId = if (existing == null) {
                     val id = sanitized.id.ifBlank { com.reddy.vittify.utils.NanoId.generate() }
                     database.accountBalanceDao().insertBalance(sanitized.copy(id = id, ownerId = owner))
+                    accountsWithBackupBalance.add(id)
                     id
                 } else {
                     val toUpdate = if (sanitized.updatedAt.isAfter(existing.updatedAt)) {
+                        accountsWithBackupBalance.add(existing.id)
                         sanitized.copy(
                             id = existing.id,
                             createdAt = existing.createdAt,
                             ownerId = existing.ownerId.ifBlank { owner }
                         )
                     } else {
+                        val useBackupBalance = sanitized.timestamp.isAfter(existing.timestamp)
+                        if (useBackupBalance) {
+                            accountsWithBackupBalance.add(existing.id)
+                        }
                         existing.copy(
                             accountName = existing.accountName ?: sanitized.accountName,
                             customId = existing.customId ?: sanitized.customId,
@@ -810,8 +1006,8 @@ class BackupImporter @Inject constructor(
                             iconName = existing.iconName.ifBlank { sanitized.iconName },
                             iconResId = if (existing.iconResId == 0) sanitized.iconResId else existing.iconResId,
                             color = if (existing.color == "#33B5E5") sanitized.color else existing.color,
-                            balance = if (sanitized.timestamp.isAfter(existing.timestamp)) sanitized.balance else existing.balance,
-                            timestamp = if (sanitized.timestamp.isAfter(existing.timestamp)) sanitized.timestamp else existing.timestamp,
+                            balance = if (useBackupBalance) sanitized.balance else existing.balance,
+                            timestamp = if (useBackupBalance) sanitized.timestamp else existing.timestamp,
                             ownerId = existing.ownerId.ifBlank { owner }
                         )
                     }
@@ -832,16 +1028,22 @@ class BackupImporter @Inject constructor(
     /**
      * Import subscriptions with duplicate checking
      */
+    private fun normalizedAmountKey(amount: BigDecimal): String {
+        return if (amount.compareTo(BigDecimal.ZERO) == 0) "0" else amount.stripTrailingZeros().toPlainString()
+    }
+
     private suspend fun importSubscriptionsWithMerge(
         subscriptions: List<SubscriptionEntity>,
         targetOwnerId: String
     ) {
         val existingSubscriptions = database.subscriptionDao().getAllSubscriptions().first()
-        val existingKeys = existingSubscriptions.map { "${it.merchantName}_${it.amount}" }.toSet()
+        val existingKeys = existingSubscriptions.map {
+            "${it.merchantName.trim().lowercase()}_${normalizedAmountKey(it.amount)}"
+        }.toSet()
 
         subscriptions.forEach { subscription ->
             val sanitizedSubscription = subscription.sanitize()
-            val key = "${sanitizedSubscription.merchantName}_${sanitizedSubscription.amount}"
+            val key = "${sanitizedSubscription.merchantName.trim().lowercase()}_${normalizedAmountKey(sanitizedSubscription.amount)}"
             if (!existingKeys.contains(key)) {
                 val owner = targetOwnerId.ifBlank { sanitizedSubscription.ownerId }
                 val newSubscription = sanitizedSubscription.copy(id = 0, ownerId = owner)
@@ -1093,10 +1295,49 @@ class BackupImporter @Inject constructor(
                 userPreferencesRepository.addCustomCurrency(customCurrency)
             }
         }
+
+        // Account Preferences (main_account & hidden_accounts in account_prefs)
+        preferences.account?.let { accountPrefs ->
+            val shared = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+            shared.edit().apply {
+                accountPrefs.mainAccount?.let { putString("main_account", it) }
+                accountPrefs.hiddenAccounts?.let { putStringSet("hidden_accounts", it) }
+                apply()
+            }
+        }
+    }
+
+    private fun resolveAccountByLast4(
+        candidates: List<AccountBalanceEntity>?,
+        smsBody: String?
+    ): AccountBalanceEntity? {
+        if (candidates.isNullOrEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
+        if (smsBody.isNullOrBlank()) return null
+
+        val lowerSms = smsBody.lowercase()
+        val bankMatches = candidates.filter { acc ->
+            val bankToken = acc.bankName.trim().lowercase()
+            val shortToken = bankToken.removeSuffix(" bank").trim()
+            bankToken.isNotBlank() && (lowerSms.contains(bankToken) || (shortToken.length >= 3 && lowerSms.contains(shortToken)))
+        }
+        if (bankMatches.size == 1) return bankMatches.first()
+
+        val pool = bankMatches.ifEmpty { candidates }
+        val looksLikeCard = lowerSms.contains("credit card") || lowerSms.contains(" card ")
+        val looksLikeBank = lowerSms.contains("a/c") || lowerSms.contains("acct") || lowerSms.contains("account")
+        if (looksLikeCard && !looksLikeBank) {
+            val cards = pool.filter { it.isCreditCard }
+            if (cards.size == 1) return cards.first()
+        } else if (looksLikeBank && !looksLikeCard) {
+            val banks = pool.filter { !it.isCreditCard && !it.isWallet }
+            if (banks.size == 1) return banks.first()
+        }
+        return null
     }
 
     /**
-     * Post-import migration script to link imported transactions with account balances.
+     * Post-import migration script to link imported transactions with unambiguous account balances.
      */
     private suspend fun runPostImportMigrations() {
         val db = database.openHelper.writableDatabase
@@ -1114,25 +1355,40 @@ class BackupImporter @Inject constructor(
         }
         balanceCursor.close()
 
-        // 2. Link transactions to account_balances
+        // Only auto-link by account_last4 when it uniquely identifies a single account
+        val last4Counts = accounts.groupingBy { it.third }.eachCount()
+
+        // 2. Link transactions to unambiguous account_balances
         for ((id, _, accountLast4) in accounts) {
-            // Update from_account_id on transfer transactions
-            db.execSQL(
-                "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND (from_account = ? OR from_account LIKE '%' || ?)",
-                arrayOf<Any?>(id, accountLast4, accountLast4)
-            )
-
-            // Update to_account_id on transfer transactions
-            db.execSQL(
-                "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND (to_account = ? OR to_account LIKE '%' || ?)",
-                arrayOf<Any?>(id, accountLast4, accountLast4)
-            )
-
-            // Update primary account_id on transactions if missing
-            db.execSQL(
-                "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR from_account LIKE '%' || ? OR to_account = ? OR to_account LIKE '%' || ?)",
-                arrayOf<Any?>(id, accountLast4, accountLast4, accountLast4, accountLast4)
-            )
+            if ((last4Counts[accountLast4] ?: 0) != 1) continue
+            val useSuffixLike = accountLast4.length >= 4 && accountLast4.all { it.isDigit() }
+            if (useSuffixLike) {
+                db.execSQL(
+                    "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND (from_account = ? OR from_account LIKE '%' || ?)",
+                    arrayOf<Any?>(id, accountLast4, accountLast4)
+                )
+                db.execSQL(
+                    "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND (to_account = ? OR to_account LIKE '%' || ?)",
+                    arrayOf<Any?>(id, accountLast4, accountLast4)
+                )
+                db.execSQL(
+                    "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR from_account LIKE '%' || ? OR to_account = ? OR to_account LIKE '%' || ?)",
+                    arrayOf<Any?>(id, accountLast4, accountLast4, accountLast4, accountLast4)
+                )
+            } else {
+                db.execSQL(
+                    "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND from_account = ?",
+                    arrayOf<Any?>(id, accountLast4)
+                )
+                db.execSQL(
+                    "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND to_account = ?",
+                    arrayOf<Any?>(id, accountLast4)
+                )
+                db.execSQL(
+                    "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR to_account = ?)",
+                    arrayOf<Any?>(id, accountLast4, accountLast4)
+                )
+            }
         }
     }
 }

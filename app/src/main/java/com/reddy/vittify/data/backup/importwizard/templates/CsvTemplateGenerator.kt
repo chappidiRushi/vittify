@@ -30,6 +30,8 @@ class CsvTemplateGenerator @Inject constructor(
                     "Amount",
                     "Bank",
                     "Account",
+                    "To Bank",
+                    "To Account",
                     "Description"
                 ))
 
@@ -44,6 +46,8 @@ class CsvTemplateGenerator @Inject constructor(
                     "350.00",
                     "HDFC Bank",
                     "4321",
+                    "",
+                    "",
                     "Morning mocha"
                 ))
 
@@ -57,6 +61,8 @@ class CsvTemplateGenerator @Inject constructor(
                     "75000.00",
                     "State Bank of India",
                     "Salary",
+                    "",
+                    "",
                     "Monthly pay"
                 ))
 
@@ -70,6 +76,8 @@ class CsvTemplateGenerator @Inject constructor(
                     "1499.00",
                     "ICICI Bank",
                     "Coral CC",
+                    "",
+                    "",
                     "USB Cable & Adapter"
                 ))
 
@@ -83,6 +91,8 @@ class CsvTemplateGenerator @Inject constructor(
                     "5000.00",
                     "State Bank of India",
                     "Salary",
+                    "HDFC Bank",
+                    "4321",
                     "Transfer to HDFC"
                 ))
             }

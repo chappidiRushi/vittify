@@ -37,6 +37,16 @@ class CsvImportParser @Inject constructor(
         val accounts = mutableListOf<ImportAccountItem>()
         val categories = mutableListOf<ImportCategoryItem>()
         val transactions = mutableListOf<ImportTransactionItem>()
+        val rawAccountKeys = linkedMapOf<Pair<String, String>, Triple<String, String, String>>()
+        fun recordAccountKey(bank: String, accHint: String, currency: String) {
+            if (bank.isBlank()) return
+            val normBank = bank.trim().lowercase(Locale.ROOT)
+            val normHint = accHint.trim().lowercase(Locale.ROOT)
+            val key = normBank to normHint
+            if (!rawAccountKeys.containsKey(key)) {
+                rawAccountKeys[key] = Triple(bank.trim(), accHint.trim(), currency.ifBlank { "INR" })
+            }
+        }
 
         InputStreamReader(inputStream).use { reader ->
             CSVReader(reader).use { csvReader ->
@@ -69,8 +79,12 @@ class CsvImportParser @Inject constructor(
                 val subcatCol = headers["subcategory"]
                 val typeCol = headers["type"] ?: 4
                 val amountCol = headers["amount"] ?: 5
+                val currencyCol = headers["currency"]
                 val bankCol = headers["bank"] ?: 6
                 val accCol = headers["account"] ?: 7
+                val toBankCol = headers["to bank"] ?: headers["destination bank"]
+                val toAccCol = headers["to account"] ?: headers["destination account"]
+                val targetAmountCol = headers["target amount"]
                 val descCol = headers["description"] ?: headers["note"] ?: 9
 
                 for (rowIdx in (headerIndex + 1) until lines.size) {
@@ -84,8 +98,16 @@ class CsvImportParser @Inject constructor(
                     val subcatStr = subcatCol?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotBlank() }
                     val typeStr = row.getOrNull(typeCol)?.trim()?.uppercase(Locale.ROOT) ?: "EXPENSE"
                     val amountStr = row.getOrNull(amountCol)?.trim()?.replace(",", "") ?: "0"
+                    val currencyStr = currencyCol?.let { row.getOrNull(it)?.trim()?.uppercase(Locale.ROOT) }?.takeIf { it.isNotBlank() } ?: "INR"
                     val bankStr = row.getOrNull(bankCol)?.trim() ?: ""
                     val accNumStr = row.getOrNull(accCol)?.trim() ?: ""
+                    val toBankStr = toBankCol?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotBlank() }
+                    val toAccStr = toAccCol?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotBlank() }
+                    val targetAmt = targetAmountCol?.let { col ->
+                        row.getOrNull(col)?.trim()?.replace(",", "")?.takeIf { it.isNotBlank() }?.let {
+                            try { BigDecimal(it).abs() } catch (_: Exception) { null }
+                        }
+                    }
                     val descStr = descCol?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotBlank() }
 
                     val merchant = if (rawMerchant.isNotBlank()) {
@@ -100,13 +122,7 @@ class CsvImportParser @Inject constructor(
                         BigDecimal.ZERO
                     }
 
-                    val dateTime = try {
-                        val cleanDate = dateStr.take(10)
-                        val cleanTime = if (timeStr.length >= 5) timeStr.take(8) else "12:00:00"
-                        LocalDateTime.parse("${cleanDate}T${cleanTime}")
-                    } catch (e: Exception) {
-                        LocalDateTime.now()
-                    }
+                    val dateTime = ImportParserUtils.parseFlexibleDateTime(dateStr, timeStr)
 
                     val txnType = when {
                         typeStr.contains("INCOME") -> TransactionType.INCOME
@@ -117,16 +133,25 @@ class CsvImportParser @Inject constructor(
                         else -> TransactionType.EXPENSE
                     }
 
+                    recordAccountKey(bankStr, accNumStr, currencyStr)
+                    if (!toBankStr.isNullOrBlank()) {
+                        recordAccountKey(toBankStr, toAccStr.orEmpty(), currencyStr)
+                    }
+
                     transactions.add(
                         ImportTransactionItem(
                             merchantName = merchant,
                             amount = amount,
+                            targetAmount = targetAmt,
                             transactionType = txnType,
                             dateTime = dateTime,
                             categoryName = catStr,
                             subcategoryName = subcatStr,
                             originalBankName = bankStr.ifBlank { null },
-                            originalAccountLast4 = if (accNumStr.length <= 4 && accNumStr.all { it.isDigit() }) accNumStr else "",
+                            originalAccountLast4 = accNumStr,
+                            toBankName = toBankStr,
+                            toAccountLast4 = toAccStr,
+                            currency = currencyStr,
                             description = descStr,
                             isSelected = true
                         )
@@ -135,17 +160,27 @@ class CsvImportParser @Inject constructor(
             }
         }
 
-        // Infer Accounts
-        val bankGroups = transactions.mapNotNull { it.originalBankName }.filter { it.isNotBlank() }.distinct()
-        bankGroups.forEach { bankName ->
+        // Infer distinct Accounts (preserving same-bank multiple accounts via account hint/last4)
+        val usedLast4s = mutableSetOf<String>()
+        rawAccountKeys.values.forEach { (bankName, accHint, currency) ->
+            val isWallet = ImportParserUtils.looksLikeWallet(bankName, accHint)
+            val resolvedLast4 = ImportParserUtils.resolveLast4(
+                bankName = bankName,
+                accountHint = accHint,
+                isWallet = isWallet,
+                seedKey = accHint,
+                usedNonWalletLast4s = usedLast4s
+            )
             accounts.add(
                 ImportAccountItem(
                     id = NanoId.generate(),
                     bankName = bankName,
-                    accountLast4 = "",
-                    accountName = bankName,
+                    accountLast4 = resolvedLast4,
+                    accountName = accHint.ifBlank { bankName },
                     balance = BigDecimal.ZERO,
-                    currency = "INR",
+                    currency = currency,
+                    isWallet = isWallet,
+                    isCreditCard = accHint.contains("cc", ignoreCase = true) || accHint.contains("credit", ignoreCase = true),
                     isSelected = true
                 )
             )
@@ -156,7 +191,7 @@ class CsvImportParser @Inject constructor(
                 ImportAccountItem(
                     id = NanoId.generate(),
                     bankName = "Primary Account",
-                    accountLast4 = "",
+                    accountLast4 = ImportParserUtils.resolveLast4("Primary Account", null, isWallet = false, usedNonWalletLast4s = usedLast4s),
                     accountName = "Primary Account",
                     balance = BigDecimal.ZERO,
                     currency = "INR",
@@ -165,11 +200,7 @@ class CsvImportParser @Inject constructor(
             )
         }
 
-        val accountMap = accounts.associateBy { it.bankName.lowercase(Locale.ROOT) }
-        val mappedTransactions = transactions.map { txn ->
-            val mapped = txn.originalBankName?.lowercase(Locale.ROOT)?.let { accountMap[it] } ?: accounts.firstOrNull()
-            txn.copy(mappedAccountId = mapped?.id)
-        }
+        val mappedTransactions = ImportParserUtils.linkTransactionsToAccounts(transactions, accounts)
 
         // Infer Categories
         val distinctCats = transactions.map { it.categoryName to it.subcategoryName }.distinct()
