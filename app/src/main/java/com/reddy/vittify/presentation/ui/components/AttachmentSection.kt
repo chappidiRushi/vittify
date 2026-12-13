@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Close
@@ -37,10 +36,7 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,7 +56,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -69,30 +64,27 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.reddy.vittify.R
 import com.reddy.vittify.data.service.AttachmentService
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyActionSheet
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.icons.Camera
 import com.reddy.vittify.presentation.ui.icons.Folder2
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Paperclip2
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
+import com.reddy.vittify.presentation.ui.util.ToastManager
+import kotlinx.collections.immutable.persistentListOf
 import java.io.File
 
 /**
  * A composable for picking, scanning, capturing, and displaying attachments.
  * Supports on-device ML Kit document scanning with automatic fallback to standard camera capture.
- *
- * @param attachments List of attachment relative paths
- * @param attachmentService The AttachmentService for file operations
- * @param onAddAttachment Callback when a new attachment is added (receives relative path)
- * @param onRemoveAttachment Callback when an attachment is removed
- * @param onAttachmentClick Callback when an attachment is clicked for viewing
- * @param modifier Modifier for the composable
- * @param isEditable Whether attachments can be added/removed
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttachmentSection(
     attachments: List<String>,
@@ -105,10 +97,12 @@ fun AttachmentSection(
 ) {
     val context = LocalContext.current
     val haptic = rememberAppHapticFeedback()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+
     var pendingCameraCapture by remember { mutableStateOf<Pair<Uri, File>?>(null) }
     var showOptionsSheet by remember { mutableStateOf(false) }
 
-    // Unified preview handler
     val handleAttachmentClick: (String) -> Unit = { path ->
         onAttachmentClick(path)
         val uri = attachmentService.getAttachmentUri(path)
@@ -123,7 +117,6 @@ fun AttachmentSection(
         }
     }
 
-    // 1. Storage file picker launcher
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -141,7 +134,6 @@ fun AttachmentSection(
         }
     }
 
-    // 2. Camera capture fallback launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
     ) { success ->
@@ -162,17 +154,16 @@ fun AttachmentSection(
             pendingCameraCapture = capturePair
             try {
                 cameraLauncher.launch(capturePair.first)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 capturePair.second.delete()
                 pendingCameraCapture = null
-                Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+                ToastManager.showError(context.getString(R.string.camera_unavailable))
             }
         } else {
-            Toast.makeText(context, R.string.camera_unavailable, Toast.LENGTH_SHORT).show()
+            ToastManager.showError(context.getString(R.string.camera_unavailable))
         }
     }
 
-    // 3. ML Kit Document Scanner launcher
     val scannerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
@@ -226,12 +217,8 @@ fun AttachmentSection(
                             IntentSenderRequest.Builder(intentSender).build()
                         )
                     }
-                    .addOnFailureListener {
-                        // ML Kit unavailable: fallback to standard camera
-                        launchCamera()
-                    }
-            } catch (e: Exception) {
-                // If client init fails: fallback to camera
+                    .addOnFailureListener { launchCamera() }
+            } catch (_: Exception) {
                 launchCamera()
             }
         } else {
@@ -255,10 +242,9 @@ fun AttachmentSection(
         modifier = modifier
             .fillMaxWidth()
             .animateContentSize(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+        verticalArrangement = Arrangement.spacedBy(spacing.tight)
     ) {
-        // Header with tactile dual-action group
-        ListItem(
+        VittifyListItem(
             headline = {
                 Text(
                     stringResource(R.string.attachments),
@@ -273,7 +259,9 @@ fun AttachmentSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else null,
+            } else {
+                null
+            },
             leading = {
                 Icon(
                     Iconax.Paperclip2,
@@ -284,10 +272,9 @@ fun AttachmentSection(
             trailing = if (isEditable) {
                 {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.micro),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Primary tactile action: Scan receipt / Camera capture
                         AttachmentActionButton(
                             onClick = launchScanner,
                             onLongClick = { showOptionsSheet = true },
@@ -297,7 +284,6 @@ fun AttachmentSection(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
 
-                        // Secondary action: Browse storage files
                         AttachmentActionButton(
                             onClick = launchFilePicker,
                             onLongClick = { showOptionsSheet = true },
@@ -308,23 +294,23 @@ fun AttachmentSection(
                         )
                     }
                 }
-            } else null,
-            listColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            padding = PaddingValues(0.dp),
-            shape = listSingleItemShape,
+            } else {
+                null
+            },
+            position = ListItemPosition.Single,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentPadding = PaddingValues(horizontal = spacing.compact, vertical = spacing.tight)
         )
 
-        // Attachment previews
         if (attachments.isNotEmpty()) {
             val count = attachments.size
             if (count <= 3) {
-                // Spread layout for few items
-                val itemHeight = if (count == 1) 200.dp else 140.dp
+                val itemHeight = if (count == 1) sizes.chartHeight else sizes.carouselCardHeight
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(itemHeight),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                 ) {
                     attachments.forEach { attachment ->
                         AttachmentPreviewItem(
@@ -333,7 +319,9 @@ fun AttachmentSection(
                             onClick = { handleAttachmentClick(attachment) },
                             onRemove = if (isEditable) {
                                 { onRemoveAttachment(attachment) }
-                            } else null,
+                            } else {
+                                null
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -341,10 +329,9 @@ fun AttachmentSection(
                     }
                 }
             } else {
-                // Scrollable layout for many items
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    contentPadding = PaddingValues(horizontal = Spacing.md)
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                    contentPadding = PaddingValues(horizontal = spacing.standard)
                 ) {
                     items(attachments) { attachment ->
                         AttachmentPreviewItem(
@@ -353,8 +340,10 @@ fun AttachmentSection(
                             onClick = { handleAttachmentClick(attachment) },
                             onRemove = if (isEditable) {
                                 { onRemoveAttachment(attachment) }
-                            } else null,
-                            modifier = Modifier.size(100.dp)
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.size(sizes.emptyIllustration)
                         )
                     }
                 }
@@ -362,86 +351,35 @@ fun AttachmentSection(
         }
     }
 
-    // Modal options bottom sheet (accessible via long-press on action buttons)
     if (showOptionsSheet) {
-        VittifyModalBottomSheet(
+        VittifyActionSheet(
+            title = stringResource(R.string.add_attachment),
             onDismissRequest = { showOptionsSheet = false },
-            shape = VittifyShapes.bottomSheet,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.md)
-                    .padding(bottom = Spacing.xl),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-            ) {
-                Text(
-                    text = stringResource(R.string.add_attachment),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.padding(horizontal = Spacing.sm, vertical = Spacing.xs)
+            actions = persistentListOf(
+                VittifyMenuAction(
+                    text = stringResource(R.string.scan_receipt),
+                    subtitle = stringResource(R.string.scan_receipt_desc),
+                    icon = Iconax.Camera,
+                    onClick = launchScanner
+                ),
+                VittifyMenuAction(
+                    text = stringResource(R.string.take_photo),
+                    subtitle = stringResource(R.string.take_photo_desc),
+                    icon = Icons.Rounded.CameraAlt,
+                    onClick = launchCamera
+                ),
+                VittifyMenuAction(
+                    text = stringResource(R.string.browse_files),
+                    subtitle = stringResource(R.string.browse_files_desc),
+                    icon = Iconax.Folder2,
+                    onClick = launchFilePicker
                 )
-
-                ListItem(
-                    headline = { Text(stringResource(R.string.scan_receipt)) },
-                    supporting = { Text(stringResource(R.string.scan_receipt_desc)) },
-                    leading = {
-                        Icon(
-                            Iconax.Camera,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = {
-                        showOptionsSheet = false
-                        launchScanner()
-                    },
-                    listColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-
-                ListItem(
-                    headline = { Text(stringResource(R.string.take_photo)) },
-                    supporting = { Text(stringResource(R.string.take_photo_desc)) },
-                    leading = {
-                        Icon(
-                            Icons.Rounded.CameraAlt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = {
-                        showOptionsSheet = false
-                        launchCamera()
-                    },
-                    listColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-
-                ListItem(
-                    headline = { Text(stringResource(R.string.browse_files)) },
-                    supporting = { Text(stringResource(R.string.browse_files_desc)) },
-                    leading = {
-                        Icon(
-                            Iconax.Folder2,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    onClick = {
-                        showOptionsSheet = false
-                        launchFilePicker()
-                    },
-                    listColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                )
-            }
-        }
+            )
+        )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AttachmentActionButton(
     onClick: () -> Unit,
@@ -453,32 +391,52 @@ private fun AttachmentActionButton(
     modifier: Modifier = Modifier
 ) {
     val haptic = rememberAppHapticFeedback()
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
+    val interactionSource = remember { MutableInteractionSource() }
+
     Box(
         modifier = modifier
-            .size(44.dp)
-            .clip(MaterialTheme.shapes.largeIncreased)
-            .background(containerColor)
-            .combinedClickable(
-                role = Role.Button,
-                onClick = {
-                    haptic.click()
-                    onClick()
-                },
-                onLongClick = if (onLongClick != null) {
-                    {
-                        haptic.longClick()
-                        onLongClick()
-                    }
-                } else null
+            .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.minTouchTarget)
+            .vittifyPressScale(
+                interactionSource = interactionSource,
+                pressedScale = motion.iconPressScale,
+                reducedMotion = motion.reducedMotion
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = contentColor,
-            modifier = Modifier.size(20.dp)
-        )
+        Box(
+            modifier = Modifier
+                .size(sizes.categoryBadge)
+                .clip(shapes.badge)
+                .background(containerColor)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = {
+                        haptic.click()
+                        onClick()
+                    },
+                    onLongClick = if (onLongClick != null) {
+                        {
+                            haptic.longClick()
+                            onLongClick()
+                        }
+                    } else {
+                        null
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = contentColor,
+                modifier = Modifier.size(sizes.iconMd)
+            )
+        }
     }
 }
 
@@ -500,31 +458,29 @@ private fun AttachmentPreviewItem(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val alpha = VittifyTheme.alpha
+
     val isImage = attachmentService.isImage(attachmentPath)
     val fileName = attachmentPath.substringAfterLast('/')
     val fileUri = attachmentService.getAttachmentUri(attachmentPath)
     val isFileExists = fileUri != null
 
-    Card(
-        modifier = modifier
-            .clickable(
-                enabled = isFileExists,
-                onClick = onClick,
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ),
-        shape = VittifyShapes.scaled(Dimensions.Radius.md),
-        border = VittifySurface.platterBorder(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isFileExists) VittifySurface.surfaceContainerHighColor() 
-                           else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
-        )
+    VittifyPlatter(
+        modifier = modifier,
+        shape = shapes.input,
+        containerColor = if (isFileExists) {
+            VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainerHigh)
+        } else {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = alpha.badgeContainer)
+        },
+        contentPadding = PaddingValues(spacing.none),
+        onClick = if (isFileExists) onClick else null
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             if (isImage && isFileExists) {
-                // Image preview
                 AsyncImage(
                     model = ImageRequest.Builder(context)
                         .data(fileUri)
@@ -535,11 +491,10 @@ private fun AttachmentPreviewItem(
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
-                // Document icon or Error
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(Spacing.sm),
+                        .padding(spacing.tight),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -547,16 +502,16 @@ private fun AttachmentPreviewItem(
                         Icon(
                             imageVector = when {
                                 attachmentPath.endsWith(".pdf") -> Icons.Default.PictureAsPdf
-                                attachmentPath.endsWith(".csv") || 
-                                attachmentPath.endsWith(".xls") ||
-                                attachmentPath.endsWith(".xlsx") -> Icons.Default.TableChart
+                                attachmentPath.endsWith(".csv") ||
+                                    attachmentPath.endsWith(".xls") ||
+                                    attachmentPath.endsWith(".xlsx") -> Icons.Default.TableChart
                                 else -> Icons.Default.InsertDriveFile
                             },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(sizes.iconXl)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(spacing.micro))
                         Text(
                             text = fileName.takeLast(15),
                             style = MaterialTheme.typography.labelSmall,
@@ -565,14 +520,13 @@ private fun AttachmentPreviewItem(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     } else {
-                        // Error State
                         Icon(
                             imageVector = Icons.Default.BrokenImage,
                             contentDescription = stringResource(R.string.file_missing),
                             tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(sizes.iconXl)
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(spacing.micro))
                         Text(
                             text = stringResource(R.string.missing),
                             style = MaterialTheme.typography.labelSmall,
@@ -582,14 +536,13 @@ private fun AttachmentPreviewItem(
                 }
             }
 
-            // Remove button (always enabled to allow cleanup)
             if (onRemove != null) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(24.dp)
-                        .clip(CircleShape)
+                        .padding(spacing.micro)
+                        .size(sizes.iconLg)
+                        .clip(shapes.pill)
                         .background(MaterialTheme.colorScheme.errorContainer)
                         .clickable { onRemove() },
                     contentAlignment = Alignment.Center
@@ -598,7 +551,7 @@ private fun AttachmentPreviewItem(
                         Icons.Default.Close,
                         contentDescription = stringResource(R.string.remove_cd),
                         tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(sizes.iconXs)
                     )
                 }
             }

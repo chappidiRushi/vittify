@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.settings.importwizard
 
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.data.backup.importwizard.ImportAccountItem
 import com.reddy.vittify.data.backup.importwizard.ImportCategoryItem
 import com.reddy.vittify.data.backup.importwizard.ImportSource
@@ -24,6 +25,7 @@ enum class ImportWizardStep(val stepNumber: Int, val title: String) {
     SUCCESS(10, "Import Completed")
 }
 
+@Immutable
 data class ImportWizardUiState(
     val currentStep: ImportWizardStep = ImportWizardStep.SELECT_SOURCE,
     val selectedSource: ImportSource? = null,
@@ -31,25 +33,25 @@ data class ImportWizardUiState(
     val isParsing: Boolean = false,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
-
-    // Step items
     val accounts: List<ImportAccountItem> = emptyList(),
+    val selectedAccounts: List<ImportAccountItem> = emptyList(),
     val categories: List<ImportCategoryItem> = emptyList(),
     val subscriptions: List<ImportSubscriptionItem> = emptyList(),
     val transactions: List<ImportTransactionItem> = emptyList(),
-
-    // In-app entities for matching
     val existingAccounts: List<AccountBalanceEntity> = emptyList(),
     val existingCategories: List<CategoryEntity> = emptyList(),
     val existingSubcategories: List<SubcategoryEntity> = emptyList(),
-
-    // Range selection trackers
+    val subcategoriesMap: Map<Long, List<SubcategoryEntity>> = emptyMap(),
     val rangeTrackerBanks: RangeSelectionTracker = RangeSelectionTracker(),
     val rangeTrackerCategories: RangeSelectionTracker = RangeSelectionTracker(),
     val rangeTrackerSubscriptions: RangeSelectionTracker = RangeSelectionTracker(),
     val rangeTrackerTransactions: RangeSelectionTracker = RangeSelectionTracker(),
-
-    // Import execution state
+    val selectedAccountsCount: Int = 0,
+    val selectedCategoriesCount: Int = 0,
+    val newCategoriesCount: Int = 0,
+    val selectedSubscriptionsCount: Int = 0,
+    val selectedTransactionsCount: Int = 0,
+    val unmappedTransactionsCount: Int = 0,
     val importProgressFraction: Float = 0f,
     val importProgressMessage: String = "",
     val importedAccountsCount: Int = 0,
@@ -57,17 +59,16 @@ data class ImportWizardUiState(
     val importedSubscriptionsCount: Int = 0,
     val importedTransactionsCount: Int = 0
 ) {
-    val selectedAccountsCount: Int get() = accounts.count { it.isSelected }
-    val selectedCategoriesCount: Int get() = categories.count { it.isSelected }
-    val selectedSubscriptionsCount: Int get() = subscriptions.count { it.isSelected }
-    val selectedTransactionsCount: Int get() = transactions.count { it.isSelected }
-
-    val subcategoriesMap: Map<Long, List<SubcategoryEntity>>
-        get() = existingSubcategories.groupBy { it.categoryId }
-
     val hasUnmappedTransactions: Boolean
-        get() = transactions.any { it.isSelected && it.mappedAccountId.isNullOrBlank() }
+        get() = unmappedTransactionsCount > 0
 
-    val unmappedTransactionsCount: Int
-        get() = transactions.count { it.isSelected && it.mappedAccountId.isNullOrBlank() }
+    fun withDerivedCounts(): ImportWizardUiState = copy(
+        selectedAccounts = accounts.filter { it.isSelected },
+        selectedAccountsCount = accounts.count { it.isSelected },
+        selectedCategoriesCount = categories.count { it.isSelected },
+        newCategoriesCount = categories.count { it.isSelected && it.createAsNew },
+        selectedSubscriptionsCount = subscriptions.count { it.isSelected },
+        selectedTransactionsCount = transactions.count { it.isSelected },
+        unmappedTransactionsCount = transactions.count { it.isSelected && it.mappedAccountId.isNullOrBlank() }
+    )
 }

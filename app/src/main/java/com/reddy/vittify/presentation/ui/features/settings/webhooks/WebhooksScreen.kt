@@ -1,11 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.settings.webhooks
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,46 +8,27 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.CornerBasedShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Webhook
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
-import com.reddy.vittify.R
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,38 +37,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.VittifyCard
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.SectionHeader
-import com.reddy.vittify.presentation.ui.components.toShape
+import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.WebhookLogEntity
 import com.reddy.vittify.data.database.entity.WebhookLogStatus
 import com.reddy.vittify.data.database.entity.WebhookProfileEntity
-import com.reddy.vittify.presentation.ui.icons.Bag
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.Information
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.blue_dark
-import com.reddy.vittify.presentation.ui.theme.blue_light
-import com.reddy.vittify.presentation.ui.theme.green_dark
-import com.reddy.vittify.presentation.ui.theme.green_light
-import com.reddy.vittify.presentation.ui.theme.purple_dark
-import com.reddy.vittify.presentation.ui.theme.purple_light
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyCircularProgress
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitch
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuItem
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private val LogTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("MMM d yyyy, HH:mm", Locale.getDefault())
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebhooksScreen(
     onNavigateBack: () -> Unit,
@@ -100,367 +80,306 @@ fun WebhooksScreen(
     viewModel: WebhooksViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val pinned = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
 
-    Scaffold(
+    VittifyScreenScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.webhooks),
-                scrollBehaviorSmall = pinned,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent { onNavigateBack() } }
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.webhooks),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack
+                ),
+                scrollBehavior = scrollBehavior
             )
         }
-    ) { paddingValues ->
-        Column(
+    ) { contentPadding ->
+        LazyColumn(
             modifier = Modifier
-                .hazeSource(hazeState)
-                .fillMaxWidth()
-                .overScrollVertical()
-                .verticalScroll(state = rememberScrollState())
-                .padding(
-                    start = Dimensions.Padding.content,
-                    end = Dimensions.Padding.content,
-                    top = Dimensions.Padding.content + paddingValues.calculateTopPadding(),
-                    bottom = Dimensions.Padding.content + paddingValues.calculateBottomPadding()
-                ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                .fillMaxSize()
+                .padding(contentPadding),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.compact,
+                bottom = (sizes.fabSize + spacing.hero)
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            SectionHeader(title = stringResource(R.string.byoapi_sync_title))
-            Text(
-                text = stringResource(R.string.byoapi_sync_desc),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Row(
-                    modifier = Modifier.padding(Spacing.md),
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Icon(
-                        imageVector = Iconax.Information,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
+            item(key = "byoapi_intro") {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    VittifySectionHeader(title = stringResource(R.string.byoapi_sync_title))
                     Text(
-                        text = stringResource(R.string.byoapi_sync_warning),
+                        text = stringResource(R.string.byoapi_sync_desc),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            AnimatedVisibility(
-                visible = uiState.message != null,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
-            ) {
-                uiState.message?.let { message ->
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(vertical = Spacing.xs)
-                    )
-                    LaunchedEffect(message) {
-                        kotlinx.coroutines.delay(3000)
-                        viewModel.clearMessage()
-                    }
-                }
-            }
-
-            ListItem(
-                headline = {
-                    Text(
-                        text = stringResource(R.string.sync_now),
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                },
-                supporting = {
-                    Text(
-                        text = stringResource(R.string.sync_now_desc),
-                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                },
-                leading = {
-                    IconBadge(
-                        background = green_light,
-                        tint = green_dark,
-                        icon = Icons.Rounded.PlayArrow
+                    VittifyInlineBanner(
+                        message = stringResource(R.string.byoapi_sync_warning),
+                        tone = VittifyBannerTone.Error,
+                        icon = Icons.Rounded.Info
                     )
-                },
-                trailing = {
-                    if (uiState.isSyncing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp
-                        )
-                    } else {
-                        Icon(
-                            Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                onClick = { if (!uiState.isSyncing) viewModel.syncNow() },
-                shape = ListItemPosition.Single.toShape(),
-                padding = PaddingValues(0.dp)
-            )
-
-            SectionHeader(title = stringResource(R.string.sync_schedule_title))
-            if (uiState.settingsLoaded) {
-                WebhookSyncSettingsCard(
-                    settings = uiState.settings,
-                    onSettingsChange = viewModel::saveSettings
-                )
+                }
             }
 
-            SectionHeader(title = stringResource(R.string.webhook_profiles_title))
-            if (uiState.profiles.isEmpty()) {
-                ListItem(
+            item(key = "flash_message") {
+                AnimatedVisibility(visible = uiState.message != null) {
+                    uiState.message?.let { message ->
+                        LaunchedEffect(message) {
+                            delay(3_000)
+                            viewModel.clearMessage()
+                        }
+                        VittifyInlineBanner(
+                            message = message,
+                            tone = VittifyBannerTone.Info,
+                            onDismiss = viewModel::clearMessage
+                        )
+                    }
+                }
+            }
+
+            item(key = "sync_now") {
+                VittifyListItem(
+                    position = ListItemPosition.Single,
+                    onClick = { if (!uiState.isSyncing) viewModel.syncNow() },
+                    leading = {
+                        VittifyCategoryBadge(
+                            iconSpec = VittifyIconSpec.Vector(Icons.Rounded.PlayArrow),
+                            tone = VittifyBadgeTone.GREEN
+                        )
+                    },
                     headline = {
                         Text(
-                            text = stringResource(R.string.no_webhook_profiles),
+                            text = stringResource(R.string.sync_now),
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Medium
                         )
                     },
                     supporting = {
                         Text(
-                            text = stringResource(R.string.no_webhook_profiles_desc),
+                            text = stringResource(R.string.sync_now_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
-                    leading = {
-                        IconBadge(
-                            background = purple_light,
-                            tint = purple_dark,
-                            icon = Icons.Rounded.Webhook
-                        )
-                    },
                     trailing = {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    shape = ListItemPosition.Single.toShape(),
-                    padding = PaddingValues(0.dp),
-                    onClick = { onNavigateToEditor(null) }
-                )
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(1.5.dp)
-                ) {
-                    uiState.profiles.forEachIndexed { index, profile ->
-                        WebhookProfileCard(
-                            profile = profile,
-                            shape = ListItemPosition.from(index, uiState.profiles.size).toShape(),
-                            onClick = { onNavigateToEditor(profile.id) },
-                            onToggle = { viewModel.toggleProfile(profile, it) },
-                            onEdit = { onNavigateToEditor(profile.id) },
-                            onDelete = { viewModel.deleteProfile(profile.id) }
-                        )
+                        if (uiState.isSyncing) {
+                            VittifyCircularProgress()
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    ListItem(
+                )
+            }
+
+            if (uiState.settingsLoaded) {
+                item(key = "sync_schedule_header") {
+                    VittifySectionHeader(
+                        title = stringResource(R.string.sync_schedule_title),
+                        modifier = Modifier.padding(top = spacing.tight)
+                    )
+                }
+                item(key = "sync_schedule_card") {
+                    WebhookSyncSettingsCard(
+                        settings = uiState.settings,
+                        onSettingsChange = viewModel::saveSettings
+                    )
+                }
+            }
+
+            item(key = "profiles_header") {
+                VittifySectionHeader(
+                    title = stringResource(R.string.webhook_profiles_title),
+                    modifier = Modifier.padding(top = spacing.tight)
+                )
+            }
+
+            if (uiState.profiles.isEmpty()) {
+                item(key = "empty_profiles") {
+                    VittifyListItem(
+                        position = ListItemPosition.Single,
+                        onClick = { onNavigateToEditor(null) },
+                        leading = {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Webhook),
+                                tone = VittifyBadgeTone.PURPLE
+                            )
+                        },
+                        headline = {
+                            Text(
+                                text = stringResource(R.string.no_webhook_profiles),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        supporting = {
+                            Text(
+                                text = stringResource(R.string.no_webhook_profiles_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                }
+            } else {
+                itemsIndexed(
+                    items = uiState.profiles,
+                    key = { _, profile -> "profile_${profile.id}" }
+                ) { index, profile ->
+                    WebhookProfileRow(
+                        profile = profile,
+                        position = ListItemPosition.from(index, uiState.profiles.size + 1),
+                        onClick = { onNavigateToEditor(profile.id) },
+                        onToggle = { viewModel.toggleProfile(profile, it) },
+                        onEdit = { onNavigateToEditor(profile.id) },
+                        onDelete = { viewModel.deleteProfile(profile.id) }
+                    )
+                }
+
+                item(key = "add_webhook_cta") {
+                    VittifyListItem(
+                        position = ListItemPosition.Bottom,
+                        isHighlighted = true,
+                        onClick = { onNavigateToEditor(null) },
+                        leading = {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Add),
+                                tone = VittifyBadgeTone.BLUE
+                            )
+                        },
                         headline = {
                             Text(
                                 text = stringResource(R.string.add_webhook),
                                 style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                fontWeight = FontWeight.SemiBold
                             )
                         },
                         supporting = {
                             Text(
                                 text = stringResource(R.string.create_webhook_desc),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .background(
-                                        color = MaterialTheme.colorScheme.primary,
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Add,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary
-                                )
-                            }
                         },
                         trailing = {
                             Icon(
-                                Icons.Rounded.ChevronRight,
+                                imageVector = Icons.Rounded.ChevronRight,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        onClick = { onNavigateToEditor(null) },
-                        shape = ListItemPosition.Single.toShape(),
-                        listColor = MaterialTheme.colorScheme.primaryContainer,
-                        padding = PaddingValues(0.dp)
+                        }
                     )
                 }
             }
 
-
-
-            SectionHeader(
-                title = stringResource(R.string.delivery_logs_title),
-                action = {
-                    if (uiState.logs.isNotEmpty()) {
-                        Text(
-                            text = "${uiState.logs.size} / 100",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            item(key = "delivery_logs_header") {
+                VittifySectionHeader(
+                    title = stringResource(R.string.delivery_logs_title),
+                    modifier = Modifier.padding(top = spacing.tight),
+                    trailingContent = if (uiState.logs.isNotEmpty()) {
+                        {
+                            Text(
+                                text = "${uiState.logs.size} / 100",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        null
                     }
-                }
-            )
-            if (uiState.logs.isEmpty()) {
-                ListItem(
-                    headline = {
-                        Text(
-                            text = stringResource(R.string.no_deliveries_yet),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    supporting = {
-                        Text(
-                            text = stringResource(R.string.no_deliveries_yet_desc),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    leading = {
-                        IconBadge(
-                            background = blue_light,
-                            tint = blue_dark,
-                            icon = Icons.Rounded.History
-                        )
-                    },
-                    shape = ListItemPosition.Single.toShape(),
-                    padding = PaddingValues(0.dp)
                 )
+            }
+
+            if (uiState.logs.isEmpty()) {
+                item(key = "empty_logs") {
+                    VittifyListItem(
+                        position = ListItemPosition.Single,
+                        leading = {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.History),
+                                tone = VittifyBadgeTone.BLUE
+                            )
+                        },
+                        headline = {
+                            Text(
+                                text = stringResource(R.string.no_deliveries_yet),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                        },
+                        supporting = {
+                            Text(
+                                text = stringResource(R.string.no_deliveries_yet_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                }
             } else {
-                DeliveryLogsList(logs = uiState.logs)
+                itemsIndexed(
+                    items = uiState.logs,
+                    key = { _, log -> "log_${log.id}" }
+                ) { index, log ->
+                    DeliveryLogItem(
+                        log = log,
+                        position = ListItemPosition.from(index, uiState.logs.size)
+                    )
+                }
             }
         }
     }
 }
 
-@Composable
-private fun IconBadge(
-    background: androidx.compose.ui.graphics.Color,
-    tint: androidx.compose.ui.graphics.Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector
-) {
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .background(color = background, shape = CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = tint)
-    }
-}
-
-@Composable
-private fun DataTypeChip(label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(VittifyShapes.pill)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WebhookProfileCard(
+private fun WebhookProfileRow(
     profile: WebhookProfileEntity,
-    shape: CornerBasedShape? = null,
+    position: ListItemPosition,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
     var showMenu by remember { mutableStateOf(false) }
 
-    VittifyCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = shape,
-        onClick = onClick
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(
-                        color = purple_light.copy(alpha = 0.6f),
-                        shape = VittifyShapes.input
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Webhook,
-                    contentDescription = null,
-                    tint = purple_dark,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = profile.name.ifBlank { stringResource(R.string.untitled_webhook) },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+    VittifyListItem(
+        position = position,
+        isHighlighted = profile.enabled,
+        onClick = onClick,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Webhook),
+                tone = VittifyBadgeTone.PURPLE
+            )
+        },
+        headline = {
+            Text(
+                text = profile.name.ifBlank { stringResource(R.string.untitled_webhook) },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supporting = {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
                 Text(
                     text = profile.url,
                     style = MaterialTheme.typography.bodySmall,
@@ -468,193 +387,143 @@ private fun WebhookProfileCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
 
-            Box {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(
-                        Icons.Rounded.MoreVert,
-                        contentDescription = stringResource(R.string.more_options_desc),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit_webhook)) },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Edit, contentDescription = null)
-                        },
-                        onClick = {
-                            showMenu = false
-                            onEdit()
+                if (profile.dataTypes.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.micro),
+                        verticalArrangement = Arrangement.spacedBy(spacing.micro),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        profile.dataTypes.forEach { dataType ->
+                            val localizedType = when (dataType.uppercase()) {
+                                "SUMMARY" -> stringResource(R.string.datatype_summary)
+                                "TRANSACTIONS" -> stringResource(R.string.datatype_transactions)
+                                "BUDGETS" -> stringResource(R.string.datatype_budgets)
+                                "ACCOUNTS" -> stringResource(R.string.datatype_accounts)
+                                "SUBSCRIPTIONS" -> stringResource(R.string.datatype_subscriptions)
+                                else -> dataType.lowercase()
+                            }
+                            VittifyChip(
+                                label = localizedType,
+                                variant = VittifyChipVariant.StatusTag,
+                                compact = true,
+                                onClick = onClick
+                            )
                         }
-                    )
-                    HorizontalDivider(
-                        thickness = 1.5.dp,
-                        color = MaterialTheme.colorScheme.surface
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.delete)) },
-                        leadingIcon = {
-                            Icon(Iconax.Bag, contentDescription = null)
-                        },
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        },
-                        colors = MenuDefaults.itemColors(
-                            textColor = MaterialTheme.colorScheme.error,
-                            leadingIconColor = MaterialTheme.colorScheme.error
-                        )
-                    )
-                }
-            }
-
-            Switch(
-                checked = profile.enabled,
-                onCheckedChange = onToggle
-            )
-        }
-
-        if (profile.dataTypes.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(Spacing.sm))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                profile.dataTypes.forEach { dataType ->
-                    val localizedType = when (dataType.uppercase()) {
-                        "SUMMARY" -> stringResource(R.string.datatype_summary)
-                        "TRANSACTIONS" -> stringResource(R.string.datatype_transactions)
-                        "BUDGETS" -> stringResource(R.string.datatype_budgets)
-                        "ACCOUNTS" -> stringResource(R.string.datatype_accounts)
-                        "SUBSCRIPTIONS" -> stringResource(R.string.datatype_subscriptions)
-                        else -> dataType.lowercase()
                     }
-                    DataTypeChip(label = localizedType, onClick = onClick)
+                }
+
+                profile.lastError?.let { err ->
+                    Text(
+                        text = stringResource(R.string.latest_error_format, err),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
-        }
-
-        if (profile.lastError != null) {
-            Spacer(modifier = Modifier.height(Spacing.sm))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Rounded.History,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.error
-                )
-                Text(
-                    text = stringResource(R.string.latest_error_format, profile.lastError),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeliveryLogsList(logs: List<WebhookLogEntity>) {
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(400.dp)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        itemsIndexed(items = logs, key = { _, log -> log.id }) { index, log ->
-            DeliveryLogRow(log)
-            if (index < logs.lastIndex) {
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeliveryLogRow(log: WebhookLogEntity) {
-    val (bg, fg) = when (log.status) {
-        WebhookLogStatus.SUCCESS -> green_light to green_dark
-        WebhookLogStatus.FAILURE ->
-            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Spacing.md, vertical = Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .background(color = bg, shape = CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.History,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
+        },
+        trailing = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+            ) {
+                Box {
+                    VittifyIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(R.string.more_options_desc),
+                        onClick = { showMenu = true },
+                        compactWidth = true,
+                        iconSizeOverride = sizes.iconMd
+                    )
+                    VittifyDropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false }
+                    ) {
+                        VittifyDropdownMenuItem(
+                            text = stringResource(R.string.edit_webhook),
+                            leadingIcon = Icons.Rounded.Edit,
+                            position = ListItemPosition.Top,
+                            onClick = {
+                                showMenu = false
+                                onEdit()
+                            }
+                        )
+                        VittifyDropdownMenuItem(
+                            text = stringResource(R.string.delete),
+                            leadingIcon = Icons.Rounded.Delete,
+                            position = ListItemPosition.Bottom,
+                            isDestructive = true,
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            }
+                        )
+                    }
+                }
+                VittifySwitch(
+                    checked = profile.enabled,
+                    onCheckedChange = onToggle
+                )
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeliveryLogItem(
+    log: WebhookLogEntity,
+    position: ListItemPosition
+) {
+    val semanticColors = VittifyTheme.colors
+    val isSuccess = log.status == WebhookLogStatus.SUCCESS
+    val statusColor = if (isSuccess) semanticColors.income else semanticColors.expense
+
+    VittifyListItem(
+        position = position,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.History),
+                tone = if (isSuccess) VittifyBadgeTone.GREEN else VittifyBadgeTone.RED
+            )
+        },
+        headline = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(VittifyTheme.spacing.tight)
             ) {
                 Text(
                     text = log.profileName,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Text(
-                    text = "•",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
                     text = log.status.name,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = statusColor
                 )
             }
-            Text(
-                text = "${log.syncReason.name.lowercase()} • ${log.message}",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = log.createdAt.format(LogTimeFormatter),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        },
+        supporting = {
+            Column(verticalArrangement = Arrangement.spacedBy(VittifyTheme.spacing.micro)) {
+                Text(
+                    text = "${log.syncReason.name.lowercase()} • ${log.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = log.createdAt.format(LogTimeFormatter),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
-    }
+    )
 }
-
-private val LogTimeFormatter: java.time.format.DateTimeFormatter =
-    java.time.format.DateTimeFormatter.ofPattern("MMM d yyyy, HH:mm", java.util.Locale.getDefault())

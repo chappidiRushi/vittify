@@ -64,10 +64,22 @@ constructor(
             } else null
         }
 
+        val resolvedTargetAccountId = if (type == TransactionType.TRANSFER) {
+            when {
+                !targetAccountBankName.isNullOrBlank() && !targetAccountLast4.isNullOrBlank() ->
+                    accountBalanceRepository.getLatestBalance(targetAccountBankName, targetAccountLast4)?.id
+                !targetAccountLast4.isNullOrBlank() ->
+                    accountBalanceRepository.getAccountByLast4(targetAccountLast4)?.id
+                else -> null
+            }
+        } else null
+
         // Create the transaction entity
         val transaction =
                 TransactionEntity(
                         accountId = resolvedAccountId,
+                        fromAccountId = resolvedAccountId,
+                        toAccountId = resolvedTargetAccountId,
                         amount = amount,
                         merchantName = merchant,
                         category = category,

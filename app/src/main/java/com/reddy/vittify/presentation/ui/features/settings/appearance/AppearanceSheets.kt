@@ -1,41 +1,73 @@
 package com.reddy.vittify.presentation.ui.features.settings.appearance
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BlurCircular
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Gradient
+import androidx.compose.material.icons.rounded.Grain
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Waves
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.R
 import com.reddy.vittify.data.preferences.AccentColor
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.theme.*
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySlider
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 
-/**
- * Bottom Sheet for picking from all 24 curated themes.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CuratedPalettesSheet(
@@ -45,31 +77,37 @@ fun CuratedPalettesSheet(
     onAccentSelected: (AccentColor) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptic = rememberAppHapticFeedback()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = VittifyShapes.bottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                width = 32.dp,
-                height = 4.dp,
-                shape = CircleShape
+    val paletteEntries = remember(isDark) {
+        AccentColor.entries.map { accent ->
+            Triple(
+                accent,
+                getAccentThemeName(accent),
+                Triple(
+                    getAccentColorForDisplay(accent, isDark),
+                    getSecondaryColorForDisplay(accent, isDark),
+                    getTertiaryColorForDisplay(accent, isDark)
+                )
             )
         }
+    }
+
+    VittifyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                .padding(horizontal = spacing.standard, vertical = spacing.tight),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xs)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "Curated Palettes",
                     style = MaterialTheme.typography.titleLarge,
@@ -77,90 +115,74 @@ fun CuratedPalettesSheet(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Choose from 24 harmonious Material 3 themes",
+                    text = "Choose from ${paletteEntries.size} harmonious Material 3 themes",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Column(
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 440.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                    .heightIn(max = sizes.toastMaxWidth),
+                verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+                contentPadding = PaddingValues(bottom = spacing.standard)
             ) {
-                AccentColor.entries.forEachIndexed { index, accent ->
+                itemsIndexed(
+                    items = paletteEntries,
+                    key = { _, (accent, _, _) -> accent.name }
+                ) { index, (accent, name, swatchColors) ->
                     val isSelected = selectedAccent == accent
-                    val position = ListItemPosition.from(index, AccentColor.entries.size)
-                    val shape = position.toShape()
-                    val name = getAccentThemeName(accent)
-                    val primaryColor = getAccentColorForDisplay(accent, isDark)
-                    val secondaryColor = getSecondaryColorForDisplay(accent, isDark)
-                    val tertiaryColor = getTertiaryColorForDisplay(accent, isDark)
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.click()
-                                onAccentSelected(accent)
-                            },
-                        shape = shape,
-                        color = if (isSelected) primaryColor.copy(alpha = 0.12f)
-                                else MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.md, vertical = Spacing.sm + 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                            ) {
-                                Row(
+                    val (primarySwatch, secondarySwatch, tertiarySwatch) = swatchColors
+                    VittifyListItem(
+                        position = ListItemPosition.from(index, paletteEntries.size),
+                        isHighlighted = isSelected,
+                        onClick = { onAccentSelected(accent) },
+                        leading = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                                Box(
                                     modifier = Modifier
-                                        .width(52.dp)
-                                        .height(28.dp)
-                                        .clip(VittifyShapes.scaled(6.dp)),
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Box(modifier = Modifier.weight(1.5f).fillMaxHeight().background(primaryColor))
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(secondaryColor))
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(tertiaryColor))
-                                }
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) primaryColor else MaterialTheme.colorScheme.onSurface
+                                        .size(sizes.iconMd)
+                                        .clip(shapes.pill)
+                                        .background(primarySwatch)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.iconMd)
+                                        .clip(shapes.pill)
+                                        .background(secondarySwatch)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.iconMd)
+                                        .clip(shapes.pill)
+                                        .background(tertiarySwatch)
                                 )
                             }
+                        },
+                        headline = {
+                            Text(
+                                text = name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        trailing = {
                             if (isSelected) {
                                 Icon(
-                                    Icons.Rounded.Check,
+                                    imageVector = Icons.Rounded.Check,
                                     contentDescription = "Selected",
-                                    tint = primaryColor,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = primarySwatch
                                 )
                             }
                         }
-                    }
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * Bottom sheet for configuring animated background style & intensity.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackgroundEffectsSheet(
@@ -171,47 +193,40 @@ fun BackgroundEffectsSheet(
     onOpacityChanged: (Float) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptic = rememberAppHapticFeedback()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
 
-    val styles = listOf(
-        Triple("WAVY", R.string.bg_style_wavy, Icons.Rounded.Waves),
-        Triple("RINGS", R.string.bg_style_rings, Icons.Rounded.BlurCircular),
-        Triple("PARTICLES", R.string.bg_style_particles, Icons.Rounded.Grain),
-        Triple("SHOOTING_STARS", R.string.bg_style_shooting_stars, Icons.Rounded.AutoAwesome),
-        Triple("SPACE", R.string.bg_style_space, Icons.Default.DarkMode),
-        Triple("CONSTELLATION", R.string.bg_style_constellation, Icons.Rounded.Hub),
-        Triple("RIPPLES", R.string.bg_style_ripples, Icons.Rounded.WaterDrop),
-        Triple("AURORA", R.string.bg_style_aurora, Icons.Rounded.Gradient)
-    )
+    val styles = remember {
+        listOf(
+            Triple("WAVY", R.string.bg_style_wavy, Icons.Rounded.Waves),
+            Triple("RINGS", R.string.bg_style_rings, Icons.Rounded.BlurCircular),
+            Triple("PARTICLES", R.string.bg_style_particles, Icons.Rounded.Grain),
+            Triple("SHOOTING_STARS", R.string.bg_style_shooting_stars, Icons.Rounded.AutoAwesome),
+            Triple("SPACE", R.string.bg_style_space, Icons.Rounded.DarkMode),
+            Triple("CONSTELLATION", R.string.bg_style_constellation, Icons.Rounded.Hub),
+            Triple("RIPPLES", R.string.bg_style_ripples, Icons.Rounded.WaterDrop),
+            Triple("AURORA", R.string.bg_style_aurora, Icons.Rounded.Gradient)
+        )
+    }
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = VittifyShapes.bottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                width = 32.dp,
-                height = 4.dp,
-                shape = CircleShape
-            )
-        }
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                .padding(horizontal = spacing.standard, vertical = spacing.tight),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xs)
-            ) {
+            Column {
                 Text(
-                    text = "Background Effects",
+                    text = "Background Visuals",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = stringResource(R.string.background_style_desc),
@@ -220,128 +235,63 @@ fun BackgroundEffectsSheet(
                 )
             }
 
-            // Grouped style selector list
-            Column(
+            DebouncedTokenSlider(
+                title = stringResource(R.string.background_opacity),
+                value = opacity,
+                valueRange = 0.10f..1.00f,
+                resetValue = 0.90f,
+                valueFormatter = { "${(it * 100).roundToInt()}%" },
+                onValueCommitted = onOpacityChanged
+            )
+
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 340.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                    .heightIn(max = sizes.toastMaxWidth),
+                verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+                contentPadding = PaddingValues(bottom = spacing.standard)
             ) {
-                styles.forEachIndexed { index, (key, labelRes, icon) ->
-                    val isSelected = currentStyle == key
-                    val position = ListItemPosition.from(index, styles.size)
-                    val shape = position.toShape()
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.click()
-                                onStyleSelected(key)
-                            },
-                        shape = shape,
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.md, vertical = Spacing.sm + 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
-                                            else MaterialTheme.colorScheme.surfaceContainerHigh
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = null,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(labelRes),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                            }
+                itemsIndexed(
+                    items = styles,
+                    key = { _, (id, _, _) -> id }
+                ) { index, (styleId, labelRes, icon) ->
+                    val isSelected = currentStyle == styleId
+                    VittifyListItem(
+                        position = ListItemPosition.from(index, styles.size),
+                        isHighlighted = isSelected,
+                        onClick = { onStyleSelected(styleId) },
+                        leading = {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(icon),
+                                tone = if (isSelected) VittifyBadgeTone.BLUE else VittifyBadgeTone.NEUTRAL,
+                                badgeShape = VittifyBadgeShape.Squircle,
+                                badgeSize = sizes.avatarSm,
+                                iconSize = sizes.iconMd
+                            )
+                        },
+                        headline = {
+                            Text(
+                                text = stringResource(labelRes),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        trailing = {
                             if (isSelected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
-                    }
-                }
-            }
-
-            // Opacity slider card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(VittifyShapes.input)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(
-                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-                        VittifyShapes.input
-                    )
-                    .padding(Spacing.md)
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(R.string.background_opacity),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "${(opacity * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Slider(
-                        value = opacity,
-                        onValueChange = onOpacityChanged,
-                        valueRange = 0.10f..1.00f,
-                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(Spacing.md))
         }
     }
 }
 
-/**
- * Bottom Sheet for deep Surface & Geometry token tuning.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SurfaceGeometrySheet(
@@ -351,391 +301,309 @@ fun SurfaceGeometrySheet(
     borderOpacity: Float,
     cornerRadiusScale: Float,
     paddingScale: Float,
+    shadowScale: Float,
     onSurfaceOpacityChange: (Float) -> Unit,
     onBorderThicknessChange: (Float) -> Unit,
     onBorderOpacityChange: (Float) -> Unit,
     onCornerRadiusScaleChange: (Float) -> Unit,
     onPaddingScaleChange: (Float) -> Unit,
+    onShadowScaleChange: (Float) -> Unit,
     onResetDefaults: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptic = rememberAppHapticFeedback()
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
+    val thicknessPresets = remember { listOf(0.0f, 0.5f, 1.0f, 1.5f, 2.0f) }
+    val cornerPresets = remember {
+        listOf(
+            "Sharp" to 0.00f,
+            "Subtle" to 0.50f,
+            "Compact" to 0.75f,
+            "Standard" to 1.00f,
+            "Expressive" to 1.25f,
+            "Playful" to 1.50f
+        )
+    }
+    val paddingPresets = remember {
+        listOf(
+            "Compact" to 0.75f,
+            "Standard" to 1.00f,
+            "Relaxed" to 1.25f,
+            "Spacious" to 1.50f
+        )
+    }
+    val shadowPresets = remember {
+        listOf(
+            "None" to 0.00f,
+            "Subtle" to 0.50f,
+            "Medium" to 1.00f,
+            "Elevated" to 1.50f,
+            "Deep" to 2.00f
+        )
+    }
+
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = VittifyShapes.bottomSheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                width = 32.dp,
-                height = 4.dp,
-                shape = CircleShape
-            )
-        }
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-            verticalArrangement = Arrangement.spacedBy(Spacing.md)
+                .padding(horizontal = spacing.standard, vertical = spacing.tight),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xs)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Geometry & Surface Tokens",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Fine-tune container opacity, squircle radii, and borders",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Surface & Geometry",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Fine-tune container opacity, shadows, squircle radii, and borders",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                VittifyButton(
+                    text = "Reset",
+                    variant = VittifyButtonVariant.Tonal,
+                    size = VittifyButtonSize.Compact,
+                    leadingIcon = Icons.Rounded.RestartAlt,
+                    onClick = onResetDefaults
                 )
             }
 
-            // Live preview card inside sheet
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(VittifyShapes.hero)
-                    .background(VittifySurface.platterCardColor())
-                    .then(
-                        VittifySurface.platterBorder()?.let { Modifier.border(it, VittifyShapes.hero) } ?: Modifier
-                    )
-                    .padding(Spacing.md)
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.hero,
+                containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Live Platter Preview",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Opacity: ${(surfaceOpacity * 100).toInt()}% • Border: ${String.format(java.util.Locale.US, "%.1f", borderThickness)}dp",
+                            text = "Opacity: ${(surfaceOpacity * 100).roundToInt()}% • Border: ${((borderThickness * 10f).roundToInt() / 10f)}dp • Shadow: ${((shadowScale * 100f).roundToInt() / 100f)}x",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(VittifyShapes.button)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                    ) {
-                        Text(
-                            text = "CTA",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    VittifyButton(
+                        text = "CTA",
+                        variant = VittifyButtonVariant.Primary,
+                        size = VittifyButtonSize.Compact,
+                        onClick = {}
+                    )
                 }
             }
 
-            // 5 Token Controls Platter
-            Column(
+            VittifyPlatter(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
-                // 1. Surface Opacity
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ListItemPosition.Top.toShape(),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.md)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Surface Opacity",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${(surfaceOpacity * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Slider(
-                            value = surfaceOpacity,
-                            onValueChange = onSurfaceOpacityChange,
-                            valueRange = 0.40f..1.00f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
+                DebouncedTokenSlider(
+                    title = "Surface Opacity",
+                    value = surfaceOpacity,
+                    valueRange = 0.40f..1.00f,
+                    resetValue = 1.00f,
+                    valueFormatter = { "${(it * 100).roundToInt()}%" },
+                    onValueCommitted = onSurfaceOpacityChange
+                )
+            }
 
-                // 2. Border Thickness
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ListItemPosition.Middle.toShape(),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    Text(
+                        text = "Border Thickness",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(Spacing.md)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Border Thickness",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
+                        thicknessPresets.forEach { preset ->
+                            VittifyChip(
+                                label = if (preset == 0f) "None" else "${preset}dp",
+                                variant = VittifyChipVariant.Filter,
+                                selected = abs(borderThickness - preset) < 0.05f,
+                                onClick = { onBorderThicknessChange(preset) }
                             )
-                            Text(
-                                text = if (borderThickness <= 0f) "None" else "${String.format(java.util.Locale.US, "%.1f", borderThickness)} dp",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        val thicknessPresets = listOf(0.0f, 0.5f, 1.0f, 1.5f, 2.0f)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            thicknessPresets.forEach { thickness ->
-                                val isSelected = kotlin.math.abs(borderThickness - thickness) < 0.1f
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        haptic.click()
-                                        onBorderThicknessChange(thickness)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = if (thickness == 0f) "None" else "${thickness}dp",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
                         }
                     }
+                    DebouncedTokenSlider(
+                        title = "Border Opacity",
+                        value = borderOpacity,
+                        valueRange = 0.00f..1.00f,
+                        resetValue = 0.15f,
+                        valueFormatter = { "${(it * 100).roundToInt()}%" },
+                        onValueCommitted = onBorderOpacityChange
+                    )
                 }
+            }
 
-                // 3. Border Opacity
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ListItemPosition.Middle.toShape(),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    DebouncedTokenSlider(
+                        title = "Corner Radius Scale",
+                        value = cornerRadiusScale,
+                        valueRange = 0.00f..1.50f,
+                        resetValue = 0.50f,
+                        valueFormatter = { "${((it * 100f).roundToInt() / 100f)}x" },
+                        onValueCommitted = onCornerRadiusScaleChange
+                    )
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(Spacing.md)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Border Opacity",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${(borderOpacity * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                        cornerPresets.forEach { (label, preset) ->
+                            VittifyChip(
+                                label = label,
+                                variant = VittifyChipVariant.Filter,
+                                selected = abs(cornerRadiusScale - preset) < 0.05f,
+                                onClick = { onCornerRadiusScaleChange(preset) }
                             )
                         }
-                        Slider(
-                            value = borderOpacity,
-                            onValueChange = onBorderOpacityChange,
-                            valueRange = 0.00f..0.50f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // 4. Corner Radius
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ListItemPosition.Middle.toShape(),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.md)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Corner Radius Scale",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = if (cornerRadiusScale <= 0.02f) "0 (Sharp)" else "${String.format(java.util.Locale.US, "%.2f", cornerRadiusScale)}x",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        val cornerPresets = listOf(
-                            "Sharp" to 0.00f,
-                            "Compact" to 0.75f,
-                            "Standard" to 1.00f,
-                            "Expressive" to 1.25f,
-                            "Playful" to 1.50f
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            cornerPresets.forEach { (label, scale) ->
-                                val isSelected = kotlin.math.abs(cornerRadiusScale - scale) < 0.08f
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        haptic.click()
-                                        onCornerRadiusScaleChange(scale)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        Slider(
-                            value = cornerRadiusScale,
-                            onValueChange = onCornerRadiusScaleChange,
-                            valueRange = 0.00f..1.50f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // 5. Padding Scale
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ListItemPosition.Bottom.toShape(),
-                    color = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.md)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Padding Scale",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "${String.format(java.util.Locale.US, "%.2f", paddingScale)}x",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        val paddingPresets = listOf(
-                            "Compact" to 0.75f,
-                            "Standard" to 1.00f,
-                            "Relaxed" to 1.25f,
-                            "Spacious" to 1.50f
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            paddingPresets.forEach { (label, scale) ->
-                                val isSelected = kotlin.math.abs(paddingScale - scale) < 0.08f
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        haptic.click()
-                                        onPaddingScaleChange(scale)
-                                    },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        Slider(
-                            value = paddingScale,
-                            onValueChange = onPaddingScaleChange,
-                            valueRange = 0.00f..1.75f,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }
 
-            // Reset Button
-            Button(
-                onClick = {
-                    haptic.click()
-                    onResetDefaults()
-                }, 
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .springPress(0.96f),
-                shape = VittifyShapes.button,
-                colors = ButtonDefaults.filledTonalButtonColors()
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
-                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(Spacing.xs))
-                Text(text = "Reset Geometry to Default")
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    DebouncedTokenSlider(
+                        title = "Spacing Scale",
+                        value = paddingScale,
+                        valueRange = 0.00f..1.75f,
+                        resetValue = 1.00f,
+                        valueFormatter = { "${((it * 100f).roundToInt() / 100f)}x" },
+                        onValueCommitted = onPaddingScaleChange
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        paddingPresets.forEach { (label, preset) ->
+                            VittifyChip(
+                                label = label,
+                                variant = VittifyChipVariant.Filter,
+                                selected = abs(paddingScale - preset) < 0.05f,
+                                onClick = { onPaddingScaleChange(preset) }
+                            )
+                        }
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.md))
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    DebouncedTokenSlider(
+                        title = "Shadow Depth",
+                        value = shadowScale,
+                        valueRange = 0.00f..2.00f,
+                        resetValue = 1.00f,
+                        valueFormatter = { "${((it * 100f).roundToInt() / 100f)}x" },
+                        onValueCommitted = onShadowScaleChange
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        shadowPresets.forEach { (label, preset) ->
+                            VittifyChip(
+                                label = label,
+                                variant = VittifyChipVariant.Filter,
+                                selected = abs(shadowScale - preset) < 0.05f,
+                                onClick = { onShadowScaleChange(preset) }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, FlowPreview::class)
+@Composable
+private fun DebouncedTokenSlider(
+    title: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    resetValue: Float,
+    valueFormatter: (Float) -> String,
+    onValueCommitted: (Float) -> Unit
+) {
+    val sliderState = rememberSliderState(
+        value = value,
+        valueRange = valueRange
+    )
+    var lastCommitted by remember { mutableFloatStateOf(value) }
+
+    LaunchedEffect(value) {
+        if (abs(sliderState.value - value) > 0.002f) {
+            sliderState.value = value
+            lastCommitted = value
+        }
+    }
+
+    LaunchedEffect(sliderState) {
+        snapshotFlow { sliderState.value }
+            .distinctUntilChanged()
+            .debounce(80)
+            .collect { latest ->
+                if (abs(latest - lastCommitted) > 0.002f) {
+                    lastCommitted = latest
+                    onValueCommitted(latest)
+                }
+            }
+    }
+
+    VittifySlider(
+        title = title,
+        state = sliderState,
+        resetValue = resetValue,
+        valueFormatter = valueFormatter
+    )
+}

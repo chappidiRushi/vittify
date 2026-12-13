@@ -1,9 +1,12 @@
 package com.reddy.vittify.presentation.ui.features.settings.sanitization
 
-import androidx.annotation.StringRes
-import com.reddy.vittify.R
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.model.DataHealthAudit
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableSet
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.persistentSetOf
 
 enum class SanitizationTab(val title: String) {
     OVERVIEW("Overview"),
@@ -14,6 +17,7 @@ enum class SanitizationTab(val title: String) {
     SYSTEM("System & Junk")
 }
 
+@Immutable
 data class DataSanitizationUiState(
     val isLoading: Boolean = true,
     val isScanning: Boolean = false,
@@ -26,14 +30,11 @@ data class DataSanitizationUiState(
     val isCoupleTrackingEnabled: Boolean = false,
     val userMessage: String? = null,
     val errorMessage: String? = null,
-
-    // Archived Transactions Tab State
     val archivedSearchQuery: String = "",
     val isArchivedSelectionMode: Boolean = false,
-    val archivedSelectedIds: Set<Long> = emptySet(),
-    val archivedTransactions: List<TransactionEntity> = emptyList(),
-    val allArchivedTransactions: List<TransactionEntity> = emptyList(),
+    val archivedSelectedIds: ImmutableSet<Long> = persistentSetOf(),
+    val archivedTransactions: ImmutableList<TransactionEntity> = persistentListOf(),
+    val allArchivedTransactions: ImmutableList<TransactionEntity> = persistentListOf(),
     val autoDeleteArchivedEnabled: Boolean = false,
-    val autoDeleteArchivedDays: Int = 30,
-    val lastRestoredTransactions: List<TransactionEntity>? = null
+    val autoDeleteArchivedDays: Int = 30
 )

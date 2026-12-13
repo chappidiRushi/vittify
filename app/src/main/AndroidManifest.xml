@@ -9,6 +9,9 @@
     <!-- Notification permission for Android 13+ -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Overlay permission for launching transaction popup from background -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Alarm permissions -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -371,6 +374,16 @@
             android:theme="@style/Theme.Vittify.Transparent"
             android:exported="false"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
+        <!-- Transparent overlay activity for reviewing incoming transaction messages -->
+        <activity
+            android:name=".presentation.ui.features.transactions.popup.TransactionPopupActivity"
+            android:theme="@style/Theme.Vittify.Transparent"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize" />
     </application>
 
 </manifest>

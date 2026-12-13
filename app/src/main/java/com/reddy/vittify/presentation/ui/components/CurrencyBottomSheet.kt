@@ -1,55 +1,91 @@
 package com.reddy.vittify.presentation.ui.components
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.*
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.MarqueeAnimationMode
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.reddy.vittify.R
 import com.reddy.vittify.data.currency.model.CurrencyConversion
 import com.reddy.vittify.data.model.Currency
 import com.reddy.vittify.presentation.accounts.CurrencyViewModel
-import com.reddy.vittify.presentation.effects.BlurredAnimatedVisibility
 import com.reddy.vittify.presentation.effects.rememberOverscrollFlingBehavior
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.icons.CloseCircle
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.inputs.VittifySearchBar
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Information
-import com.reddy.vittify.presentation.ui.icons.Search
-import com.reddy.vittify.presentation.ui.theme.Spacing
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifySurface
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class,
-    ExperimentalMaterial3ExpressiveApi::class
-)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CurrencyBottomSheet(
     selectedCurrency: String,
@@ -58,413 +94,252 @@ fun CurrencyBottomSheet(
     viewModel: CurrencyViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    var searchQuery by remember { mutableStateOf(TextFieldValue("")) }
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+
+    var searchQuery by remember { mutableStateOf("") }
     var showAllCurrencies by rememberSaveable { mutableStateOf(false) }
     var showExchangeRateInfo by rememberSaveable { mutableStateOf(false) }
     var showExchangeRateSheet by rememberSaveable { mutableStateOf(false) }
     var showAddCustomCurrencySheet by rememberSaveable { mutableStateOf(false) }
-    
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val exchangeRatesSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-        sheetState = sheetState,
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        title = "Currencies",
+        sheetState = sheetState,
+        footerContent = {
+            VittifyButton(
+                text = stringResource(R.string.add_custom_currency),
+                onClick = { showAddCustomCurrencySheet = true },
+                leadingIcon = Icons.Default.Add,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     ) {
-        Box(
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.standard),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
+            VittifySearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = "Search currencies...",
+                trailingContent = if (searchQuery.isEmpty()) {
+                    {
+                        VittifyIconButton(
+                            icon = Iconax.Information,
+                            contentDescription = "Exchange rate info",
+                            onClick = { showExchangeRateInfo = true },
+                            variant = VittifyIconButtonVariant.Standard
+                        )
+                    }
+                } else {
+                    null
+                }
+            )
+
             Column(
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-            ) {
-                Text(
-                    text = "Currencies",
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .padding(bottom = 16.dp)
-                        .fillMaxWidth()
-                )
-
-                // Search Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SearchBarBox(
-                        searchQuery = searchQuery,
-                        onSearchQueryChange = { searchQuery = it },
-                        label = { Text("Search currencies...") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Iconax.Search,
-                                contentDescription = "Search",
-                                tint = MaterialTheme.colorScheme.onSurface.copy(0.5f)
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.text.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = TextFieldValue("") }) {
-                                    Icon(
-                                        imageVector = Iconax.CloseCircle,
-                                        contentDescription = "Clear",
-                                        tint = MaterialTheme.colorScheme.onSurface.copy(0.5f)
-                                    )
-                                }
-                            } else {
-                                IconButton(onClick = { showExchangeRateInfo = true }) {
-                                    Icon(
-                                        imageVector = Iconax.Information,
-                                        contentDescription = "Info",
-                                        tint = MaterialTheme.colorScheme.onSurface.copy(0.5f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier.padding(horizontal = Spacing.md).padding(bottom = 16.dp)
+                    .verticalScroll(
+                        state = scrollState,
+                        flingBehavior = rememberOverscrollFlingBehavior { scrollState }
                     )
+            ) {
+                val sourceCurrencies =
+                    (if (uiState.currencies.isNotEmpty()) uiState.currencies else Currency.SUPPORTED_CURRENCIES)
+                        .sortedBy { it.name }
+                val filteredCurrencies = sourceCurrencies.filter {
+                    it.code.contains(searchQuery, ignoreCase = true) ||
+                        it.name.contains(searchQuery, ignoreCase = true) ||
+                        it.symbol.contains(searchQuery, ignoreCase = true)
                 }
 
-
-                // Scrollable List Content
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(
-                            state = scrollState,
-                            flingBehavior = rememberOverscrollFlingBehavior { scrollState }
-                        )
-                ) {
-                    val sourceCurrencies =
-                        (if (uiState.currencies.isNotEmpty()) uiState.currencies else Currency.SUPPORTED_CURRENCIES)
-                            .sortedBy { it.name }
-                    val filteredCurrencies = sourceCurrencies.filter {
-                        it.code.contains(searchQuery.text, ignoreCase = true) ||
-                                it.name.contains(searchQuery.text, ignoreCase = true) ||
-                                it.symbol.contains(searchQuery.text, ignoreCase = true)
-                    }
-
-                    if (filteredCurrencies.isEmpty()) {
-                        Text(
-                            text = "Currency not available",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 16.dp)
-                        )
-                    } else {
-                        // Display currencies in a FlowRow
-                        val displayedCurrencies =
-                            if (showAllCurrencies || searchQuery.text.isNotEmpty()) {
-                                filteredCurrencies
-                            } else {
-                                filteredCurrencies.filter { currency ->
-                                    Currency.POPULAR_CURRENCY_CODES.contains(currency.code)
-                                }.take(15)
-                            }
-
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth().clip(com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(Dimensions.Radius.md)),
-                            maxItemsInEachRow = 3,
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            displayedCurrencies.forEach { currency ->
-                                CurrencyCard(
-                                    currency = currency,
-                                    isSelected = currency.code.equals(
-                                        selectedCurrency,
-                                        ignoreCase = true
-                                    ),
-                                    onCurrencyCardClick = {
-                                        scope.launch { sheetState.hide() }
-                                            .invokeOnCompletion {
-                                                if (!sheetState.isVisible) {
-                                                    onCurrencySelected(currency.code)
-                                                }
-                                            }
-                                    }
-                                )
-                            }
-                        }
-
-                        // View All Currencies button
-                        if (!showAllCurrencies && searchQuery.text.isEmpty() && filteredCurrencies.size > 15) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                TextButton(
-                                    onClick = { showAllCurrencies = true },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color.Transparent,
-                                        contentColor = MaterialTheme.colorScheme.inverseSurface.copy(
-                                            0.5f
-                                        )
-                                    ),
-                                    shapes = ButtonDefaults.shapes()
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.view_all_currencies),
-                                        fontSize = 12.sp,
-                                        modifier = Modifier
-                                            .background(
-                                                color = com.reddy.vittify.presentation.ui.theme.VittifySurface.surfaceContainerLowColor(),
-                                                shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(15.dp)
-                                            )
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(80.dp))
-                }
-            }
-            // Action Buttons at Bottom
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                // Save button
-                Button(
-                    onClick = { showAddCustomCurrencySheet = true },
-                    modifier = Modifier
-                        .height(56.dp),
-                    shape = MaterialTheme.shapes.extraExtraLarge
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.add_custom_currency),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Exchange Rate Info Dialog
-            BlurredAnimatedVisibility(
-                visible = showExchangeRateInfo,
-                enter = fadeIn() + scaleIn(
-                    animationSpec = tween(durationMillis = 300),
-                    initialScale = 0f,
-                ),
-                exit = fadeOut() + scaleOut(
-                    animationSpec = tween(durationMillis = 100),
-                    targetScale = 0f,
-                ),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { showExchangeRateInfo = false }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val infoBoxShape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(15.dp)
-                    Box(
+                if (filteredCurrencies.isEmpty()) {
+                    VittifyStateView(
+                        title = "Currency not available",
+                        message = "Try searching with a different currency code or add a custom one.",
+                        mode = VittifyStateMode.Empty,
+                        icon = Icons.Rounded.CurrencyExchange,
                         modifier = Modifier
-                            .shadow(
-                                elevation = 25.dp,
-                                infoBoxShape,
-                                clip = true,
-                                spotColor = Color.Black,
-                                ambientColor = Color.Black
-                            )
-                            .fillMaxWidth(0.85f)
-                            .clip(infoBoxShape)
-                            .background(
-                                com.reddy.vittify.presentation.ui.theme.VittifySurface.surfaceColor(),
-                                infoBoxShape
-                            )
-                            .clickable(onClick = {})
+                            .fillMaxWidth()
+                            .padding(vertical = spacing.standard)
+                    )
+                } else {
+                    val displayedCurrencies =
+                        if (showAllCurrencies || searchQuery.isNotEmpty()) {
+                            filteredCurrencies
+                        } else {
+                            filteredCurrencies.filter { currency ->
+                                Currency.POPULAR_CURRENCY_CODES.contains(currency.code)
+                            }.take(15)
+                        }
+
+                    FlowRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(shapes.input),
+                        maxItemsInEachRow = 3,
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                        verticalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        Column(
+                        displayedCurrencies.forEach { currency ->
+                            CurrencyCard(
+                                currency = currency,
+                                isSelected = currency.code.equals(selectedCurrency, ignoreCase = true),
+                                onCurrencyCardClick = {
+                                    scope.launch { sheetState.hide() }
+                                        .invokeOnCompletion {
+                                            if (!sheetState.isVisible) {
+                                                onCurrencySelected(currency.code)
+                                            }
+                                        }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (!showAllCurrencies && searchQuery.isEmpty() && filteredCurrencies.size > 15) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(15.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                                .padding(top = spacing.standard),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = "Info",
-                                tint = MaterialTheme.colorScheme.primary.copy(0.5f),
-                                modifier = Modifier.size(50.dp)
+                            VittifyButton(
+                                text = stringResource(R.string.view_all_currencies),
+                                onClick = { showAllCurrencies = true },
+                                variant = VittifyButtonVariant.Tonal,
+                                size = VittifyButtonSize.Compact
                             )
-                            Text(
-                                text = stringResource(R.string.exchange_rates_notice_title),
-                                textAlign = TextAlign.Center,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.inverseSurface,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Text(
-                                text = stringResource(R.string.exchange_rates_notice_text),
-                                textAlign = TextAlign.Center,
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.inverseSurface.copy(0.8f),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Button(
-                                    onClick = { showExchangeRateInfo = false },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        contentColor = MaterialTheme.colorScheme.inverseSurface
-                                    ),
-                                ) {
-                                    Text(text = stringResource(R.string.ok))
-                                }
-                                Button(
-                                    onClick = {
-                                        showExchangeRateSheet = true
-                                        showExchangeRateInfo = false
-                                        viewModel.loadConversions(selectedCurrency)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = Color.White
-                                    ),
-                                ) {
-                                    Text(text = stringResource(R.string.exchange_rates), color = MaterialTheme.colorScheme.onPrimary)
-                                }
-                            }
                         }
                     }
                 }
-            }
 
-            if (showExchangeRateSheet) {
-                ExchangeRatesBottomSheet(
-                    uiState = uiState,
-                    onDismiss = { showExchangeRateSheet = false },
-                    sheetState = exchangeRatesSheetState,
-                    onSaveCustomRate = { fromCurrency, toCurrency, rate ->
-                        viewModel.saveCustomRate(fromCurrency, toCurrency, rate)
-                    },
-                    onResetCustomRate = { fromCurrency, toCurrency ->
-                        viewModel.resetCustomRate(fromCurrency, toCurrency)
-                    }
-                )
-            }
-            
-            if (showAddCustomCurrencySheet) {
-                AddCustomCurrencyBottomSheet(
-                    onDismiss = { showAddCustomCurrencySheet = false },
-                    onSave = { name, symbol, code, rate ->
-                        viewModel.addCustomCurrency(name, symbol, code, rate)
-                        showAddCustomCurrencySheet = false
-                        showExchangeRateSheet = true // Optional: show rates to confirm
-                    }
-                )
+                Spacer(modifier = Modifier.height(spacing.standard))
             }
         }
+    }
+
+    if (showExchangeRateInfo) {
+        VittifyDialog(
+            title = stringResource(R.string.exchange_rates_notice_title),
+            message = stringResource(R.string.exchange_rates_notice_text),
+            tone = VittifyDialogTone.Info,
+            icon = Icons.Outlined.Info,
+            confirmLabel = stringResource(R.string.exchange_rates),
+            dismissLabel = stringResource(R.string.ok),
+            onConfirm = {
+                showExchangeRateInfo = false
+                showExchangeRateSheet = true
+                viewModel.loadConversions(selectedCurrency)
+            },
+            onDismiss = { showExchangeRateInfo = false }
+        )
+    }
+
+    if (showExchangeRateSheet) {
+        ExchangeRatesBottomSheet(
+            uiState = uiState,
+            onDismiss = { showExchangeRateSheet = false },
+            sheetState = exchangeRatesSheetState,
+            onSaveCustomRate = { fromCurrency, toCurrency, rate ->
+                viewModel.saveCustomRate(fromCurrency, toCurrency, rate)
+            },
+            onResetCustomRate = { fromCurrency, toCurrency ->
+                viewModel.resetCustomRate(fromCurrency, toCurrency)
+            }
+        )
+    }
+
+    if (showAddCustomCurrencySheet) {
+        AddCustomCurrencyBottomSheet(
+            onDismiss = { showAddCustomCurrencySheet = false },
+            onSave = { name, symbol, code, rate ->
+                viewModel.addCustomCurrency(name, symbol, code, rate)
+                showAddCustomCurrencySheet = false
+                showExchangeRateSheet = true
+            }
+        )
     }
 }
 
 @Composable
-fun CurrencyCard(
+private fun CurrencyCard(
     currency: Currency,
     isSelected: Boolean = false,
-    onCurrencyCardClick: () -> Unit = {}
+    onCurrencyCardClick: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
-    val shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(Dimensions.Radius.md)
-    Card(
-        modifier = Modifier
-            .sizeIn(minWidth = 90.dp, minHeight = 70.dp, maxHeight = 90.dp, maxWidth = 110.dp)
-            .clip(shape)
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val alpha = VittifyTheme.alpha
+
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val borderStroke = if (isSelected) {
+        BorderStroke(sizes.borderSelected, MaterialTheme.colorScheme.primary)
+    } else {
+        null
+    }
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minWidth = sizes.swipeActionWidth, minHeight = sizes.avatarInnerLg)
+            .vittifySurface(
+                shape = shapes.input,
+                containerColor = containerColor,
+                shadowTier = VittifyShadowTier.Subtle,
+                border = borderStroke
+            )
             .clickable(onClick = onCurrencyCardClick)
-            .padding(vertical = 5.dp),
-        shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSelected)
-                MaterialTheme.colorScheme.primaryContainer
-            else
-                com.reddy.vittify.presentation.ui.theme.VittifySurface.surfaceContainerLowColor(),
-            contentColor = if (isSelected)
-                MaterialTheme.colorScheme.onPrimaryContainer
-            else
-                MaterialTheme.colorScheme.inverseSurface
-        ),
-        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else com.reddy.vittify.presentation.ui.theme.VittifySurface.platterBorder()
+            .padding(spacing.tight),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(5.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = currency.code.uppercase(),
-                lineHeight = 12.sp,
-                fontSize = 12.sp,
-                color = if (isSelected)
-                    MaterialTheme.colorScheme.onPrimaryContainer.copy(0.7f)
-                else
-                    MaterialTheme.colorScheme.inverseSurface.copy(0.5f)
+        Text(
+            text = currency.code.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor.copy(alpha = alpha.mutedText)
+        )
+        Text(
+            text = currency.symbol,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            modifier = Modifier.padding(vertical = spacing.micro)
+        )
+        Text(
+            text = currency.name,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = contentColor.copy(alpha = alpha.mutedText),
+            textAlign = TextAlign.Center,
+            modifier = Modifier.basicMarquee(
+                iterations = Int.MAX_VALUE,
+                animationMode = MarqueeAnimationMode.Immediately,
+                initialDelayMillis = 1000
             )
-            Text(
-                text = currency.symbol,
-                lineHeight = 20.sp,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected)
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                else
-                    MaterialTheme.colorScheme.inverseSurface,
-                modifier = Modifier.padding(vertical = 5.dp)
-            )
-            Text(
-                text = currency.name,
-                lineHeight = 10.sp,
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isSelected)
-                    MaterialTheme.colorScheme.onPrimaryContainer.copy(0.7f)
-                else
-                    MaterialTheme.colorScheme.inverseSurface.copy(0.5f),
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        animationMode = MarqueeAnimationMode.Immediately,
-                        initialDelayMillis = 1000,
-                        velocity = 30.dp
-                    )
-            )
-        }
+        )
     }
 }
 
@@ -477,510 +352,296 @@ fun ExchangeRatesBottomSheet(
     onSaveCustomRate: (fromCurrency: String, toCurrency: String, rate: Double) -> Unit = { _, _, _ -> },
     onResetCustomRate: (fromCurrency: String, toCurrency: String) -> Unit = { _, _ -> }
 ) {
-    var searchQuery by remember { mutableStateOf(TextFieldValue("")) }
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val alpha = VittifyTheme.alpha
+
+    var searchQuery by remember { mutableStateOf("") }
     var editTarget by remember { mutableStateOf<CurrencyConversion?>(null) }
     var editRateText by remember { mutableStateOf("") }
     val filteredConversions = uiState.conversions.filter {
-        it.currencyCode.contains(searchQuery.text, ignoreCase = true) ||
-                it.symbol.contains(searchQuery.text, ignoreCase = true)
+        it.currencyCode.contains(searchQuery, ignoreCase = true) ||
+            it.symbol.contains(searchQuery, ignoreCase = true)
     }
     val baseCurrencyCode = uiState.selectedCurrency?.code ?: ""
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-        sheetState = sheetState,
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        title = stringResource(R.string.exchange_rates),
+        subtitle = stringResource(R.string.rates_relative_to, baseCurrencyCode),
+        sheetState = sheetState
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = spacing.standard)
+                .padding(bottom = spacing.standard),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
-            Text(
-                text = stringResource(R.string.exchange_rates),
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold,
-                fontSize = 20.sp,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.size(12.dp))
-
-            SearchBarBox(
-                searchQuery = searchQuery,
-                onSearchQueryChange = { searchQuery = it },
-                label = { Text(stringResource(R.string.search_currencies)) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Iconax.Search,
-                        contentDescription = "Search",
-                        tint = MaterialTheme.colorScheme.onSurface.copy(0.5f)
-                    )
-                },
-                modifier = Modifier.padding(bottom = 16.dp)
+            VittifySearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it },
+                placeholder = stringResource(R.string.search_currencies)
             )
 
-            if (uiState.isLoadingConversions) {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+            when {
+                uiState.isLoadingConversions -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(sizes.chartHeight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        VittifyLoadingIndicator()
+                    }
                 }
-            } else if (uiState.conversionError != null) {
-                Text(
-                    text = uiState.conversionError,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .clip(com.reddy.vittify.presentation.ui.theme.VittifyShapes.input)
-                        .background(com.reddy.vittify.presentation.ui.theme.VittifySurface.surfaceContainerLowColor())
-                ) {
-                    item {
-                        Text(
-                            text = stringResource(R.string.rates_relative_to, baseCurrencyCode),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(0.6f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                        )
-                    }
-                    itemsIndexed(filteredConversions) { index, conversion ->
-                        ExchangeRateItem(
-                            conversion = conversion,
-                            baseCurrency = uiState.selectedCurrency,
-                            isFirst = index == 0,
-                            isLast = index == filteredConversions.size - 1,
-                            onClick = {
-                                editTarget = conversion
-                                editRateText = conversion.displayRate
-                            }
-                        )
-                    }
-
-                    if (uiState.lastUpdated > 0) {
-                        item {
-                            val formatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
-                            val dateStr = remember(uiState.lastUpdated) { formatter.format(Date(uiState.lastUpdated * 1000)) }
-                            Text(
-                                text = stringResource(R.string.last_updated, dateStr),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(0.5f),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 12.dp)
+                uiState.conversionError != null -> {
+                    VittifyStateView(
+                        title = stringResource(R.string.exchange_rates),
+                        message = uiState.conversionError,
+                        mode = VittifyStateMode.Error,
+                        icon = Icons.Rounded.ErrorOutline,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = spacing.standard)
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+                        contentPadding = PaddingValues(vertical = spacing.micro)
+                    ) {
+                        itemsIndexed(filteredConversions) { index, conversion ->
+                            ExchangeRateItem(
+                                conversion = conversion,
+                                baseCurrency = uiState.selectedCurrency,
+                                position = ListItemPosition.from(index, filteredConversions.size),
+                                onClick = {
+                                    editTarget = conversion
+                                    editRateText = conversion.displayRate
+                                }
                             )
+                        }
+
+                        if (uiState.lastUpdated > 0) {
+                            item {
+                                val formatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
+                                val dateStr = remember(uiState.lastUpdated) {
+                                    formatter.format(Date(uiState.lastUpdated * 1000))
+                                }
+                                Text(
+                                    text = stringResource(R.string.last_updated, dateStr),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.mutedText),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = spacing.compact)
+                                )
+                            }
                         }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 
-    if (editTarget != null) {
-        val conversion = editTarget!!
-        AlertDialog(
-            onDismissRequest = { editTarget = null },
-            title = {
-                Text(
-                    text = "${conversion.currencyCode} (${conversion.symbol})",
-                    fontWeight = FontWeight.Bold
+    editTarget?.let { conversion ->
+        VittifyDialog(
+            title = "${conversion.currencyCode} (${conversion.symbol})",
+            message = stringResource(
+                R.string.exchange_rate_format,
+                baseCurrencyCode,
+                conversion.displayRate,
+                conversion.symbol
+            ),
+            tone = VittifyDialogTone.Info,
+            icon = Icons.Rounded.CurrencyExchange,
+            confirmLabel = stringResource(R.string.save),
+            dismissLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                val rate = editRateText.toDoubleOrNull()
+                if (rate != null && rate > 0) {
+                    onSaveCustomRate(baseCurrencyCode, conversion.currencyCode, rate)
+                }
+                editTarget = null
+            },
+            onDismiss = { editTarget = null }
+        ) {
+            VittifyTextField(
+                value = editRateText,
+                onValueChange = { editRateText = it },
+                label = stringResource(R.string.custom_rate),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                supportingText = if (conversion.isCustom) {
+                    stringResource(R.string.custom_rate_set)
+                } else {
+                    null
+                }
+            )
+            if (conversion.isCustom) {
+                VittifyButton(
+                    text = stringResource(R.string.reset),
+                    onClick = {
+                        onResetCustomRate(baseCurrencyCode, conversion.currencyCode)
+                        editTarget = null
+                    },
+                    variant = VittifyButtonVariant.Text,
+                    size = VittifyButtonSize.Compact,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
                 )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.exchange_rate_format, baseCurrencyCode, conversion.displayRate, conversion.symbol),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    TextField(
-                        value = editRateText,
-                        onValueChange = { editRateText = it },
-                        label = { Text(stringResource(R.string.custom_rate)) },
-                        shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.input,
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surface.copy(0.5f),
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(0.5f),
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                0.7f
-                            )
-                        ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (conversion.isCustom) {
-                        Text(
-                            text = stringResource(R.string.custom_rate_set),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalArrangement = Arrangement.spacedBy(1.5.dp),
-                    ) {
-                        Button(
-                            onClick = { editTarget = null },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surface.copy(0.5f),
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            ),
-                            shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(
-                                topStart = Dimensions.Radius.xxl,
-                                topEnd = Dimensions.Radius.xs,
-                                bottomStart = Dimensions.Radius.xxl,
-                                bottomEnd = Dimensions.Radius.xs
-                            ),
-                            modifier = Modifier
-                                .padding(start = Spacing.xl)
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.cancel),
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-
-                        if (conversion.isCustom) {
-                            Button(
-                                onClick = {
-                                    onResetCustomRate(baseCurrencyCode, conversion.currencyCode)
-                                    editTarget = null
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.surface.copy(0.5f),
-                                    contentColor = MaterialTheme.colorScheme.onSurface
-                                ),
-                                shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(
-                                    topStart = Dimensions.Radius.xs,
-                                    topEnd = Dimensions.Radius.xs,
-                                    bottomStart = Dimensions.Radius.xs,
-                                    bottomEnd = Dimensions.Radius.xs
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.reset),
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                val rate = editRateText.toDoubleOrNull()
-                                if (rate != null && rate > 0) {
-                                    onSaveCustomRate(baseCurrencyCode, conversion.currencyCode, rate)
-                                }
-                                editTarget = null
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(
-                                topStart = Dimensions.Radius.xs,
-                                topEnd = Dimensions.Radius.xxl,
-                                bottomStart = Dimensions.Radius.xs,
-                                bottomEnd = Dimensions.Radius.xxl
-                            ),
-                            modifier = Modifier
-                                .padding(end = Spacing.xl)
-                                .weight(1f)
-                                .fillMaxWidth()
-                        ) {
-                            Text(
-                                text = stringResource(R.string.save),
-                                style = MaterialTheme.typography.titleMedium)
-                        }
-                    }
-                }
-            },
-            containerColor = com.reddy.vittify.presentation.ui.theme.VittifySurface.surfaceContainerLowColor(),
-            dismissButton = {},
-            modifier = Modifier
-                .clip(com.reddy.vittify.presentation.ui.theme.VittifyShapes.dialog),
-            shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.dialog
-        )
+            }
+        }
     }
 }
 
 @Composable
-fun ExchangeRateItem(
+private fun ExchangeRateItem(
     conversion: CurrencyConversion,
     baseCurrency: Currency?,
-    isFirst: Boolean,
-    isLast: Boolean,
+    position: ListItemPosition,
     onClick: () -> Unit = {}
 ) {
+    val spacing = VittifyTheme.spacing
     val baseSymbol = baseCurrency?.symbol ?: ""
 
-    ListItem(
-        headlineContent = {
+    VittifyListItem(
+        position = position,
+        onClick = onClick,
+        headline = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
                 Text(
                     text = "${conversion.currencyCode} (${conversion.symbol})",
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = MaterialTheme.typography.bodyLarge.fontFamily
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold
                 )
                 if (conversion.isCustom) {
-                    Surface(
-                        shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(4.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Text(
-                            text = stringResource(R.string.custom_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    VittifyChip(
+                        label = stringResource(R.string.custom_label),
+                        variant = VittifyChipVariant.StatusTag,
+                        compact = true
+                    )
                 }
             }
         },
-        supportingContent = {
+        supporting = {
             Text(
                 text = "1 $baseSymbol = ${conversion.displayRate} ${conversion.symbol}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        },
-        colors = ListItemDefaults.colors(
-            containerColor = Color.Transparent
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .clip(
-                com.reddy.vittify.presentation.ui.theme.VittifyShapes.scaled(
-                    topStart = if (isFirst) 16.dp else 0.dp,
-                    topEnd = if (isFirst) 16.dp else 0.dp,
-                    bottomStart = if (isLast) 16.dp else 0.dp,
-                    bottomEnd = if (isLast) 16.dp else 0.dp
-                )
-            )
+        }
     )
-    if (!isLast) {
-        HorizontalDivider(
-            modifier = Modifier.padding(horizontal = 16.dp),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-        )
-    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddCustomCurrencyBottomSheet(
+private fun AddCustomCurrencyBottomSheet(
     onDismiss: () -> Unit,
     onSave: (name: String, symbol: String, code: String, rate: Double) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scrollState = rememberScrollState()
+    val spacing = VittifyTheme.spacing
+
     var countryName by remember { mutableStateOf("") }
     var symbol by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var rate by remember { mutableStateOf("") }
     var showError by remember { mutableStateOf(false) }
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
-        sheetState = sheetState,
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = com.reddy.vittify.presentation.ui.theme.VittifySurface.surfaceContainerLowColor(),
-        shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.bottomSheet,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
+        title = stringResource(R.string.custom_currency),
+        sheetState = sheetState,
+        footerContent = {
+            VittifyButton(
+                text = stringResource(R.string.save_currency),
+                onClick = {
+                    val rateValue = rate.toDoubleOrNull()
+                    if (countryName.isNotBlank() &&
+                        symbol.isNotBlank() &&
+                        code.isNotBlank() &&
+                        rateValue != null &&
+                        rateValue > 0
+                    ) {
+                        onSave(countryName, symbol, code, rateValue)
+                    } else {
+                        showError = true
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(
-                        state = scrollState,
-                        flingBehavior = rememberOverscrollFlingBehavior { scrollState }
-                    )
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.custom_currency),
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(
+                    state = scrollState,
+                    flingBehavior = rememberOverscrollFlingBehavior { scrollState }
                 )
+                .padding(horizontal = spacing.standard, vertical = spacing.tight),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
+        ) {
+            VittifyTextField(
+                value = countryName,
+                onValueChange = {
+                    countryName = it
+                    showError = false
+                },
+                label = stringResource(R.string.currency_country_name),
+                placeholder = stringResource(R.string.currency_name_hint),
+                isRequired = true
+            )
 
-
-                TextField(
-                    value = countryName,
-                    onValueChange = { countryName = it },
-                    shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.input,
-                    label = { Text(stringResource(R.string.currency_country_name))},
-                    placeholder = { Text(stringResource(R.string.currency_name_hint)) },
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                            0.7f
-                        ),
-                        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f),
-                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TextField(
-                        value = code,
-                        onValueChange = { if (it.length <= 4) code = it.uppercase() },
-                        label = { Text(stringResource(R.string.currency_code))},
-                        placeholder = { Text(stringResource(R.string.currency_code_hint)) },
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                0.7f
-                            ),
-                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f),
-                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                        ),
-                        shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.input,
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-
-                    TextField(
-                        value = symbol,
-                        onValueChange = { if (it.length <= 3) symbol = it },
-                        label = { Text(stringResource(R.string.currency_symbol))},
-                        placeholder = { Text(stringResource(R.string.currency_symbols_hint)) },
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedLabelColor = MaterialTheme.colorScheme.primary,
-                            unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                0.7f
-                            ),
-                            focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f),
-                            unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                        ),
-                        shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.input,
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
-                }
-
-                TextField(
-                    value = rate,
-                    onValueChange = { rate = it },
-                    label = { Text(stringResource(R.string.exchange_rate))},
-                    placeholder = { Text(stringResource(R.string.exchange_rate_hint)) },
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedLabelColor = MaterialTheme.colorScheme.primary,
-                        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                            0.7f
-                        ),
-                        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f),
-                        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurface.copy(0.7f)
-                    ),
-                    shape = com.reddy.vittify.presentation.ui.theme.VittifyShapes.input,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true
-                )
-                Text(
-                    text = stringResource(R.string.base_currency_hint),
-                    color = MaterialTheme.colorScheme.onSurface.copy(0.8f),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(start = 12.dp)
-                )
-
-                if (showError) {
-                    Text(
-                        text = stringResource(R.string.please_fill_all_fields),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-                Spacer(modifier = Modifier.height(80.dp))
-            }
-            // Action Buttons at Bottom
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                // Save button
-                Button(
-                    onClick = {
-                        val rateValue = rate.toDoubleOrNull()
-                        if (countryName.isNotBlank() && symbol.isNotBlank() && code.isNotBlank() && rateValue != null && rateValue > 0) {
-                            onSave(countryName, symbol, code, rateValue)
-                        } else {
-                            showError = true
-                        }
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.standard)) {
+                VittifyTextField(
+                    value = code,
+                    onValueChange = {
+                        if (it.length <= 4) code = it.uppercase()
+                        showError = false
                     },
-                    modifier = Modifier
-                        .height(56.dp),
-                    shape = MaterialTheme.shapes.extraExtraLarge
-                ) {
-                    Text(
-                        text = stringResource(R.string.save_currency),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                    label = stringResource(R.string.currency_code),
+                    placeholder = stringResource(R.string.currency_code_hint),
+                    isRequired = true,
+                    modifier = Modifier.weight(1f)
+                )
+
+                VittifyTextField(
+                    value = symbol,
+                    onValueChange = {
+                        if (it.length <= 3) symbol = it
+                        showError = false
+                    },
+                    label = stringResource(R.string.currency_symbol),
+                    placeholder = stringResource(R.string.currency_symbols_hint),
+                    isRequired = true,
+                    modifier = Modifier.weight(1f)
+                )
             }
+
+            VittifyTextField(
+                value = rate,
+                onValueChange = {
+                    rate = it
+                    showError = false
+                },
+                label = stringResource(R.string.exchange_rate),
+                placeholder = stringResource(R.string.exchange_rate_hint),
+                supportingText = stringResource(R.string.base_currency_hint),
+                isRequired = true,
+                errorText = if (showError) stringResource(R.string.please_fill_all_fields) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            )
+
+            Spacer(modifier = Modifier.height(spacing.tight))
         }
     }
 }

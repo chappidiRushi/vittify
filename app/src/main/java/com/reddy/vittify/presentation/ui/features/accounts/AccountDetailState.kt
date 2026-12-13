@@ -2,7 +2,7 @@ package com.reddy.vittify.presentation.ui.features.accounts
 
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.presentation.ui.components.BalancePoint
+import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import java.math.BigDecimal
 
 data class AccountDetailUiState(
@@ -10,7 +10,7 @@ data class AccountDetailUiState(
     val accountLast4: String = "",
     val currentBalance: AccountBalanceEntity? = null,
     val balanceHistory: List<AccountBalanceEntity> = emptyList(),
-    val balanceChartData: List<BalancePoint> = emptyList(),
+    val balanceChartData: List<VittifyChartPoint> = emptyList(),
     val transactions: List<TransactionEntity> = emptyList(),
     val totalIncome: BigDecimal = BigDecimal.ZERO,
     val totalExpenses: BigDecimal = BigDecimal.ZERO,

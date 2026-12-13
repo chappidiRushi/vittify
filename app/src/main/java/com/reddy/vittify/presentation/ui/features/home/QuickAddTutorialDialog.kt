@@ -1,22 +1,16 @@
 package com.reddy.vittify.presentation.ui.features.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
@@ -26,247 +20,202 @@ import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QuickAddTutorialDialog(
     onDismiss: () -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
     val scrollState = rememberScrollState()
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.Lightbulb,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.quick_add_guide_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+    val examples = remember {
+        listOf(
+            "paid 500 for milk from ac1 yesterday" to listOf("Expense", "500", "Groceries / Milk", "Account: ac1", "Date: Yesterday"),
+            "spent 250 on coffee at Starbucks" to listOf("Expense", "250", "Coffee", "Starbucks"),
+            "received 50000 salary to sbi last monday" to listOf("Income", "50,000", "Salary", "Account: SBI", "Date: Last Monday"),
+            "transferred 1000 to John via hdfc" to listOf("Transfer", "1,000", "John", "Account: HDFC"),
+            "invested 5000 in sip tuesday" to listOf("Investment", "5,000", "SIP", "Date: Tuesday"),
+            "150 lunch" to listOf("Expense", "150", "Food & Drinks")
+        )
+    }
+
+    VittifyDialog(
+        title = stringResource(R.string.quick_add_guide_title),
+        tone = VittifyDialogTone.Info,
+        icon = Icons.Rounded.Lightbulb,
+        dismissLabel = stringResource(R.string.quick_add_disclaimer_got_it),
+        onDismiss = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = sizes.chartHeight * 2)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact)
+        ) {
+            VittifyPlatter(
+                shape = shapes.badge,
+                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = VittifyTheme.alpha.scrim),
+                border = null,
+                contentPadding = PaddingValues(horizontal = spacing.compact, vertical = spacing.tight)
             ) {
-                // English Language Banner
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.quick_add_guide_english_badge),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-
-                // Sentence Structure Guide
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.quick_add_guide_sentence_structure_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(sizes.iconSm)
                     )
                     Text(
-                        text = stringResource(R.string.quick_add_guide_sentence_structure_desc),
+                        text = stringResource(R.string.quick_add_guide_english_badge),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.quick_add_guide_structure_pattern),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(10.dp)
-                        )
-                    }
                 }
+            }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                // Examples Section
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                Text(
+                    text = stringResource(R.string.quick_add_guide_sentence_structure_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(R.string.quick_add_guide_sentence_structure_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VittifyPlatter(
+                    shape = shapes.small,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = null,
+                    contentPadding = PaddingValues(spacing.compact)
+                ) {
                     Text(
-                        text = stringResource(R.string.quick_add_guide_examples_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        text = stringResource(R.string.quick_add_guide_structure_pattern),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
                     )
+                }
+            }
 
-                    val examples = listOf(
-                        Pair(
-                            "paid 500 for milk from ac1 yesterday",
-                            listOf("Expense", "500", "Groceries / Milk", "Account: ac1", "Date: Yesterday")
-                        ),
-                        Pair(
-                            "spent 250 on coffee at Starbucks",
-                            listOf("Expense", "250", "Coffee", "Starbucks")
-                        ),
-                        Pair(
-                            "received 50000 salary to sbi last monday",
-                            listOf("Income", "50,000", "Salary", "Account: SBI", "Date: Last Monday")
-                        ),
-                        Pair(
-                            "transferred 1000 to John via hdfc",
-                            listOf("Transfer", "1,000", "John", "Account: HDFC")
-                        ),
-                        Pair(
-                            "invested 5000 in sip tuesday",
-                            listOf("Investment", "5,000", "SIP", "Date: Tuesday")
-                        ),
-                        Pair(
-                            "150 lunch",
-                            listOf("Expense", "150", "Food & Drinks")
-                        )
-                    )
+            VittifyHorizontalDivider()
 
-                    examples.forEach { (sentence, tags) ->
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.FormatQuote,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(14.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                Text(
+                    text = stringResource(R.string.quick_add_guide_examples_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+
+                examples.forEach { (sentence, tags) ->
+                    VittifyPlatter(
+                        shape = shapes.badge,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = null,
+                        contentPadding = PaddingValues(spacing.compact)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FormatQuote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(sizes.iconXxs)
+                                )
+                                Text(
+                                    text = sentence,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(spacing.micro),
+                                verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                tags.forEach { tag ->
+                                    VittifyChip(
+                                        label = tag,
+                                        variant = VittifyChipVariant.StatusTag
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = sentence,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    tags.forEach { tag ->
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                                        ) {
-                                            Text(
-                                                text = tag,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
                     }
                 }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-                // Detail Section 1: Transaction Types
-                GuideSectionCard(
-                    icon = Icons.Rounded.SwapHoriz,
-                    title = stringResource(R.string.quick_add_guide_types_title),
-                    content = listOf(
-                        stringResource(R.string.quick_add_guide_types_expense),
-                        stringResource(R.string.quick_add_guide_types_income),
-                        stringResource(R.string.quick_add_guide_types_transfer),
-                        stringResource(R.string.quick_add_guide_types_investment),
-                        stringResource(R.string.quick_add_guide_types_credit)
-                    ).joinToString("\n• ", prefix = "• ")
-                )
-
-                // Detail Section 2: Account Detection
-                GuideSectionCard(
-                    icon = Icons.Rounded.AccountBalance,
-                    title = stringResource(R.string.quick_add_guide_accounts_title),
-                    content = stringResource(R.string.quick_add_guide_accounts_desc)
-                )
-
-                // Detail Section 3: Categories & Subcategories
-                GuideSectionCard(
-                    icon = Icons.Rounded.Category,
-                    title = stringResource(R.string.quick_add_guide_categories_title),
-                    content = stringResource(R.string.quick_add_guide_categories_desc)
-                )
-
-                // Detail Section 4: Date Detection
-                GuideSectionCard(
-                    icon = Icons.Rounded.CalendarToday,
-                    title = stringResource(R.string.quick_add_guide_dates_title),
-                    content = stringResource(R.string.quick_add_guide_dates_desc)
-                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(R.string.quick_add_disclaimer_got_it),
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        },
-        shape = VittifyShapes.dialog
-    )
+
+            VittifyHorizontalDivider()
+
+            GuideSectionCard(
+                icon = Icons.Rounded.SwapHoriz,
+                title = stringResource(R.string.quick_add_guide_types_title),
+                content = listOf(
+                    stringResource(R.string.quick_add_guide_types_expense),
+                    stringResource(R.string.quick_add_guide_types_income),
+                    stringResource(R.string.quick_add_guide_types_transfer),
+                    stringResource(R.string.quick_add_guide_types_investment),
+                    stringResource(R.string.quick_add_guide_types_credit)
+                ).joinToString("\n• ", prefix = "• ")
+            )
+
+            GuideSectionCard(
+                icon = Icons.Rounded.AccountBalance,
+                title = stringResource(R.string.quick_add_guide_accounts_title),
+                content = stringResource(R.string.quick_add_guide_accounts_desc)
+            )
+
+            GuideSectionCard(
+                icon = Icons.Rounded.Category,
+                title = stringResource(R.string.quick_add_guide_categories_title),
+                content = stringResource(R.string.quick_add_guide_categories_desc)
+            )
+
+            GuideSectionCard(
+                icon = Icons.Rounded.CalendarToday,
+                title = stringResource(R.string.quick_add_guide_dates_title),
+                content = stringResource(R.string.quick_add_guide_dates_desc)
+            )
+        }
+    }
 }
 
 @Composable
@@ -276,35 +225,29 @@ private fun GuideSectionCard(
     content: String,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ),
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth()
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
+    VittifyPlatter(
+        modifier = modifier,
+        shape = shapes.badge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = null,
+        contentPadding = PaddingValues(spacing.compact)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-                }
+                VittifyCategoryBadge(
+                    iconSpec = VittifyIconSpec.Vector(icon),
+                    tone = VittifyBadgeTone.BLUE,
+                    badgeShape = VittifyBadgeShape.Circle,
+                    badgeSize = sizes.iconLg,
+                    iconSize = sizes.iconXxs
+                )
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
@@ -315,8 +258,7 @@ private fun GuideSectionCard(
             Text(
                 text = content,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                lineHeight = 18.sp
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

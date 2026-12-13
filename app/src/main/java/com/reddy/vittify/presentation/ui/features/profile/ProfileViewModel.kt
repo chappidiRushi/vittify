@@ -6,30 +6,42 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
+import com.reddy.vittify.data.database.entity.SubscriptionEntity
+import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.utils.ImageUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.math.BigDecimal
 import java.time.LocalDate
 import javax.inject.Inject
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
-class ProfileViewModel
-@Inject
-constructor(
+class ProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val accountBalanceRepository: AccountBalanceRepository,
     private val transactionRepository: TransactionRepository,
+    private val accountBalanceRepository: AccountBalanceRepository,
     private val subscriptionRepository: SubscriptionRepository,
     private val currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService
@@ -39,31 +51,17 @@ constructor(
     val state: StateFlow<ProfileScreenState> = _state.asStateFlow()
 
     init {
-        observeBaseCurrency()
         observePreferences()
-        observeTransactionCount()
-        observeNetWorth()
-        observeMonthlyFinancials()
-        observeActiveSubscriptions()
-    }
-
-    private fun observeBaseCurrency() {
-        viewModelScope.launch {
-            currencyRepository.effectiveBaseCurrencyCode.collectLatest { code ->
-                _state.update { it.copy(baseCurrency = code) }
-            }
-        }
+        observeFinancialSummary()
     }
 
     private fun observePreferences() {
-        userPreferencesRepository
-            .userPreferences
+        userPreferencesRepository.userPreferences
             .onEach { prefs ->
                 _state.update {
                     it.copy(
                         userName = prefs.userName,
-                        profileImageUri =
-                            prefs.profileImageUri?.let { uri -> Uri.parse(uri) },
+                        profileImageUri = prefs.profileImageUri?.let(Uri::parse),
                         profileBackgroundColor = Color(prefs.profileBackgroundColor)
                     )
                 }
@@ -71,107 +69,134 @@ constructor(
             .launchIn(viewModelScope)
     }
 
-    private fun observeTransactionCount() {
-        transactionRepository
-            .getAllTransactions()
-            .onEach { transactions ->
-                _state.update { it.copy(totalTransactions = transactions.size) }
-            }
-            .launchIn(viewModelScope)
-    }
+    private data class ProfileFinancialComputation(
+        val baseCurrency: String,
+        val totalTransactions: Int,
+        val netWorth: BigDecimal,
+        val totalIncome: BigDecimal,
+        val totalExpense: BigDecimal,
+        val activeSubscriptions: Int
+    )
 
-    private fun observeNetWorth() {
-        combine(
+    private fun observeFinancialSummary() {
+        val rawInputs = combine(
             accountBalanceRepository.getAllLatestBalances(),
-            currencyRepository.effectiveBaseCurrencyCode,
-            currencyConversionService.rateChangeTrigger
-        ) { allBalances, baseCurrency, _ ->
-            if (allBalances.isEmpty()) return@combine BigDecimal.ZERO
-
-            var total = BigDecimal.ZERO
-            for (account in allBalances) {
-                val amt = if (account.currency == baseCurrency) {
-                    account.balance
-                } else {
-                    currencyConversionService.convertAmount(
-                        amount = account.balance,
-                        fromCurrency = account.currency,
-                        toCurrency = baseCurrency
-                    )
-                }
-                total = total.add(amt)
-            }
-            total
-        }.onEach { total ->
-            _state.update { it.copy(netWorth = total) }
-        }.launchIn(viewModelScope)
-    }
-
-    private data class MonthlyTotals(val income: BigDecimal, val expense: BigDecimal)
-
-    private fun observeMonthlyFinancials() {
-        val now = LocalDate.now()
-        val firstDay = now.withDayOfMonth(1)
-        val lastDay = now.withDayOfMonth(now.lengthOfMonth())
-
-        combine(
             transactionRepository.getAllTransactions(),
+            subscriptionRepository.getActiveSubscriptions(),
             currencyRepository.effectiveBaseCurrencyCode,
             currencyConversionService.rateChangeTrigger
-        ) { transactions, baseCurrency, _ ->
-            val monthTransactions =
-                transactions.filter {
-                    val date = it.dateTime.toLocalDate()
-                    !date.isBefore(firstDay) && !date.isAfter(lastDay)
-                }
+        ) { balances: List<AccountBalanceEntity>,
+            transactions: List<TransactionEntity>,
+            subscriptions: List<SubscriptionEntity>,
+            baseCurrency: String,
+            _: Long ->
 
-            var income = BigDecimal.ZERO
-            var expense = BigDecimal.ZERO
-            for (txn in monthTransactions) {
-                val amt = if (txn.currency == baseCurrency) {
-                    txn.amount
-                } else {
-                    currencyConversionService.convertAmount(
-                        amount = txn.amount,
-                        fromCurrency = txn.currency,
+            val rateMultiplierCache = HashMap<String, BigDecimal>()
+            suspend fun convertCached(amount: BigDecimal, fromCurrency: String): BigDecimal {
+                if (fromCurrency.equals(baseCurrency, ignoreCase = true) || amount.compareTo(BigDecimal.ZERO) == 0) {
+                    return amount
+                }
+                val key = fromCurrency.uppercase()
+                val unitRate = rateMultiplierCache[key] ?: run {
+                    val converted = currencyConversionService.convertAmount(
+                        amount = BigDecimal.ONE,
+                        fromCurrency = key,
                         toCurrency = baseCurrency
                     )
+                    rateMultiplierCache[key] = converted
+                    converted
                 }
-                if (txn.transactionType == TransactionType.INCOME) {
-                    income = income.add(amt)
-                } else if (txn.transactionType == TransactionType.EXPENSE) {
-                    expense = expense.add(amt)
+                return amount.multiply(unitRate)
+            }
+
+            var netWorth = BigDecimal.ZERO
+            for (account in balances) {
+                netWorth = netWorth.add(convertCached(account.balance, account.currency))
+            }
+
+            val now = LocalDate.now()
+            val firstDay = now.withDayOfMonth(1)
+            val lastDay = now.withDayOfMonth(now.lengthOfMonth())
+
+            var monthlyIncome = BigDecimal.ZERO
+            var monthlyExpense = BigDecimal.ZERO
+            for (txn in transactions) {
+                val date = txn.dateTime.toLocalDate()
+                if (date.isBefore(firstDay) || date.isAfter(lastDay)) continue
+
+                when (txn.transactionType) {
+                    TransactionType.INCOME -> {
+                        monthlyIncome = monthlyIncome.add(convertCached(txn.amount, txn.currency))
+                    }
+                    TransactionType.EXPENSE -> {
+                        monthlyExpense = monthlyExpense.add(convertCached(txn.amount, txn.currency))
+                    }
+                    else -> Unit
                 }
             }
 
-            MonthlyTotals(income = income, expense = expense)
-        }.onEach { totals ->
-            _state.update { it.copy(totalIncome = totals.income, totalExpense = totals.expense) }
-        }.launchIn(viewModelScope)
-    }
+            ProfileFinancialComputation(
+                baseCurrency = baseCurrency,
+                totalTransactions = transactions.size,
+                netWorth = netWorth,
+                totalIncome = monthlyIncome,
+                totalExpense = monthlyExpense,
+                activeSubscriptions = subscriptions.size
+            )
+        }.flowOn(Dispatchers.Default)
 
-    private fun observeActiveSubscriptions() {
-        subscriptionRepository
-            .getActiveSubscriptions()
-            .onEach { subscriptions ->
-                _state.update { it.copy(activeSubscriptions = subscriptions.size) }
+        rawInputs
+            .onEach { computed ->
+                val netWorthMoney = MoneyFormatter.format(
+                    amount = computed.netWorth,
+                    currencyCode = computed.baseCurrency,
+                    tone = when {
+                        computed.netWorth > BigDecimal.ZERO -> FinancialTone.INCOME
+                        computed.netWorth < BigDecimal.ZERO -> FinancialTone.EXPENSE
+                        else -> FinancialTone.NEUTRAL
+                    }
+                )
+                val totalIncomeMoney = MoneyFormatter.format(
+                    amount = computed.totalIncome,
+                    currencyCode = computed.baseCurrency,
+                    tone = FinancialTone.INCOME
+                )
+                val totalExpenseMoney = MoneyFormatter.format(
+                    amount = computed.totalExpense,
+                    currencyCode = computed.baseCurrency,
+                    tone = FinancialTone.EXPENSE
+                )
+
+                _state.update { current ->
+                    current.copy(
+                        totalTransactions = computed.totalTransactions,
+                        netWorth = computed.netWorth,
+                        totalIncome = computed.totalIncome,
+                        totalExpense = computed.totalExpense,
+                        netWorthMoney = netWorthMoney,
+                        totalIncomeMoney = totalIncomeMoney,
+                        totalExpenseMoney = totalExpenseMoney,
+                        activeSubscriptions = computed.activeSubscriptions,
+                        baseCurrency = computed.baseCurrency,
+                        isLoading = false
+                    )
+                }
             }
             .launchIn(viewModelScope)
     }
 
     fun toggleEditSheet() {
         _state.update {
-            val newState = !it.isEditSheetOpen
-            if (newState) { // Initialize edit state when opening
+            val opening = !it.isEditSheetOpen
+            if (opening) {
                 it.copy(
                     isEditSheetOpen = true,
-                    editState =
-                        EditProfileState(
-                            editedUserName = it.userName,
-                            editedProfileImageUri = it.profileImageUri,
-                            editedProfileBackgroundColor = it.profileBackgroundColor,
-                            hasChanges = false
-                        )
+                    editState = EditProfileState(
+                        editedUserName = it.userName,
+                        editedProfileImageUri = it.profileImageUri,
+                        editedProfileBackgroundColor = it.profileBackgroundColor,
+                        hasChanges = false
+                    )
                 )
             } else {
                 it.copy(isEditSheetOpen = false)
@@ -198,34 +223,27 @@ constructor(
     fun updateEditProfileBackgroundColor(color: Color) {
         _state.update {
             it.copy(
-                editState =
-                    it.editState.copy(
-                        editedProfileBackgroundColor = color,
-                        hasChanges = true
-                    )
+                editState = it.editState.copy(
+                    editedProfileBackgroundColor = color,
+                    hasChanges = true
+                )
             )
         }
     }
 
-    fun updateStoragePermission(isGranted: Boolean) {
-        _state.update { it.copy(hasStoragePermission = isGranted) }
-    }
-
     fun saveProfileChanges() {
-        val currentState = _state.value
-        val editState = currentState.editState
-
+        val editState = _state.value.editState
         viewModelScope.launch {
-            // Save profile image to internal storage if it's a new gallery image
-            val profileImagePersistentUri =
-                editState.editedProfileImageUri?.let { uri ->
+            val profileImagePersistentUri = editState.editedProfileImageUri?.let { uri ->
+                withContext(Dispatchers.IO) {
                     ImageUtils.saveImageToInternalStorage(context, uri, "profile")
                 }
+            }
 
-            userPreferencesRepository.updateUserName(editState.editedUserName)
+            userPreferencesRepository.updateUserName(editState.editedUserName.trim())
             userPreferencesRepository.updateProfileImageUri(profileImagePersistentUri?.toString())
             userPreferencesRepository.updateProfileBackgroundColor(
-                    editState.editedProfileBackgroundColor.toArgb()
+                editState.editedProfileBackgroundColor.toArgb()
             )
 
             _state.update { it.copy(isEditSheetOpen = false) }

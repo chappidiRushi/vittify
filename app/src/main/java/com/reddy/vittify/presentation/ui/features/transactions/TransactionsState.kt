@@ -1,30 +1,36 @@
 package com.reddy.vittify.presentation.ui.features.transactions
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Immutable
 import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.presentation.common.TimePeriod
-import com.reddy.vittify.presentation.common.TransactionTypeFilter
+import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.presentation.ui.components.financial.TransactionRowUiModel
+import com.reddy.vittify.presentation.ui.components.financial.VittifyStatItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyListGroup
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import java.math.BigDecimal
 
+@Immutable
+data class TransactionListRow(
+    val transaction: TransactionEntity,
+    val model: TransactionRowUiModel
+)
+
+@Immutable
 data class TransactionsUiState(
     val transactions: List<TransactionEntity> = emptyList(),
-    val groupedTransactions: Map<DateGroup, List<TransactionEntity>> = emptyMap(),
+    val listGroups: ImmutableList<VittifyListGroup<DateGroup, Long, TransactionListRow>> = persistentListOf(),
+    val totals: FilteredTotals = FilteredTotals(),
+    val totalsStats: ImmutableList<VittifyStatItem> = persistentListOf(),
     val convertedAmounts: Map<Long, BigDecimal> = emptyMap(),
     val splitTransactionIds: Set<Long> = emptySet(),
     val isLoading: Boolean = true,
     val isCoupleTrackingEnabled: Boolean = false,
-    val activeViewMode: com.reddy.vittify.data.sync.ViewMode = com.reddy.vittify.data.sync.ViewMode.PERSONAL,
+    val activeViewMode: ViewMode = ViewMode.PERSONAL,
     val partnerName: String? = null,
-    val myDeviceId: String = "",
-    val userName: String = "User"
-)
-
-data class FilterParams(
-    val query: String,
-    val period: TimePeriod,
-    val category: String?,
-    val typeFilter: TransactionTypeFilter
+    val myDeviceId: String = ""
 )
 
 enum class DateGroup(@StringRes val labelRes: Int) {
@@ -43,6 +49,7 @@ enum class SortOption(@StringRes val labelRes: Int) {
     MERCHANT_ZA(R.string.sort_merchant_za)
 }
 
+@Immutable
 data class FilteredTotals(
     val income: BigDecimal = BigDecimal.ZERO,
     val expenses: BigDecimal = BigDecimal.ZERO,

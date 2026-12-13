@@ -1015,8 +1015,8 @@ class BackupImporter @Inject constructor(
                 userPreferencesRepository.updateProfileSwitcherInFooter(it)
             }
 
-            theme.blurEffects?.let {
-                userPreferencesRepository.updateBlurEffects(it)
+            theme.shadowScale?.let {
+                userPreferencesRepository.updateShadowScale(it)
             }
 
             theme.appIcon?.let { iconName ->

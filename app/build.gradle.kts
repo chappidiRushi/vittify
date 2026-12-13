@@ -38,7 +38,7 @@ android {
             ?: if (isBeta) "Vittify Beta" else "@string/app_name"
         manifestPlaceholders["appName"] = appLabel
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.reddy.vittify.VittifyTestRunner"
         
         // Load RSA public key from local.properties
         val localPropertiesFile = rootProject.file("local.properties")
@@ -217,6 +217,10 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+
+    sourceSets {
+        getByName("androidTest").assets.srcDirs("$projectDir/schemas")
+    }
 }
 
 
@@ -246,7 +250,7 @@ dependencies {
     
     // Color Picker for Compose
     implementation(libs.colorpicker.compose)
-    // Haze library removed in favor of zero-overhead lightweight glassmorphism (no-op blur passes)
+    // Zero-overhead lightweight glassmorphism with native drop shadows (no Haze offscreen blur passes)
     
     // Splash Screen API
     implementation(libs.androidx.core.splashscreen)
@@ -261,6 +265,7 @@ dependencies {
     
     // Kotlin Serialization
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.collections.immutable)
 
     // Ktor for HTTP requests
     implementation(libs.ktor.client.core)
@@ -315,6 +320,11 @@ dependencies {
     androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.androidx.room.testing)
+    androidTestImplementation(libs.hilt.android.testing)
+    kspAndroidTest(libs.hilt.android.compiler)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)

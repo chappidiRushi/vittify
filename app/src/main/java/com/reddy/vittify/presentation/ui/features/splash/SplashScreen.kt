@@ -27,12 +27,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -55,24 +55,23 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.tooling.preview.Preview
 import com.reddy.vittify.R
 import com.reddy.vittify.data.preferences.AppIcon
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.SecuritySafe
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
+import com.reddy.vittify.presentation.ui.theme.VittifyTheme as AppVittifyTheme
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
+@Immutable
 private data class AmbientSparkle(
     val initialX: Float,
     val initialY: Float,
-    val radiusDp: Float,
+    val radiusScale: Float,
     val speedY: Float,
     val driftX: Float,
     val phase: Float,
@@ -80,60 +79,57 @@ private data class AmbientSparkle(
     val isPrimary: Boolean
 )
 
-private val ambientSparkles = listOf(
-    AmbientSparkle(0.18f, 0.28f, 2.4f, 0.08f, 22f, 0.2f, 0.38f, true),
-    AmbientSparkle(0.82f, 0.34f, 3.2f, 0.06f, -18f, 1.4f, 0.42f, false),
-    AmbientSparkle(0.24f, 0.65f, 2.0f, 0.09f, 16f, 2.8f, 0.32f, true),
-    AmbientSparkle(0.74f, 0.72f, 3.6f, 0.05f, -26f, 0.9f, 0.45f, false),
-    AmbientSparkle(0.14f, 0.48f, 1.8f, 0.11f, 14f, 3.6f, 0.28f, false),
-    AmbientSparkle(0.86f, 0.52f, 2.2f, 0.07f, -15f, 4.2f, 0.36f, true),
-    AmbientSparkle(0.36f, 0.18f, 3.0f, 0.06f, 20f, 5.1f, 0.38f, true),
-    AmbientSparkle(0.64f, 0.22f, 2.4f, 0.08f, -22f, 2.0f, 0.34f, false),
-    AmbientSparkle(0.48f, 0.82f, 2.6f, 0.10f, 15f, 1.1f, 0.40f, true),
-    AmbientSparkle(0.16f, 0.78f, 3.2f, 0.07f, -16f, 4.8f, 0.32f, false),
-    AmbientSparkle(0.84f, 0.16f, 2.0f, 0.09f, 18f, 3.2f, 0.36f, true),
-    AmbientSparkle(0.52f, 0.12f, 2.8f, 0.05f, -14f, 0.5f, 0.42f, false),
-    AmbientSparkle(0.30f, 0.40f, 1.8f, 0.12f, 15f, 2.4f, 0.30f, true),
-    AmbientSparkle(0.70f, 0.44f, 2.5f, 0.07f, -20f, 5.7f, 0.38f, false)
-)
+private val AMBIENT_SPARKLES = List(16) { index ->
+    AmbientSparkle(
+        initialX = ((index * 61 + 17) % 100) / 100f,
+        initialY = ((index * 37 + 11) % 100) / 100f,
+        radiusScale = if (index % 3 == 0) 0.50f else 0.30f,
+        speedY = 0.08f + (index % 5) * 0.03f,
+        driftX = if (index % 2 == 0) 14f else -14f,
+        phase = index * 0.65f,
+        maxAlpha = 0.14f + (index % 4) * 0.06f,
+        isPrimary = index % 3 != 0
+    )
+}
 
-/**
- * Expressive Material 3 splash screen featuring a 3D perspective spring entrance,
- * dynamic specular light sheen sweep, ethereal floating micro-sparkles,
- * concentric squircle sonic ripples, and seamless handoff to the Home screen.
- */
 @Composable
 fun SplashScreen(
     currentAppIcon: AppIcon = AppIcon.ORIGINAL,
     onSplashFinished: () -> Unit
 ) {
     val density = LocalDensity.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val alpha = VittifyTheme.alpha
+    val elevation = VittifyTheme.elevation
+    val motion = VittifyTheme.motion
+    val reducedMotion = motion.reducedMotion
 
-    // Central Hero Platter Entrance & 3D Physics
-    val logoScale = remember { Animatable(0.32f) }
+    val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.32f) }
     val logoAlpha = remember { Animatable(0f) }
-    val logoRotationZ = remember { Animatable(-14f) }
-    val logoRotationX = remember { Animatable(16f) }
-    val logoRotationY = remember { Animatable(-14f) }
+    val logoRotationZ = remember { Animatable(if (reducedMotion) 0f else -14f) }
+    val logoRotationX = remember { Animatable(if (reducedMotion) 0f else 16f) }
+    val logoRotationY = remember { Animatable(if (reducedMotion) 0f else -14f) }
     val shimmerProgress = remember { Animatable(0f) }
 
-    // Typography Staggered Physics
     val titleAlpha = remember { Animatable(0f) }
-    val titleOffsetY = remember { Animatable(32f) }
-    val titleScale = remember { Animatable(0.90f) }
+    val titleOffsetY = remember { Animatable(if (reducedMotion) 0f else 32f) }
+    val titleScale = remember { Animatable(if (reducedMotion) 1f else 0.90f) }
 
     val subtitleAlpha = remember { Animatable(0f) }
-    val subtitleOffsetY = remember { Animatable(22f) }
+    val subtitleOffsetY = remember { Animatable(if (reducedMotion) 0f else 22f) }
 
-    // Privacy Badge Physics
     val badgeAlpha = remember { Animatable(0f) }
-    val badgeOffsetY = remember { Animatable(28f) }
+    val badgeOffsetY = remember { Animatable(if (reducedMotion) 0f else 28f) }
 
-    // Ambient loop transitions
-    val infiniteTransition = rememberInfiniteTransition(label = "splash_ambient")
+    val infiniteTransition = if (!reducedMotion) {
+        rememberInfiniteTransition(label = "splash_ambient")
+    } else {
+        null
+    }
 
-    // Ambient breathing aura
-    val auraScale by infiniteTransition.animateFloat(
+    val auraScale by infiniteTransition?.animateFloat(
         initialValue = 0.90f,
         targetValue = 1.30f,
         animationSpec = infiniteRepeatable(
@@ -141,8 +137,9 @@ fun SplashScreen(
             repeatMode = RepeatMode.Reverse
         ),
         label = "aura_pulse"
-    )
-    val auraAlpha by infiniteTransition.animateFloat(
+    ) ?: remember { mutableStateOf(1f) }
+
+    val auraAlpha by infiniteTransition?.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.70f,
         animationSpec = infiniteRepeatable(
@@ -150,10 +147,9 @@ fun SplashScreen(
             repeatMode = RepeatMode.Reverse
         ),
         label = "aura_alpha"
-    )
+    ) ?: remember { mutableStateOf(0.45f) }
 
-    // Concentric sonic ripple waves
-    val ripplePulse by infiniteTransition.animateFloat(
+    val ripplePulse by infiniteTransition?.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -161,10 +157,9 @@ fun SplashScreen(
             repeatMode = RepeatMode.Restart
         ),
         label = "ripple_pulse"
-    )
+    ) ?: remember { mutableStateOf(0f) }
 
-    // Idle subtle floating levitation & breathing
-    val idleLevitationY by infiniteTransition.animateFloat(
+    val idleLevitationY by infiniteTransition?.animateFloat(
         initialValue = -3.5f,
         targetValue = 3.5f,
         animationSpec = infiniteRepeatable(
@@ -172,8 +167,9 @@ fun SplashScreen(
             repeatMode = RepeatMode.Reverse
         ),
         label = "idle_levitation"
-    )
-    val idleScale by infiniteTransition.animateFloat(
+    ) ?: remember { mutableStateOf(0f) }
+
+    val idleScale by infiniteTransition?.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.018f,
         animationSpec = infiniteRepeatable(
@@ -181,10 +177,9 @@ fun SplashScreen(
             repeatMode = RepeatMode.Reverse
         ),
         label = "idle_scale"
-    )
+    ) ?: remember { mutableStateOf(1f) }
 
-    // Ambient micro-sparkle drift
-    val particleProgress by infiniteTransition.animateFloat(
+    val particleProgress by infiniteTransition?.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -192,7 +187,7 @@ fun SplashScreen(
             repeatMode = RepeatMode.Restart
         ),
         label = "particle_progress"
-    )
+    ) ?: remember { mutableStateOf(0f) }
 
     val logoRes = remember(currentAppIcon) {
         when (currentAppIcon) {
@@ -205,20 +200,26 @@ fun SplashScreen(
     }
 
     var hasFinished by remember { mutableStateOf(false) }
-    val finishSplash = rememberUpdatedState {
+    val finishSplash by rememberUpdatedState {
         if (!hasFinished) {
             hasFinished = true
             onSplashFinished()
         }
     }
 
-    LaunchedEffect(Unit) {
-        // 1. Logo entrance with 3D tactile perspective spring overshoot
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            launch { logoAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
+            launch { titleAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
+            launch { subtitleAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
+            launch { badgeAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
+            delay(650)
+            finishSplash()
+            return@LaunchedEffect
+        }
+
         launch {
-            logoAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
+            logoAlpha.animateTo(1f, tween(durationMillis = 320, easing = FastOutSlowInEasing))
         }
         launch {
             logoScale.animateTo(
@@ -257,7 +258,6 @@ fun SplashScreen(
             )
         }
 
-        // 2. Specular Shimmer Sheen sweep across the logo platter
         launch {
             delay(360)
             shimmerProgress.animateTo(
@@ -266,73 +266,41 @@ fun SplashScreen(
             )
         }
 
-        // 3. Staggered Title entrance
         delay(130)
         launch {
-            titleAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
-            )
+            titleAlpha.animateTo(1f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
         }
         launch {
-            titleOffsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.65f,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
+            titleOffsetY.animateTo(0f, motion.snappyFloatSpec)
         }
         launch {
-            titleScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.65f,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
+            titleScale.animateTo(1f, motion.snappyFloatSpec)
         }
 
-        // 4. Staggered Subtitle entrance
         delay(80)
         launch {
-            subtitleAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-            )
+            subtitleAlpha.animateTo(1f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
         }
         launch {
-            subtitleOffsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.70f,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
+            subtitleOffsetY.animateTo(0f, motion.smoothFloatSpec)
         }
 
-        // 5. Bottom security & privacy trust badge reveal
-        delay(70)
+        delay(80)
         launch {
-            badgeAlpha.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 400, easing = FastOutSlowInEasing)
-            )
+            badgeAlpha.animateTo(1f, tween(durationMillis = 400, easing = FastOutSlowInEasing))
         }
         launch {
-            badgeOffsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                )
-            )
+            badgeOffsetY.animateTo(0f, motion.snappyFloatSpec)
         }
 
-        // Hold gracefully to display the living brand presentation, then hand off smoothly
         delay(1250)
-        finishSplash.value()
+        finishSplash()
     }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val tertiaryColor = MaterialTheme.colorScheme.tertiary
+    val highlightColor = MaterialTheme.colorScheme.onPrimary
 
     Box(
         modifier = Modifier
@@ -342,92 +310,95 @@ fun SplashScreen(
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() }
             ) {
-                // Allow user to tap to dismiss immediately with fluid transition
-                finishSplash.value()
+                finishSplash()
             }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
-        // Atmospheric floating micro-sparkles
-        val primaryColor = MaterialTheme.colorScheme.primary
-        val secondaryColor = MaterialTheme.colorScheme.tertiary
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(logoAlpha.value)
-        ) {
-            ambientSparkles.forEach { sparkle ->
-                val yProgress = ((sparkle.initialY - particleProgress * sparkle.speedY * 5f) % 1f + 1f) % 1f
-                val xOffset = sparkle.driftX * sin(particleProgress * 2f * PI.toFloat() + sparkle.phase)
-                val x = sparkle.initialX * size.width + xOffset
-                val y = yProgress * size.height
-                val alphaFactor = sin(yProgress * PI.toFloat()).coerceIn(0f, 1f)
-                val color = if (sparkle.isPrimary) primaryColor else secondaryColor
-                drawCircle(
-                    color = color.copy(alpha = sparkle.maxAlpha * alphaFactor),
-                    radius = sparkle.radiusDp * density.density,
-                    center = Offset(x, y)
-                )
+        if (!reducedMotion) {
+            val baseSparkleRadiusPx = with(density) { spacing.tight.toPx() }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { this.alpha = logoAlpha.value }
+            ) {
+                AMBIENT_SPARKLES.forEach { sparkle ->
+                    val yProgress = ((sparkle.initialY - particleProgress * sparkle.speedY * 5f) % 1f + 1f) % 1f
+                    val xOffset = sparkle.driftX * sin(particleProgress * 2f * PI.toFloat() + sparkle.phase)
+                    val x = sparkle.initialX * size.width + xOffset
+                    val y = yProgress * size.height
+                    val alphaFactor = sin(yProgress * PI.toFloat()).coerceIn(0f, 1f)
+                    val color = if (sparkle.isPrimary) primaryColor else tertiaryColor
+                    drawCircle(
+                        color = color.copy(alpha = sparkle.maxAlpha * alphaFactor),
+                        radius = sparkle.radiusScale * baseSparkleRadiusPx,
+                        center = Offset(x, y)
+                    )
+                }
             }
         }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = Spacing.xl)
+            modifier = Modifier.padding(horizontal = spacing.hero)
         ) {
-            // Ambient Aura Glow, Concentric Sonic Ripples & Hero Logo Platter
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(170.dp)
+                modifier = Modifier.size(sizes.donutChartSize)
             ) {
-                // Ethereal ambient glow behind the platter
+                // Ambient radial glow behind the logo platter
                 Box(
                     modifier = Modifier
-                        .size(135.dp)
+                        .size(sizes.emptyIllustration + spacing.hero)
                         .scale(auraScale)
                         .alpha(auraAlpha * logoAlpha.value)
-                        .background(
-                            brush = Brush.radialGradient(
+                        .clip(shapes.hero)
+                        .drawWithCache {
+                            val auraBrush = Brush.radialGradient(
                                 colors = listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
-                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.22f),
-                                    MaterialTheme.colorScheme.tertiary.copy(alpha = 0.10f),
+                                    primaryColor.copy(alpha = alpha.focusedBorder),
+                                    secondaryColor.copy(alpha = alpha.divider),
+                                    tertiaryColor.copy(alpha = alpha.badgeContainer),
                                     Color.Transparent
                                 )
-                            ),
-                            shape = VittifyShapes.hero
-                        )
+                            )
+                            onDrawBehind {
+                                drawRect(brush = auraBrush)
+                            }
+                        }
                 )
 
-                // Concentric squircle sonic ripple waves
-                listOf(ripplePulse, (ripplePulse + 0.5f) % 1f).forEach { progress ->
-                    val waveScale = 1.0f + progress * 0.70f
-                    val waveAlpha = (1f - progress) * 0.40f * logoAlpha.value
-                    Surface(
-                        modifier = Modifier
-                            .size(108.dp)
-                            .scale(waveScale)
-                            .alpha(waveAlpha),
-                        shape = VittifyShapes.hero,
-                        color = Color.Transparent,
-                        border = BorderStroke(
-                            width = 1.2.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = waveAlpha)
-                        )
-                    ) {}
+                // Concentric squircle sonic ripple waves (skipped under reduced motion)
+                if (!reducedMotion) {
+                    listOf(ripplePulse, (ripplePulse + 0.5f) % 1f).forEach { progress ->
+                        val waveScale = 1.0f + progress * 0.70f
+                        val waveAlpha = (1f - progress) * alpha.divider * logoAlpha.value
+                        Surface(
+                            modifier = Modifier
+                                .size(sizes.skeletonWidthMd)
+                                .scale(waveScale)
+                                .alpha(waveAlpha),
+                            shape = shapes.hero,
+                            color = Color.Transparent,
+                            border = BorderStroke(
+                                width = sizes.borderFocused,
+                                color = primaryColor.copy(alpha = waveAlpha)
+                            )
+                        ) {}
+                    }
                 }
 
-                // Main App Logo in Squircle Platter with 3D tactile physics & specular shimmer
+                // Hero app icon platter
                 Surface(
                     modifier = Modifier
-                        .size(108.dp)
+                        .size(sizes.skeletonWidthMd)
                         .shadow(
-                            elevation = 16.dp,
-                            shape = VittifyShapes.hero,
-                            ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                            spotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)
+                            elevation = elevation.dialog,
+                            shape = shapes.hero,
+                            ambientColor = primaryColor.copy(alpha = alpha.divider),
+                            spotColor = primaryColor.copy(alpha = alpha.focusedBorder)
                         )
                         .graphicsLayer {
                             scaleX = logoScale.value * idleScale
@@ -436,47 +407,50 @@ fun SplashScreen(
                             rotationX = logoRotationX.value
                             rotationY = logoRotationY.value
                             translationY = idleLevitationY * density.density
-                            alpha = logoAlpha.value
+                            this.alpha = logoAlpha.value
                             cameraDistance = 16f * density.density
                         },
-                    shape = VittifyShapes.hero,
+                    shape = shapes.hero,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = VittifySurface.platterBorder(
-                        strokeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    border = VittifyTheme.platterBorder(
+                        strokeColor = primaryColor.copy(alpha = alpha.divider)
                     ) ?: BorderStroke(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.50f),
-                                Color.White.copy(alpha = 0.35f),
-                                MaterialTheme.colorScheme.secondary.copy(alpha = 0.25f)
+                        width = sizes.borderFocused,
+                        brush = remember(primaryColor, secondaryColor, highlightColor) {
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    primaryColor.copy(alpha = alpha.focusedBorder),
+                                    highlightColor.copy(alpha = alpha.divider),
+                                    secondaryColor.copy(alpha = alpha.divider)
+                                )
                             )
-                        )
+                        }
                     )
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Image(
-                            painter = painterResource(logoRes),
-                            contentDescription = stringResource(R.string.app_name),
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(VittifyShapes.hero)
-                                .drawWithContent {
+                    Image(
+                        painter = painterResource(logoRes),
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(shapes.hero)
+                            .drawWithCache {
+                                val sheenColors = listOf(
+                                    Color.Transparent,
+                                    highlightColor.copy(alpha = alpha.badgeContainer),
+                                    highlightColor.copy(alpha = alpha.focusedBorder),
+                                    highlightColor.copy(alpha = alpha.badgeContainer),
+                                    Color.Transparent
+                                )
+                                onDrawWithContent {
                                     drawContent()
                                     val progress = shimmerProgress.value
-                                    if (progress in 0.001f..0.999f) {
+                                    if (!reducedMotion && progress in 0.001f..0.999f) {
                                         val w = size.width
                                         val start = -w + progress * (3f * w)
                                         val beam = w * 0.7f
                                         drawRect(
                                             brush = Brush.linearGradient(
-                                                colors = listOf(
-                                                    Color.Transparent,
-                                                    Color.White.copy(alpha = 0.08f),
-                                                    Color.White.copy(alpha = 0.50f),
-                                                    Color.White.copy(alpha = 0.08f),
-                                                    Color.Transparent
-                                                ),
+                                                colors = sheenColors,
                                                 start = Offset(start, start),
                                                 end = Offset(start + beam, start + beam)
                                             ),
@@ -484,96 +458,86 @@ fun SplashScreen(
                                         )
                                     }
                                 }
-                        )
-                    }
+                            }
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(Spacing.lg))
+            Spacer(modifier = Modifier.height(spacing.section))
 
-            // App Name & Tagline with staggered physical entrance
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.graphicsLayer {
                         translationY = titleOffsetY.value
                         scaleX = titleScale.value
                         scaleY = titleScale.value
-                        alpha = titleAlpha.value
+                        this.alpha = titleAlpha.value
                     }
                 ) {
                     Text(
                         text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.displaySmall.copy(
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.5).sp
-                        ),
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    // Signature vibrant accent dot
                     Box(
                         modifier = Modifier
-                            .padding(start = 4.dp, top = 12.dp)
-                            .size(7.dp)
+                            .padding(start = spacing.micro, top = spacing.compact)
+                            .size(spacing.tight)
                             .background(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape
+                                color = primaryColor,
+                                shape = shapes.pill
                             )
                     )
                 }
 
-                Spacer(modifier = Modifier.height(Spacing.xs))
+                Spacer(modifier = Modifier.height(spacing.tight))
 
                 Text(
-                    text = "A tiny, smart financial companion",
+                    text = stringResource(R.string.splash_tagline),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.mutedText),
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.graphicsLayer {
                         translationY = subtitleOffsetY.value
-                        alpha = subtitleAlpha.value
+                        this.alpha = subtitleAlpha.value
                     }
                 )
             }
         }
 
-        // Bottom privacy & trust badge with spring reveal
+        // Bottom privacy & trust pill
         Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = Spacing.xxl)
+                .padding(bottom = spacing.hero)
                 .graphicsLayer {
                     translationY = badgeOffsetY.value
-                    alpha = badgeAlpha.value
+                    this.alpha = badgeAlpha.value
                 },
-            shape = VittifyShapes.pill,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f),
-            border = VittifySurface.platterBorder(
-                strokeColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)
-            ) ?: BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f)
+            shape = shapes.pill,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(
+                width = sizes.borderThin,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
             ),
-            shadowElevation = 4.dp
+            shadowElevation = elevation.floatingBar
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = Spacing.md, vertical = Spacing.xs + 3.dp),
+                modifier = Modifier.padding(horizontal = spacing.standard, vertical = spacing.tight),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs + 2.dp)
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
                 Icon(
                     imageVector = Iconax.SecuritySafe,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
+                    tint = primaryColor,
+                    modifier = Modifier.size(sizes.iconXs)
                 )
                 Text(
-                    text = "100% On-Device Parsing, Optional Cloud AI",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        letterSpacing = 0.2.sp
-                    ),
+                    text = stringResource(R.string.splash_privacy_badge),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -582,3 +546,10 @@ fun SplashScreen(
     }
 }
 
+@Preview(showBackground = true)
+@Composable
+private fun SplashScreenPreview() {
+    AppVittifyTheme {
+        SplashScreen(onSplashFinished = {})
+    }
+}

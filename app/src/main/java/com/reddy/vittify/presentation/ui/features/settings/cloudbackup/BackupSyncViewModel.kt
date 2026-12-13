@@ -1,20 +1,20 @@
 package com.reddy.vittify.presentation.ui.features.settings.cloudbackup
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.reddy.vittify.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import com.google.android.gms.auth.GoogleAuthUtil
 import com.google.android.gms.auth.UserRecoverableAuthException
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.reddy.vittify.R
 import com.reddy.vittify.data.cloud.BackupSchedule
-import com.reddy.vittify.data.cloud.DeviceSyncSchedule
 import com.reddy.vittify.data.cloud.CloudFileInfo
 import com.reddy.vittify.data.cloud.CloudProviderConfig
 import com.reddy.vittify.data.cloud.CloudProviderType
+import com.reddy.vittify.data.cloud.DeviceSyncSchedule
 import com.reddy.vittify.data.cloud.SyncStatus
 import com.reddy.vittify.data.cloud.engine.CloudBackupManager
 import com.reddy.vittify.data.cloud.engine.CloudSyncEngine
@@ -25,12 +25,17 @@ import com.reddy.vittify.data.cloud.worker.CloudBackupWorker
 import com.reddy.vittify.data.cloud.worker.DeviceSyncWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.security.MessageDigest
+import javax.inject.Inject
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class BackupSyncViewModel @Inject constructor(
@@ -42,62 +47,74 @@ class BackupSyncViewModel @Inject constructor(
     private val googleDriveProvider: GoogleDriveStorageProvider
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        BackupSyncState(
-            activeProviderType = cloudCredentialStore.getActiveProviderType(),
-            webDavConfig = cloudCredentialStore.getWebDavConfig(),
-            googleDriveConfig = cloudCredentialStore.getGoogleDriveConfig(),
-            backupSchedule = cloudCredentialStore.getBackupSchedule(),
-            deviceSyncSchedule = cloudCredentialStore.getDeviceSyncSchedule(),
-            retentionLimit = cloudCredentialStore.getRetentionLimit(),
-            isE2eEnabled = cloudCredentialStore.isE2eEncryptionEnabled(),
-            e2ePassphrase = cloudCredentialStore.getE2ePassphrase(),
-            lastBackupTime = cloudCredentialStore.getLastBackupTimestamp(),
-            lastSyncTime = cloudCredentialStore.getLastSyncTimestamp()
-        )
-    )
+    private val _uiState = MutableStateFlow(BackupSyncState())
     val uiState: StateFlow<BackupSyncState> = _uiState.asStateFlow()
 
     init {
-        // Log the SHA-1 fingerprint for debugging Google Sign-In Error 10
+        loadInitialState()
+    }
+
+    private fun loadInitialState() {
+        viewModelScope.launch {
+            val loadedState = withContext(Dispatchers.IO) {
+                logAppFingerprint()
+                val gConfig = cloudCredentialStore.getGoogleDriveConfig()
+                BackupSyncState(
+                    activeProviderType = cloudCredentialStore.getActiveProviderType(),
+                    webDavConfig = cloudCredentialStore.getWebDavConfig(),
+                    googleDriveConfig = gConfig,
+                    isGoogleDriveSignedIn = gConfig.isConfigured && gConfig.accountEmail.isNotBlank(),
+                    backupSchedule = cloudCredentialStore.getBackupSchedule(),
+                    deviceSyncSchedule = cloudCredentialStore.getDeviceSyncSchedule(),
+                    retentionLimit = cloudCredentialStore.getRetentionLimit(),
+                    isE2eEnabled = cloudCredentialStore.isE2eEncryptionEnabled(),
+                    e2ePassphrase = cloudCredentialStore.getE2ePassphrase(),
+                    lastBackupTime = cloudCredentialStore.getLastBackupTimestamp(),
+                    lastSyncTime = cloudCredentialStore.getLastSyncTimestamp()
+                )
+            }
+            _uiState.value = loadedState
+            loadRemoteSnapshots()
+        }
+    }
+
+    private fun logAppFingerprint() {
         try {
-            val flags = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
             } else {
                 @Suppress("DEPRECATION")
-                android.content.pm.PackageManager.GET_SIGNATURES
+                PackageManager.GET_SIGNATURES
             }
             val info = context.packageManager.getPackageInfo(context.packageName, flags)
-            val signatures = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 info.signingInfo?.apkContentsSigners
             } else {
                 @Suppress("DEPRECATION")
                 info.signatures
             }
-            
             signatures?.forEach { signature ->
-                val md = java.security.MessageDigest.getInstance("SHA-1")
+                val md = MessageDigest.getInstance("SHA-1")
                 val digest = md.digest(signature.toByteArray())
-                val builder = StringBuilder()
-                for (b in digest) builder.append(String.format("%02X:", b))
-                Log.d("AppFingerprint", "CURRENT SHA-1: " + builder.toString().removeSuffix(":"))
+                val hex = digest.joinToString(":") { "%02X".format(it) }
+                Log.d("AppFingerprint", "CURRENT SHA-1: $hex")
             }
         } catch (e: Exception) {
             Log.e("AppFingerprint", "Error getting fingerprint", e)
         }
-
-        val gConfig = cloudCredentialStore.getGoogleDriveConfig()
-        _uiState.update { it.copy(
-            isGoogleDriveSignedIn = gConfig.isConfigured && gConfig.accountEmail.isNotBlank()
-        ) }
-        loadRemoteSnapshots()
     }
 
     fun setActiveProviderType(type: CloudProviderType) {
-        cloudCredentialStore.setActiveProviderType(type)
-        _uiState.update { it.copy(activeProviderType = type, connectionTestResult = null) }
-        if (type != CloudProviderType.LOCAL_ONLY) {
-            loadRemoteSnapshots()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.setActiveProviderType(type)
+            }
+            _uiState.update { it.copy(activeProviderType = type, connectionTestResult = null) }
+            if (type != CloudProviderType.LOCAL_ONLY) {
+                loadRemoteSnapshots()
+            } else {
+                _uiState.update { it.copy(remoteSnapshots = persistentListOf(), isLoadingSnapshots = false) }
+            }
         }
     }
 
@@ -108,79 +125,91 @@ class BackupSyncViewModel @Inject constructor(
             passwordOrToken = passwordOrToken,
             isEnabled = isEnabled
         )
-        cloudCredentialStore.saveWebDavConfig(config)
-        _uiState.update { it.copy(webDavConfig = config) }
-    }
-
-    fun updateGoogleDriveConfig(email: String, accessToken: String, isEnabled: Boolean) {
-        val config = CloudProviderConfig.GoogleDriveConfig(
-            accountEmail = email.trim(),
-            accessToken = accessToken,
-            isEnabled = isEnabled
-        )
-        cloudCredentialStore.saveGoogleDriveConfig(config)
-        _uiState.update { it.copy(googleDriveConfig = config) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.saveWebDavConfig(config)
+            }
+            _uiState.update {
+                it.copy(
+                    webDavConfig = config,
+                    connectionTestResult = context.getString(R.string.save_configuration),
+                    isConnectionTestSuccess = true
+                )
+            }
+            loadRemoteSnapshots()
+        }
     }
 
     fun handleGoogleSignInResult(account: GoogleSignInAccount?) {
         if (account == null) {
-            _uiState.update { it.copy(connectionTestResult = context.getString(R.string.google_signin_failed_null)) }
+            _uiState.update {
+                it.copy(
+                    connectionTestResult = context.getString(R.string.google_signin_failed_null),
+                    isConnectionTestSuccess = false
+                )
+            }
             return
         }
-        val email = account.email ?: ""
+        val email = account.email.orEmpty()
         if (email.isBlank()) {
-            _uiState.update { it.copy(connectionTestResult = context.getString(R.string.google_signin_failed_no_email)) }
+            _uiState.update {
+                it.copy(
+                    connectionTestResult = context.getString(R.string.google_signin_failed_no_email),
+                    isConnectionTestSuccess = false
+                )
+            }
             return
         }
-        
+
         viewModelScope.launch {
             _uiState.update { it.copy(isTestingConnection = true) }
             try {
-                val token = withContext(Dispatchers.IO) {
-                    // Use a more robust way to get the token, ensuring we handle the scope string correctly
-                    GoogleAuthUtil.getToken(
+                val config = withContext(Dispatchers.IO) {
+                    val token = GoogleAuthUtil.getToken(
                         context,
                         email,
                         "oauth2:https://www.googleapis.com/auth/drive.appdata"
-                    )
-                }
-                
-                if (token == null) {
-                    throw Exception(context.getString(R.string.err_token_null))
+                    ) ?: throw IllegalStateException(context.getString(R.string.err_token_null))
+
+                    CloudProviderConfig.GoogleDriveConfig(
+                        accountEmail = email,
+                        accessToken = token,
+                        isEnabled = true
+                    ).also { cloudCredentialStore.saveGoogleDriveConfig(it) }
                 }
 
-                val config = CloudProviderConfig.GoogleDriveConfig(
-                    accountEmail = email,
-                    accessToken = token,
-                    isEnabled = true
-                )
-                cloudCredentialStore.saveGoogleDriveConfig(config)
-                _uiState.update { it.copy(
-                    googleDriveConfig = config,
-                    isGoogleDriveSignedIn = true,
-                    isTestingConnection = false,
-                    connectionTestResult = context.getString(R.string.signed_in_as_format, email)
-                ) }
+                _uiState.update {
+                    it.copy(
+                        googleDriveConfig = config,
+                        isGoogleDriveSignedIn = true,
+                        isTestingConnection = false,
+                        connectionTestResult = context.getString(R.string.signed_in_as_format, email),
+                        isConnectionTestSuccess = true
+                    )
+                }
                 loadRemoteSnapshots()
             } catch (e: UserRecoverableAuthException) {
                 Log.i("CloudBackupVM", "Triggering user recovery intent for consent")
-                _uiState.update { it.copy(
-                    isTestingConnection = false,
-                    recoverableAuthIntent = e.intent
-                ) }
+                _uiState.update {
+                    it.copy(
+                        isTestingConnection = false,
+                        recoverableAuthIntent = e.intent
+                    )
+                }
             } catch (e: Exception) {
                 Log.e("CloudBackupVM", "Google sign-in token acquisition failed: ${e.javaClass.name}", e)
-
                 val errorMsg = when {
                     e.message?.contains("NETWORK_ERROR") == true -> context.getString(R.string.err_network)
                     e.message?.contains("BAD_AUTHENTICATION") == true -> context.getString(R.string.err_auth_failed_retry)
                     else -> e.message ?: e.javaClass.simpleName
                 }
-
-                _uiState.update { it.copy(
-                    isTestingConnection = false,
-                    connectionTestResult = context.getString(R.string.auth_failed_format, errorMsg)
-                ) }
+                _uiState.update {
+                    it.copy(
+                        isTestingConnection = false,
+                        connectionTestResult = context.getString(R.string.auth_failed_format, errorMsg),
+                        isConnectionTestSuccess = false
+                    )
+                }
             }
         }
     }
@@ -195,12 +224,19 @@ class BackupSyncViewModel @Inject constructor(
             accessToken = "",
             isEnabled = false
         )
-        cloudCredentialStore.saveGoogleDriveConfig(config)
-        _uiState.update { it.copy(
-            googleDriveConfig = config,
-            isGoogleDriveSignedIn = false,
-            remoteSnapshots = emptyList()
-        ) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.saveGoogleDriveConfig(config)
+            }
+            _uiState.update {
+                it.copy(
+                    googleDriveConfig = config,
+                    isGoogleDriveSignedIn = false,
+                    remoteSnapshots = persistentListOf(),
+                    connectionTestResult = null
+                )
+            }
+        }
     }
 
     fun deleteEverythingFromGoogleDrive() {
@@ -208,12 +244,13 @@ class BackupSyncViewModel @Inject constructor(
             _uiState.update { it.copy(syncStatus = SyncStatus.Syncing(context.getString(R.string.deleting_google_drive_data))) }
             val result = cloudBackupManager.deleteEverythingFromCloud()
             if (result.isSuccess) {
-                _uiState.update { it.copy(
-                    syncStatus = SyncStatus.Success(context.getString(R.string.google_drive_data_deleted_success))
-                ) }
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.Success(context.getString(R.string.google_drive_data_deleted_success)))
+                }
                 loadRemoteSnapshots()
             } else {
-                val errorMsg = result.exceptionOrNull()?.message ?: context.getString(R.string.failed_delete_google_drive_data)
+                val errorMsg = result.exceptionOrNull()?.message
+                    ?: context.getString(R.string.failed_delete_google_drive_data)
                 _uiState.update { it.copy(syncStatus = SyncStatus.Error(errorMsg)) }
             }
         }
@@ -224,12 +261,13 @@ class BackupSyncViewModel @Inject constructor(
             _uiState.update { it.copy(syncStatus = SyncStatus.Syncing(context.getString(R.string.deleting_google_drive_synced_data))) }
             val result = cloudBackupManager.deleteSyncedDataFromCloud()
             if (result.isSuccess) {
-                _uiState.update { it.copy(
-                    syncStatus = SyncStatus.Success(context.getString(R.string.google_drive_synced_data_deleted_success))
-                ) }
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.Success(context.getString(R.string.google_drive_synced_data_deleted_success)))
+                }
                 loadRemoteSnapshots()
             } else {
-                val errorMsg = result.exceptionOrNull()?.message ?: context.getString(R.string.failed_delete_google_drive_synced_data)
+                val errorMsg = result.exceptionOrNull()?.message
+                    ?: context.getString(R.string.failed_delete_google_drive_synced_data)
                 _uiState.update { it.copy(syncStatus = SyncStatus.Error(errorMsg)) }
             }
         }
@@ -239,19 +277,39 @@ class BackupSyncViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isTestingConnection = true, connectionTestResult = null) }
             try {
-                val result = when (type) {
-                    CloudProviderType.WEBDAV -> webDavProvider.testConnection(cloudCredentialStore.getWebDavConfig())
-                    CloudProviderType.GOOGLE_DRIVE -> googleDriveProvider.testConnection(cloudCredentialStore.getGoogleDriveConfig())
-                    CloudProviderType.LOCAL_ONLY -> Result.success(true)
+                val result = withContext(Dispatchers.IO) {
+                    when (type) {
+                        CloudProviderType.WEBDAV -> webDavProvider.testConnection(cloudCredentialStore.getWebDavConfig())
+                        CloudProviderType.GOOGLE_DRIVE -> googleDriveProvider.testConnection(cloudCredentialStore.getGoogleDriveConfig())
+                        CloudProviderType.LOCAL_ONLY -> Result.success(true)
+                    }
                 }
                 if (result.isSuccess) {
-                    _uiState.update { it.copy(isTestingConnection = false, connectionTestResult = context.getString(R.string.connection_verified)) }
+                    _uiState.update {
+                        it.copy(
+                            isTestingConnection = false,
+                            connectionTestResult = context.getString(R.string.connection_verified),
+                            isConnectionTestSuccess = true
+                        )
+                    }
                 } else {
                     val msg = result.exceptionOrNull()?.message ?: context.getString(R.string.verification_failed)
-                    _uiState.update { it.copy(isTestingConnection = false, connectionTestResult = context.getString(R.string.connection_failed_format, msg)) }
+                    _uiState.update {
+                        it.copy(
+                            isTestingConnection = false,
+                            connectionTestResult = context.getString(R.string.connection_failed_format, msg),
+                            isConnectionTestSuccess = false
+                        )
+                    }
                 }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isTestingConnection = false, connectionTestResult = context.getString(R.string.error_testing_connection_format, e.message ?: "")) }
+                _uiState.update {
+                    it.copy(
+                        isTestingConnection = false,
+                        connectionTestResult = context.getString(R.string.error_testing_connection_format, e.message ?: ""),
+                        isConnectionTestSuccess = false
+                    )
+                }
             }
         }
     }
@@ -264,7 +322,9 @@ class BackupSyncViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(syncStatus = SyncStatus.BackingUp(0, 100, context.getString(R.string.starting_cloud_backup))) }
             val result = cloudBackupManager.performBackup { progress ->
-                _uiState.update { it.copy(syncStatus = SyncStatus.BackingUp(progress, 100, context.getString(R.string.uploading_to_cloud_format, progress))) }
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.BackingUp(progress, 100, context.getString(R.string.uploading_to_cloud_format, progress)))
+                }
             }
             if (result.isSuccess) {
                 val lastTime = System.currentTimeMillis()
@@ -286,14 +346,22 @@ class BackupSyncViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(syncStatus = SyncStatus.Syncing(context.getString(R.string.synchronizing_devices))) }
             val result = cloudSyncEngine.synchronize { progress ->
-                _uiState.update { it.copy(syncStatus = SyncStatus.Syncing(context.getString(R.string.syncing_devices_format, progress))) }
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.Syncing(context.getString(R.string.syncing_devices_format, progress)))
+                }
             }
             if (result.isSuccess) {
-                val syncData = result.getOrNull()!!
+                val syncData = result.getOrNull()
                 val lastTime = System.currentTimeMillis()
                 _uiState.update {
                     it.copy(
-                        syncStatus = SyncStatus.Success(context.getString(R.string.sync_complete_format, syncData.peersSynced, syncData.importedTransactions)),
+                        syncStatus = SyncStatus.Success(
+                            if (syncData != null) {
+                                context.getString(R.string.sync_complete_format, syncData.peersSynced, syncData.importedTransactions)
+                            } else {
+                                context.getString(R.string.backup_uploaded_success)
+                            }
+                        ),
                         lastSyncTime = lastTime
                     )
                 }
@@ -306,24 +374,37 @@ class BackupSyncViewModel @Inject constructor(
     }
 
     fun restoreSnapshot(fileInfo: CloudFileInfo) {
-        val isEncrypted = fileInfo.name.endsWith(".enc")
-        val storedPassphrase = cloudCredentialStore.getE2ePassphrase()
-        if (isEncrypted && storedPassphrase.isBlank()) {
-            _uiState.update { it.copy(
-                showRestorePassphraseDialog = true,
-                restoreTargetFile = fileInfo
-            ) }
-            return
+        viewModelScope.launch {
+            val storedPassphrase = withContext(Dispatchers.IO) { cloudCredentialStore.getE2ePassphrase() }
+            if (fileInfo.name.endsWith(".enc") && storedPassphrase.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        showRestorePassphraseDialog = true,
+                        restoreTargetFile = fileInfo
+                    )
+                }
+                return@launch
+            }
+            executeRestore(fileInfo)
         }
-        executeRestore(fileInfo)
     }
 
     fun retryRestoreWithPassphrase(passphrase: String) {
         val fileInfo = _uiState.value.restoreTargetFile ?: return
-        cloudCredentialStore.setE2ePassphrase(passphrase)
-        _uiState.update { it.copy(e2ePassphrase = passphrase, isE2eEnabled = true) }
-        dismissRestorePassphraseDialog()
-        executeRestore(fileInfo)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.setE2ePassphrase(passphrase)
+            }
+            _uiState.update {
+                it.copy(
+                    e2ePassphrase = passphrase,
+                    isE2eEnabled = true,
+                    showRestorePassphraseDialog = false,
+                    restoreTargetFile = null
+                )
+            }
+            executeRestore(fileInfo)
+        }
     }
 
     fun dismissRestorePassphraseDialog() {
@@ -334,7 +415,9 @@ class BackupSyncViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(syncStatus = SyncStatus.Restoring(0, 100, context.getString(R.string.downloading_snapshot))) }
             val result = cloudBackupManager.restoreBackup(fileInfo) { progress ->
-                _uiState.update { it.copy(syncStatus = SyncStatus.Restoring(progress, 100, context.getString(R.string.restoring_data_format, progress))) }
+                _uiState.update {
+                    it.copy(syncStatus = SyncStatus.Restoring(progress, 100, context.getString(R.string.restoring_data_format, progress)))
+                }
             }
             if (result.isSuccess) {
                 _uiState.update { it.copy(syncStatus = SyncStatus.Success(context.getString(R.string.snapshot_restored_success))) }
@@ -357,48 +440,72 @@ class BackupSyncViewModel @Inject constructor(
     }
 
     fun setBackupSchedule(schedule: BackupSchedule) {
-        cloudCredentialStore.setBackupSchedule(schedule)
-        CloudBackupWorker.updateSchedule(context, schedule)
-        DeviceSyncWorker.updateSchedule(context, cloudCredentialStore.getDeviceSyncSchedule(), schedule)
-        _uiState.update { it.copy(backupSchedule = schedule) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.setBackupSchedule(schedule)
+                CloudBackupWorker.updateSchedule(context, schedule)
+                DeviceSyncWorker.updateSchedule(context, cloudCredentialStore.getDeviceSyncSchedule(), schedule)
+            }
+            _uiState.update { it.copy(backupSchedule = schedule) }
+        }
     }
 
     fun setDeviceSyncSchedule(schedule: DeviceSyncSchedule) {
-        cloudCredentialStore.setDeviceSyncSchedule(schedule)
-        DeviceSyncWorker.updateSchedule(context, schedule, cloudCredentialStore.getBackupSchedule())
-        _uiState.update { it.copy(deviceSyncSchedule = schedule) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.setDeviceSyncSchedule(schedule)
+                DeviceSyncWorker.updateSchedule(context, schedule, cloudCredentialStore.getBackupSchedule())
+            }
+            _uiState.update { it.copy(deviceSyncSchedule = schedule) }
+        }
     }
 
     fun setRetentionLimit(limit: Int) {
-        cloudCredentialStore.setRetentionLimit(limit)
-        _uiState.update { it.copy(retentionLimit = limit) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.setRetentionLimit(limit)
+            }
+            _uiState.update { it.copy(retentionLimit = limit) }
+        }
     }
 
     fun setE2eEncryption(enabled: Boolean, passphrase: String) {
-        cloudCredentialStore.setE2eEncryptionEnabled(enabled)
-        if (passphrase.isNotBlank()) {
-            cloudCredentialStore.setE2ePassphrase(passphrase)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                cloudCredentialStore.setE2eEncryptionEnabled(enabled)
+                if (passphrase.isNotBlank()) {
+                    cloudCredentialStore.setE2ePassphrase(passphrase)
+                }
+            }
+            _uiState.update { it.copy(isE2eEnabled = enabled, e2ePassphrase = passphrase) }
         }
-        _uiState.update { it.copy(isE2eEnabled = enabled, e2ePassphrase = passphrase) }
     }
 
     fun loadRemoteSnapshots() {
         viewModelScope.launch {
             if (_uiState.value.activeProviderType == CloudProviderType.LOCAL_ONLY) {
-                _uiState.update { it.copy(remoteSnapshots = emptyList(), isLoadingSnapshots = false) }
+                _uiState.update { it.copy(remoteSnapshots = persistentListOf(), isLoadingSnapshots = false) }
                 return@launch
             }
             _uiState.update { it.copy(isLoadingSnapshots = true) }
             val result = cloudBackupManager.listRemoteBackups()
             if (result.isSuccess) {
-                _uiState.update { it.copy(remoteSnapshots = result.getOrNull() ?: emptyList(), isLoadingSnapshots = false) }
+                _uiState.update {
+                    it.copy(
+                        remoteSnapshots = (result.getOrNull() ?: emptyList()).toImmutableList(),
+                        isLoadingSnapshots = false
+                    )
+                }
             } else {
                 val error = result.exceptionOrNull()?.message ?: context.getString(R.string.unknown_error)
-                _uiState.update { it.copy(
-                    remoteSnapshots = emptyList(),
-                    isLoadingSnapshots = false,
-                    connectionTestResult = context.getString(R.string.failed_list_backups_format, error)
-                ) }
+                _uiState.update {
+                    it.copy(
+                        remoteSnapshots = persistentListOf(),
+                        isLoadingSnapshots = false,
+                        connectionTestResult = context.getString(R.string.failed_list_backups_format, error),
+                        isConnectionTestSuccess = false
+                    )
+                }
             }
         }
     }

@@ -69,6 +69,8 @@ object CurrencyFormatter {
 
     private val DEFAULT_LOCALE = Locale.US
 
+    private val decimalFormatters = ThreadLocal.withInitial { HashMap<String, DecimalFormat>() }
+
     /**
      * Formats a BigDecimal amount as currency with the specified currency code
      */
@@ -125,10 +127,15 @@ object CurrencyFormatter {
      * Uses Indian grouping (#,##,##0.00) for INR and NPR, standard (#,###.00) otherwise
      */
     fun formatAmount(amount: BigDecimal, currencyCode: String = "INR"): String {
-        val locale = CURRENCY_LOCALES[currencyCode] ?: if (currencyCode == "INR" || currencyCode == "NPR") INDIAN_LOCALE else DEFAULT_LOCALE
-        val pattern = if (currencyCode == "INR" || currencyCode == "NPR") "#,##,##0.00" else "#,###.00"
-        val symbols = DecimalFormatSymbols(locale)
-        val formatter = DecimalFormat(pattern, symbols)
+        val map = decimalFormatters.get()
+        val formatter = map?.get(currencyCode) ?: run {
+            val locale = CURRENCY_LOCALES[currencyCode]
+                ?: if (currencyCode == "INR" || currencyCode == "NPR") INDIAN_LOCALE else DEFAULT_LOCALE
+            val pattern = if (currencyCode == "INR" || currencyCode == "NPR") "#,##,##0.00" else "#,###.00"
+            DecimalFormat(pattern, DecimalFormatSymbols(locale)).also { created ->
+                map?.put(currencyCode, created)
+            }
+        }
         return formatter.format(amount)
     }
 

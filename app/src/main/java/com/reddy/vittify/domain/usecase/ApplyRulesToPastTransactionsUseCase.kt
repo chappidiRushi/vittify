@@ -4,6 +4,7 @@ import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.domain.model.rule.TransactionRule
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
+import com.reddy.vittify.domain.service.TransactionBalanceService
 import com.reddy.vittify.data.repository.TransactionRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -19,7 +20,8 @@ data class BatchApplyResult(
 class ApplyRulesToPastTransactionsUseCase @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val ruleRepository: RuleRepository,
-    private val ruleEngine: RuleEngine
+    private val ruleEngine: RuleEngine,
+    private val transactionBalanceService: TransactionBalanceService
 ) {
     /**
      * Apply a specific rule to all past transactions
@@ -51,66 +53,18 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
     ): BatchApplyResult {
         val activeRules = ruleRepository.getActiveRules()
         val allTransactions = transactionRepository.getAllTransactionsList()
-
-        var totalUpdated = 0
-        var totalDeleted = 0
-        val errors = mutableListOf<String>()
-
-        allTransactions.forEachIndexed { index, transaction ->
-            onProgress(index + 1, allTransactions.size)
-
-            try {
-                // Skip already deleted transactions
-                if (transaction.isDeleted) {
-                    return@forEachIndexed
-                }
-
-                // Get SMS body if available
-                val smsBody = transaction.smsBody
-
-                // Check if any rule would block this transaction
-                val blockingRule = ruleEngine.shouldBlockTransaction(
-                    transaction,
-                    smsBody,
-                    activeRules
-                )
-
-                if (blockingRule != null) {
-                    // Soft delete the transaction
-                    val deletedTransaction = transaction.copy(isDeleted = true)
-                    transactionRepository.updateTransaction(deletedTransaction)
-                    totalDeleted++
-                } else {
-                    // Apply rules to transaction
-                    val (updatedTransaction, ruleApplications) = ruleEngine.evaluateRules(
-                        transaction,
-                        smsBody,
-                        activeRules
-                    )
-
-                    // If transaction was modified, update it
-                    if (ruleApplications.isNotEmpty()) {
-                        transactionRepository.updateTransaction(updatedTransaction)
-                        ruleRepository.saveRuleApplications(ruleApplications)
-                        totalUpdated++
-                    }
-                }
-            } catch (e: Exception) {
-                errors.add("Error processing transaction ${transaction.id}: ${e.message}")
-            }
-        }
-
-        return BatchApplyResult(
-            totalProcessed = allTransactions.size,
-            totalUpdated = totalUpdated,
-            totalDeleted = totalDeleted,
-            errors = errors
-        )
+        return processTransactionsWithRules(allTransactions, activeRules, onProgress)
     }
 
     private suspend fun processTransactionsWithRule(
         transactions: List<TransactionEntity>,
         rule: TransactionRule,
+        onProgress: (processed: Int, total: Int) -> Unit
+    ): BatchApplyResult = processTransactionsWithRules(transactions, listOf(rule), onProgress)
+
+    private suspend fun processTransactionsWithRules(
+        transactions: List<TransactionEntity>,
+        rules: List<TransactionRule>,
         onProgress: (processed: Int, total: Int) -> Unit
     ): BatchApplyResult {
         var totalUpdated = 0
@@ -121,36 +75,26 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
             onProgress(index + 1, transactions.size)
 
             try {
-                // Skip already deleted transactions
                 if (transaction.isDeleted) {
                     return@forEachIndexed
                 }
 
-                // Get SMS body if available
                 val smsBody = transaction.smsBody
+                val blockingRule = ruleEngine.shouldBlockTransaction(transaction, smsBody, rules)
 
-                // Check if this transaction should be blocked
-                val shouldBlock = ruleEngine.shouldBlockTransaction(
-                    transaction,
-                    smsBody,
-                    listOf(rule)
-                ) != null
-
-                if (shouldBlock) {
-                    // Soft delete the transaction
-                    val deletedTransaction = transaction.copy(isDeleted = true)
-                    transactionRepository.updateTransaction(deletedTransaction)
+                if (blockingRule != null) {
+                    // Soft-delete via repository so account balances are reverted and sync is tracked
+                    transactionRepository.deleteTransaction(transaction, hardDelete = false)
                     totalDeleted++
                 } else {
-                    // Apply regular rule actions
                     val (updatedTransaction, ruleApplications) = ruleEngine.evaluateRules(
                         transaction,
                         smsBody,
-                        listOf(rule)
+                        rules
                     )
 
-                    // If transaction was modified, update it
                     if (ruleApplications.isNotEmpty()) {
+                        transactionBalanceService.updateTransaction(transaction, updatedTransaction)
                         transactionRepository.updateTransaction(updatedTransaction)
                         ruleRepository.saveRuleApplications(ruleApplications)
                         totalUpdated++

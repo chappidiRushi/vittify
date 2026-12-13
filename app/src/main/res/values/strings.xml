@@ -1565,8 +1565,13 @@
     <string name="welcome_subtitle_v2">A tiny, smart financial companion that makes tracking money delightfully simple.</string>
     <string name="privacy_manifesto_title">100% On-Device Parsing, Optional Cloud AI</string>
     <string name="privacy_manifesto_desc">Vittify runs completely on your phone. We never upload your personal bank SMS, statements, or balances to cloud servers.</string>
+    <string name="exchange_rates_notice_summary">Rates shown are estimates for informational reference only.</string>
+    <string name="details_label">Details</string>
+    <string name="hide_details">Hide</string>
     <string name="terms_and_privacy_title">Terms of Service &amp; Privacy</string>
-    <string name="terms_agreement_checkbox">I have read and agree to the Terms of Service and Privacy Policy.</string>
+    <string name="terms_agreement_prefix">I have read and agree to the </string>
+    <string name="terms_agreement_connector"> and </string>
+    <string name="terms_agreement_suffix">.</string>
     <string name="agree_and_get_started">Agree &amp; Get Started</string>
 
     <string name="permissions_hub_title">Permissions Hub</string>
@@ -1689,4 +1694,35 @@
     <string name="unlink_all_action">Unlink All</string>
     <string name="unlink_action">Unlink</string>
     <string name="auto_resolve_merchants_action">Auto-Resolve All</string>
+    <string name="splash_tagline">A tiny, smart financial companion</string>
+    <string name="splash_privacy_badge">100% On-Device Parsing, Optional Cloud AI</string>
+    <string name="profile_default_user">User</string>
+    <string name="profile_customize_identity_hint">Name, avatar &amp; badge tint</string>
+    <string name="profile_preview_subtitle">Profile preview</string>
+    <string name="profile_choose_avatar">Choose an avatar</string>
+
+    <!-- Transaction Popup -->
+    <string name="transaction_alerts_section">Transaction Alerts</string>
+    <string name="transaction_popup">Transaction Popup</string>
+    <string name="transaction_popup_desc">Show a quick review popup after receiving a transaction message instead of a notification</string>
+    <string name="transaction_popup_permission_missing">Display over other apps permission is needed to show popups in the background. Tap to grant.</string>
+    <string name="overlay_permission_required">Overlay Permission Required</string>
+    <string name="overlay_permission_required_desc">To show the quick review popup when a transaction arrives while you are using other apps, Vittify needs permission to display over other apps. Regular notifications will be used as a fallback if this is off.</string>
+    <string name="overlay_step_1">Tap Open Settings below</string>
+    <string name="overlay_step_2">Find Vittify in the list</string>
+    <string name="overlay_step_3">Allow Display over other apps</string>
+    <string name="transaction_popup_title">New Transaction</string>
+    <string name="transaction_popup_queue_format">%1$d of %2$d</string>
+    <string name="transaction_popup_show_in_app">Show in app</string>
+    <string name="transaction_popup_save_and_next">Save &amp; Next</string>
+    <string name="transaction_popup_remember_category">Always categorize \"%1$s\" as %2$s</string>
+    <string name="transaction_popup_view_sms">View original message</string>
+    <string name="transaction_popup_hide_sms">Hide original message</string>
+    <string name="transaction_popup_discard_title">Discard Transaction?</string>
+    <string name="transaction_popup_discard_desc">This moves the detected transaction to Archived Trash and reverts any account balance change.</string>
+    <string name="transaction_popup_discard_confirm">Discard</string>
+    <string name="transaction_popup_saved">Transaction saved</string>
+    <string name="transaction_popup_from_account">From Account</string>
+    <string name="transaction_popup_to_account">To Account</string>
+    <string name="transaction_popup_select_type">Transaction Type</string>
 </resources>

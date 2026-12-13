@@ -3,39 +3,46 @@ package com.reddy.vittify.presentation.ui.features.settings.sanitization
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.data.model.AccountDiscrepancy
-import com.reddy.vittify.data.model.DataHealthAudit
+import com.reddy.vittify.data.model.DuplicateTransactionGroup
+import com.reddy.vittify.data.model.SanitizationOperationResult
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
-import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.DataSanitizationRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.worker.ArchiveAutoDeleteScheduler
+import com.reddy.vittify.worker.ArchiveAutoDeleteWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.math.BigDecimal
+import javax.inject.Inject
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import javax.inject.Inject
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class DataSanitizationViewModel @Inject constructor(
     private val sanitizationRepository: DataSanitizationRepository,
     private val transactionRepository: TransactionRepository,
-    private val accountBalanceRepository: AccountBalanceRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val p2pPreferences: P2pSyncPreferencesRepository,
     private val archiveAutoDeleteScheduler: ArchiveAutoDeleteScheduler,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val sharedPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+    private val sharedPrefs by lazy {
+        context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+    }
 
     private val _uiState = MutableStateFlow(DataSanitizationUiState())
     val uiState: StateFlow<DataSanitizationUiState> = _uiState.asStateFlow()
@@ -43,18 +50,16 @@ class DataSanitizationViewModel @Inject constructor(
     private val _archivedSearchQuery = MutableStateFlow("")
     private val _isArchivedSelectionMode = MutableStateFlow(false)
     private val _archivedSelectedIds = MutableStateFlow<Set<Long>>(emptySet())
-    private val _lastRestoredTransactions = MutableStateFlow<List<TransactionEntity>?>(null)
 
     init {
-        // Run auto-delete cleanup on opening if enabled
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             try {
-                val enabled = userPreferencesRepository.getAutoDeleteArchivedEnabled()
-                if (enabled) {
+                if (userPreferencesRepository.getAutoDeleteArchivedEnabled()) {
                     val days = userPreferencesRepository.getAutoDeleteArchivedDays()
                     transactionRepository.autoDeleteArchivedTransactions(days)
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+            }
         }
 
         val selectionFlow = combine(_isArchivedSelectionMode, _archivedSelectedIds) { isMode, ids ->
@@ -68,45 +73,63 @@ class DataSanitizationViewModel @Inject constructor(
             enabled to days
         }
 
-        // Collect archived transactions and auto-delete settings
         viewModelScope.launch {
             combine(
                 transactionRepository.getArchivedTransactions(),
                 _archivedSearchQuery,
                 selectionFlow,
-                autoDeleteConfigFlow,
-                _lastRestoredTransactions
-            ) { txList, query, (selMode, selIds), (autoDelEnabled, autoDelDays), lastRestored ->
+                autoDeleteConfigFlow
+            ) { txList, query, (selMode, selIds), (autoDelEnabled, autoDelDays) ->
                 val filtered = if (query.isBlank()) {
                     txList
                 } else {
                     val q = query.trim().lowercase()
                     txList.filter { tx ->
                         tx.merchantName.lowercase().contains(q) ||
-                                tx.category.lowercase().contains(q) ||
-                                (tx.subcategory?.lowercase()?.contains(q) == true) ||
-                                (tx.description?.lowercase()?.contains(q) == true) ||
-                                tx.amount.toPlainString().contains(q)
+                            tx.category.lowercase().contains(q) ||
+                            (tx.subcategory?.lowercase()?.contains(q) == true) ||
+                            (tx.description?.lowercase()?.contains(q) == true) ||
+                            tx.amount.toPlainString().contains(q)
                     }
                 }
-                _uiState.update { current ->
-                    current.copy(
-                        allArchivedTransactions = txList,
-                        archivedTransactions = filtered,
-                        archivedSearchQuery = query,
-                        isArchivedSelectionMode = selMode,
-                        archivedSelectedIds = selIds,
-                        autoDeleteArchivedEnabled = autoDelEnabled,
-                        autoDeleteArchivedDays = autoDelDays,
-                        lastRestoredTransactions = lastRestored
-                    )
+                ArchiveProjection(
+                    allArchived = txList.toImmutableList(),
+                    filteredArchived = filtered.toImmutableList(),
+                    query = query,
+                    selectionMode = selMode,
+                    selectedIds = selIds.toImmutableSet(),
+                    autoDeleteEnabled = autoDelEnabled,
+                    autoDeleteDays = autoDelDays
+                )
+            }
+                .flowOn(Dispatchers.Default)
+                .collect { projection ->
+                    _uiState.update { current ->
+                        current.copy(
+                            allArchivedTransactions = projection.allArchived,
+                            archivedTransactions = projection.filteredArchived,
+                            archivedSearchQuery = projection.query,
+                            isArchivedSelectionMode = projection.selectionMode,
+                            archivedSelectedIds = projection.selectedIds,
+                            autoDeleteArchivedEnabled = projection.autoDeleteEnabled,
+                            autoDeleteArchivedDays = projection.autoDeleteDays
+                        )
+                    }
                 }
-            }.collect {}
         }
 
-        // Initial scan
         runFullAudit()
     }
+
+    private data class ArchiveProjection(
+        val allArchived: kotlinx.collections.immutable.ImmutableList<TransactionEntity>,
+        val filteredArchived: kotlinx.collections.immutable.ImmutableList<TransactionEntity>,
+        val query: String,
+        val selectionMode: Boolean,
+        val selectedIds: kotlinx.collections.immutable.ImmutableSet<Long>,
+        val autoDeleteEnabled: Boolean,
+        val autoDeleteDays: Int
+    )
 
     fun selectTab(tab: SanitizationTab) {
         _uiState.update { it.copy(activeTab = tab) }
@@ -123,29 +146,31 @@ class DataSanitizationViewModel @Inject constructor(
         _uiState.update { it.copy(isScanning = true) }
         viewModelScope.launch {
             try {
-                val myDeviceId = p2pPreferences.getDeviceId()
-                val partnerUserId = p2pPreferences.getPartnerUserId()
-                val partnerName = p2pPreferences.getPartnerName()
-                val isCoupleTracking = p2pPreferences.isCoupleTrackingEnabled()
-                val pairedDeviceIds = p2pPreferences.getPairedDevices().map { it.deviceId }.toSet()
-                val hiddenKeys = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
-
-                val audit = sanitizationRepository.runFullAudit(
-                    myDeviceId = myDeviceId,
-                    partnerUserId = partnerUserId,
-                    pairedDeviceIds = pairedDeviceIds,
-                    hiddenAccountKeys = hiddenKeys
-                )
+                val snapshot = withContext(Dispatchers.IO) {
+                    val myDeviceId = p2pPreferences.getDeviceId()
+                    val partnerUserId = p2pPreferences.getPartnerUserId()
+                    val partnerName = p2pPreferences.getPartnerName()
+                    val isCoupleTracking = p2pPreferences.isCoupleTrackingEnabled()
+                    val pairedDeviceIds = p2pPreferences.getPairedDevices().map { it.deviceId }.toSet()
+                    val hiddenKeys = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
+                    val audit = sanitizationRepository.runFullAudit(
+                        myDeviceId = myDeviceId,
+                        partnerUserId = partnerUserId,
+                        pairedDeviceIds = pairedDeviceIds,
+                        hiddenAccountKeys = hiddenKeys
+                    )
+                    AuditSnapshot(audit, myDeviceId, partnerUserId, partnerName, isCoupleTracking)
+                }
 
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isScanning = false,
-                        healthAudit = audit,
-                        myDeviceId = myDeviceId,
-                        partnerUserId = partnerUserId,
-                        partnerName = partnerName,
-                        isCoupleTrackingEnabled = isCoupleTracking
+                        healthAudit = snapshot.audit,
+                        myDeviceId = snapshot.myDeviceId,
+                        partnerUserId = snapshot.partnerUserId,
+                        partnerName = snapshot.partnerName,
+                        isCoupleTrackingEnabled = snapshot.isCoupleTrackingEnabled
                     )
                 }
             } catch (e: Exception) {
@@ -160,41 +185,43 @@ class DataSanitizationViewModel @Inject constructor(
         }
     }
 
-    /**
-     * 1-Tap Quick Sanitize: Safely addresses all unambiguous, non-destructive issues:
-     * - Claims unassigned records to current device
-     * - Aligns transaction owners with bank accounts
-     * - Auto-deduplicates suspected duplicate transactions
-     * - Cleans corrupted 0.00 entries
-     */
+    private data class AuditSnapshot(
+        val audit: com.reddy.vittify.data.model.DataHealthAudit,
+        val myDeviceId: String,
+        val partnerUserId: String?,
+        val partnerName: String?,
+        val isCoupleTrackingEnabled: Boolean
+    )
+
     fun quickSanitizeAll() {
         _uiState.update { it.copy(isLoading = true) }
         viewModelScope.launch {
             try {
-                val myDeviceId = p2pPreferences.getDeviceId()
-                sanitizationRepository.claimAllUnassigned(myDeviceId)
-                sanitizationRepository.alignTransactionOwnersWithAccounts()
+                withContext(Dispatchers.IO) {
+                    val myDeviceId = p2pPreferences.getDeviceId()
+                    sanitizationRepository.claimAllUnassigned(myDeviceId)
+                    sanitizationRepository.alignTransactionOwnersWithAccounts()
 
-                val duplicates = _uiState.value.healthAudit.transactions.duplicateGroups
-                if (duplicates.isNotEmpty()) {
-                    sanitizationRepository.autoDeduplicateAll(duplicates)
+                    val duplicates = _uiState.value.healthAudit.transactions.duplicateGroups
+                    if (duplicates.isNotEmpty()) {
+                        sanitizationRepository.autoDeduplicateAll(duplicates)
+                    }
+
+                    val corrupted = _uiState.value.healthAudit.transactions.corruptedTransactions
+                    if (corrupted.isNotEmpty()) {
+                        sanitizationRepository.deleteCorruptedTransactions()
+                    }
+
+                    val orphaned = _uiState.value.healthAudit.transactions.orphanedTransactions
+                    if (orphaned.isNotEmpty()) {
+                        sanitizationRepository.unlinkOrphanedTransactions(orphaned.map { it.id })
+                    }
+
+                    val blankMerchants = _uiState.value.healthAudit.transactions.blankMerchantTransactions
+                    if (blankMerchants.isNotEmpty()) {
+                        sanitizationRepository.autoResolveUnknownMerchants(blankMerchants)
+                    }
                 }
-
-                val corrupted = _uiState.value.healthAudit.transactions.corruptedTransactions
-                if (corrupted.isNotEmpty()) {
-                    sanitizationRepository.deleteCorruptedTransactions()
-                }
-
-                val orphaned = _uiState.value.healthAudit.transactions.orphanedTransactions
-                if (orphaned.isNotEmpty()) {
-                    sanitizationRepository.unlinkOrphanedTransactions(orphaned.map { it.id })
-                }
-
-                val blankMerchants = _uiState.value.healthAudit.transactions.blankMerchantTransactions
-                if (blankMerchants.isNotEmpty()) {
-                    sanitizationRepository.autoResolveUnknownMerchants(blankMerchants)
-                }
-
                 _uiState.update { it.copy(userMessage = "Quick sanitization completed!") }
                 runFullAudit()
             } catch (e: Exception) {
@@ -203,74 +230,81 @@ class DataSanitizationViewModel @Inject constructor(
         }
     }
 
-    // --- Ownership Operations ---
-
     fun claimAllUnassigned() {
         viewModelScope.launch {
-            val myDeviceId = p2pPreferences.getDeviceId()
-            val res = sanitizationRepository.claimAllUnassigned(myDeviceId)
+            val res = withContext(Dispatchers.IO) {
+                val myDeviceId = p2pPreferences.getDeviceId()
+                sanitizationRepository.claimAllUnassigned(myDeviceId)
+            }
             handleOpResult(res)
         }
     }
 
     fun claimAccount(accountId: String) {
         viewModelScope.launch {
-            val myDeviceId = p2pPreferences.getDeviceId()
-            val res = sanitizationRepository.claimAccount(accountId, myDeviceId)
+            val res = withContext(Dispatchers.IO) {
+                val myDeviceId = p2pPreferences.getDeviceId()
+                sanitizationRepository.claimAccount(accountId, myDeviceId)
+            }
             handleOpResult(res)
         }
     }
 
     fun claimCard(cardId: Long) {
         viewModelScope.launch {
-            val myDeviceId = p2pPreferences.getDeviceId()
-            val res = sanitizationRepository.claimCard(cardId, myDeviceId)
+            val res = withContext(Dispatchers.IO) {
+                val myDeviceId = p2pPreferences.getDeviceId()
+                sanitizationRepository.claimCard(cardId, myDeviceId)
+            }
             handleOpResult(res)
         }
     }
 
     fun deleteCard(cardId: Long) {
         viewModelScope.launch {
-            val res = sanitizationRepository.deleteCard(cardId)
-            handleOpResult(res)
+            handleOpResult(withContext(Dispatchers.IO) { sanitizationRepository.deleteCard(cardId) })
         }
     }
 
     fun reassignForeignRecords(fromOwnerId: String, toOwnerId: String) {
         viewModelScope.launch {
-            val res = sanitizationRepository.reassignForeignRecords(fromOwnerId, toOwnerId)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) {
+                    sanitizationRepository.reassignForeignRecords(fromOwnerId, toOwnerId)
+                }
+            )
         }
     }
 
     fun alignOwnersWithAccounts() {
         viewModelScope.launch {
-            val res = sanitizationRepository.alignTransactionOwnersWithAccounts()
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.alignTransactionOwnersWithAccounts() }
+            )
         }
     }
-
-    // --- Transaction Operations ---
 
     fun autoDeduplicateTransactions() {
         viewModelScope.launch {
             val groups = _uiState.value.healthAudit.transactions.duplicateGroups
-            val res = sanitizationRepository.autoDeduplicateAll(groups)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.autoDeduplicateAll(groups) }
+            )
         }
     }
 
     fun deleteTransaction(transactionId: Long) {
         viewModelScope.launch {
-            val res = sanitizationRepository.deleteTransaction(transactionId)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.deleteTransaction(transactionId) }
+            )
         }
     }
 
     fun markDuplicateDismissed(transactionId: Long) {
         viewModelScope.launch {
             try {
-                transactionRepository.markDuplicateDismissed(transactionId, true)
+                withContext(Dispatchers.IO) { transactionRepository.markDuplicateDismissed(transactionId, true) }
                 _uiState.update { it.copy(userMessage = "Marked as intentional (not duplicate)") }
                 runFullAudit()
             } catch (e: Exception) {
@@ -279,11 +313,11 @@ class DataSanitizationViewModel @Inject constructor(
         }
     }
 
-    fun markDuplicateGroupDismissed(group: com.reddy.vittify.data.model.DuplicateTransactionGroup) {
+    fun markDuplicateGroupDismissed(group: DuplicateTransactionGroup) {
         viewModelScope.launch {
             try {
                 val ids = group.transactions.map { it.id }
-                transactionRepository.markDuplicatesDismissed(ids, true)
+                withContext(Dispatchers.IO) { transactionRepository.markDuplicatesDismissed(ids, true) }
                 _uiState.update { it.copy(userMessage = "All marked as intentional (not duplicate)") }
                 runFullAudit()
             } catch (e: Exception) {
@@ -294,129 +328,143 @@ class DataSanitizationViewModel @Inject constructor(
 
     fun deleteCorruptedTransactions() {
         viewModelScope.launch {
-            val res = sanitizationRepository.deleteCorruptedTransactions()
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.deleteCorruptedTransactions() }
+            )
         }
     }
 
-    // --- Account Health Operations ---
-
     fun fixAccountDiscrepancy(accountId: String, expectedBalance: BigDecimal) {
         viewModelScope.launch {
-            val res = sanitizationRepository.fixAccountDiscrepancy(accountId, expectedBalance)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.fixAccountDiscrepancy(accountId, expectedBalance) }
+            )
         }
     }
 
     fun fixAllAccountDiscrepancies() {
         viewModelScope.launch {
             val discrepancies = _uiState.value.healthAudit.accounts.discrepancies
-            val res = sanitizationRepository.fixAllAccountDiscrepancies(discrepancies)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.fixAllAccountDiscrepancies(discrepancies) }
+            )
         }
     }
 
     fun updateAccount(account: AccountBalanceEntity) {
         viewModelScope.launch {
-            val res = sanitizationRepository.updateAccount(account)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.updateAccount(account) }
+            )
         }
     }
 
     fun unhideAccount(bankName: String, accountLast4: String) {
-        val key = "${bankName}_${accountLast4}"
-        val current = sharedPrefs.getStringSet("hidden_accounts", emptySet())?.toMutableSet() ?: mutableSetOf()
-        current.remove(key)
-        sharedPrefs.edit().putStringSet("hidden_accounts", current).apply()
-        _uiState.update { it.copy(userMessage = "Account unhidden") }
-        runFullAudit()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val key = "${bankName}_${accountLast4}"
+                val current = sharedPrefs.getStringSet("hidden_accounts", emptySet())?.toMutableSet() ?: mutableSetOf()
+                current.remove(key)
+                sharedPrefs.edit().putStringSet("hidden_accounts", current).apply()
+            }
+            _uiState.update { it.copy(userMessage = "Account unhidden") }
+            runFullAudit()
+        }
     }
 
     fun unhideAllAccounts() {
-        sharedPrefs.edit().remove("hidden_accounts").apply()
-        _uiState.update { it.copy(userMessage = "All accounts unhidden") }
-        runFullAudit()
-    }
-
-    fun mergeAccounts(targetAccount: AccountBalanceEntity, sourceAccounts: List<AccountBalanceEntity>, newBalance: BigDecimal?) {
         viewModelScope.launch {
-            val res = sanitizationRepository.mergeAccounts(targetAccount, sourceAccounts, newBalance)
-            handleOpResult(res)
+            withContext(Dispatchers.IO) {
+                sharedPrefs.edit().remove("hidden_accounts").apply()
+            }
+            _uiState.update { it.copy(userMessage = "All accounts unhidden") }
+            runFullAudit()
         }
     }
 
     fun deleteAccount(account: AccountBalanceEntity) {
         viewModelScope.launch {
-            val res = sanitizationRepository.deleteAccount(account)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.deleteAccount(account) }
+            )
         }
     }
-
-    // --- Transaction Operations ---
 
     fun unlinkOrphanedTransactions() {
         viewModelScope.launch {
             val orphaned = _uiState.value.healthAudit.transactions.orphanedTransactions
-            val res = sanitizationRepository.unlinkOrphanedTransactions(orphaned.map { it.id })
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) {
+                    sanitizationRepository.unlinkOrphanedTransactions(orphaned.map { it.id })
+                }
+            )
         }
     }
 
     fun unlinkSingleTransaction(transactionId: Long) {
         viewModelScope.launch {
-            val res = sanitizationRepository.unlinkOrphanedTransactions(listOf(transactionId))
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) {
+                    sanitizationRepository.unlinkOrphanedTransactions(listOf(transactionId))
+                }
+            )
         }
     }
 
     fun deleteOrphanedTransactions() {
         viewModelScope.launch {
             val orphaned = _uiState.value.healthAudit.transactions.orphanedTransactions
-            val res = sanitizationRepository.deleteOrphanedTransactions(orphaned.map { it.id })
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) {
+                    sanitizationRepository.deleteOrphanedTransactions(orphaned.map { it.id })
+                }
+            )
         }
     }
 
     fun autoResolveUnknownMerchants() {
         viewModelScope.launch {
             val blanks = _uiState.value.healthAudit.transactions.blankMerchantTransactions
-            val res = sanitizationRepository.autoResolveUnknownMerchants(blanks)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.autoResolveUnknownMerchants(blanks) }
+            )
         }
     }
 
     fun updateMerchantName(transactionId: Long, newName: String) {
         viewModelScope.launch {
-            val res = sanitizationRepository.updateMerchantName(transactionId, newName)
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.updateMerchantName(transactionId, newName) }
+            )
         }
     }
 
-    // --- System / Junk Operations ---
-
     fun purgeSampleData() {
         viewModelScope.launch {
-            val res = sanitizationRepository.purgeSampleData()
-            userPreferencesRepository.setSampleDataSeeded(false)
+            val res = withContext(Dispatchers.IO) {
+                val result = sanitizationRepository.purgeSampleData()
+                userPreferencesRepository.setSampleDataSeeded(false)
+                result
+            }
             handleOpResult(res)
         }
     }
 
     fun purgeUnrecognizedSms() {
         viewModelScope.launch {
-            val res = sanitizationRepository.purgeUnrecognizedSms()
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.purgeUnrecognizedSms() }
+            )
         }
     }
 
     fun purgeTrashTransactions() {
         viewModelScope.launch {
-            val res = sanitizationRepository.purgeTrashTransactions()
-            handleOpResult(res)
+            handleOpResult(
+                withContext(Dispatchers.IO) { sanitizationRepository.purgeTrashTransactions() }
+            )
         }
     }
-
-    // --- Archived Tab Actions (Moved from ManageArchivedTransactionsViewModel) ---
 
     fun onArchivedSearchQueryChanged(query: String) {
         _archivedSearchQuery.value = query
@@ -434,23 +482,17 @@ class DataSanitizationViewModel @Inject constructor(
     }
 
     fun selectAllArchived() {
-        val allIds = _uiState.value.archivedTransactions.map { it.id }.toSet()
-        _archivedSelectedIds.value = allIds
-    }
-
-    fun clearArchivedSelection() {
-        _archivedSelectedIds.value = emptySet()
+        _archivedSelectedIds.value = _uiState.value.archivedTransactions.map { it.id }.toSet()
     }
 
     fun restoreSelectedArchivedTransactions() {
         viewModelScope.launch {
-            val selected = _archivedSelectedIds.value.toList()
+            val selected = _archivedSelectedIds.value
             if (selected.isNotEmpty()) {
                 val toRestore = _uiState.value.archivedTransactions.filter { it.id in selected }
-                transactionRepository.restoreArchivedTransactions(toRestore)
+                withContext(Dispatchers.IO) { transactionRepository.restoreArchivedTransactions(toRestore) }
                 _archivedSelectedIds.value = emptySet()
                 _isArchivedSelectionMode.value = false
-                _lastRestoredTransactions.value = toRestore
                 _uiState.update { it.copy(userMessage = "${toRestore.size} transactions restored") }
                 runFullAudit()
             }
@@ -459,32 +501,18 @@ class DataSanitizationViewModel @Inject constructor(
 
     fun restoreSingleArchivedTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
-            val toRestore = listOf(transaction)
-            transactionRepository.restoreArchivedTransactions(toRestore)
-            _lastRestoredTransactions.value = toRestore
+            withContext(Dispatchers.IO) { transactionRepository.restoreArchivedTransactions(listOf(transaction)) }
             _uiState.update { it.copy(userMessage = "Transaction restored") }
             runFullAudit()
         }
     }
 
-    fun undoRestore(restoredList: List<TransactionEntity>) {
-        viewModelScope.launch {
-            transactionRepository.deleteTransactions(restoredList, hardDelete = false)
-            _uiState.update { it.copy(userMessage = "Restoration undone") }
-            runFullAudit()
-        }
-    }
-
-    fun clearLastRestored() {
-        _lastRestoredTransactions.value = null
-    }
-
     fun permanentlyDeleteSelectedArchived() {
         viewModelScope.launch {
-            val selected = _archivedSelectedIds.value.toList()
+            val selected = _archivedSelectedIds.value
             if (selected.isNotEmpty()) {
                 val toDelete = _uiState.value.archivedTransactions.filter { it.id in selected }
-                transactionRepository.permanentlyDeleteArchivedTransactions(toDelete)
+                withContext(Dispatchers.IO) { transactionRepository.permanentlyDeleteArchivedTransactions(toDelete) }
                 _archivedSelectedIds.value = emptySet()
                 _isArchivedSelectionMode.value = false
                 _uiState.update { it.copy(userMessage = "${toDelete.size} transactions permanently removed") }
@@ -495,7 +523,7 @@ class DataSanitizationViewModel @Inject constructor(
 
     fun permanentlyDeleteSingleArchived(transaction: TransactionEntity) {
         viewModelScope.launch {
-            transactionRepository.permanentlyDeleteArchivedTransactions(listOf(transaction))
+            withContext(Dispatchers.IO) { transactionRepository.permanentlyDeleteArchivedTransactions(listOf(transaction)) }
             _uiState.update { it.copy(userMessage = "Transaction permanently removed") }
             runFullAudit()
         }
@@ -503,7 +531,7 @@ class DataSanitizationViewModel @Inject constructor(
 
     fun emptyArchivedTrash() {
         viewModelScope.launch {
-            transactionRepository.permanentlyDeleteAllArchivedTransactions()
+            withContext(Dispatchers.IO) { transactionRepository.permanentlyDeleteAllArchivedTransactions() }
             _archivedSelectedIds.value = emptySet()
             _isArchivedSelectionMode.value = false
             _uiState.update { it.copy(userMessage = "Archive emptied") }
@@ -513,13 +541,15 @@ class DataSanitizationViewModel @Inject constructor(
 
     fun updateAutoDeleteSettings(enabled: Boolean, days: Int) {
         viewModelScope.launch {
-            userPreferencesRepository.updateAutoDeleteArchivedEnabled(enabled)
-            userPreferencesRepository.updateAutoDeleteArchivedDays(days)
-            if (enabled) {
-                transactionRepository.autoDeleteArchivedTransactions(days)
-                archiveAutoDeleteScheduler.schedulePeriodicCleanup()
-            } else {
-                androidx.work.WorkManager.getInstance(context).cancelUniqueWork(com.reddy.vittify.worker.ArchiveAutoDeleteWorker.WORK_NAME)
+            withContext(Dispatchers.IO) {
+                userPreferencesRepository.updateAutoDeleteArchivedEnabled(enabled)
+                userPreferencesRepository.updateAutoDeleteArchivedDays(days)
+                if (enabled) {
+                    transactionRepository.autoDeleteArchivedTransactions(days)
+                    archiveAutoDeleteScheduler.schedulePeriodicCleanup()
+                } else {
+                    WorkManager.getInstance(context).cancelUniqueWork(ArchiveAutoDeleteWorker.WORK_NAME)
+                }
             }
             _uiState.update {
                 it.copy(
@@ -535,7 +565,7 @@ class DataSanitizationViewModel @Inject constructor(
         _uiState.update { it.copy(userMessage = null, errorMessage = null) }
     }
 
-    private fun handleOpResult(result: com.reddy.vittify.data.model.SanitizationOperationResult) {
+    private fun handleOpResult(result: SanitizationOperationResult) {
         if (result.success) {
             _uiState.update { it.copy(userMessage = result.message) }
             runFullAudit()

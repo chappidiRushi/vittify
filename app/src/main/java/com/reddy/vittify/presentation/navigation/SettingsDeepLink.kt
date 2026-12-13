@@ -204,7 +204,6 @@ object SettingsDeepLink {
                 "hide-pill-indicator", "pill-indicator", "hide-indicator" -> "hide-pill-indicator"
                 "profile-switcher-footer", "footer-profile", "footer-switcher" -> "profile-switcher-footer"
                 "app-logo", "app-icon", "launcher-icon", "logo", "icon" -> "app-logo"
-                "blur-effects", "blur", "glassmorphism", "haze" -> "blur-effects"
                 "playful-animation", "playful-animations", "animations", "motion", "spring" -> "playful-animation"
                 "background-effects", "canvas-effects", "canvas", "particles" -> "background-effects"
                 "app-font", "font", "fonts", "typography", "typeface", "custom-font" -> "app-font"
@@ -220,6 +219,7 @@ object SettingsDeepLink {
             }
             "notifications" -> when (clean) {
                 "bank-push-notifications", "bank-push", "notification-access", "push-notifications", "push-notification", "push" -> "bank-push-notifications"
+                "transaction-popup", "popup", "overlay", "transaction-overlay", "quick-popup" -> "transaction-popup"
                 "remind-transactions", "scan-alert", "reminder", "unprocessed" -> "remind-transactions"
                 "alert-time", "reminder-time", "time" -> "alert-time"
                 "upcoming-alerts", "upcoming-subscriptions", "subscriptions-alert", "upcoming" -> "upcoming-alerts"

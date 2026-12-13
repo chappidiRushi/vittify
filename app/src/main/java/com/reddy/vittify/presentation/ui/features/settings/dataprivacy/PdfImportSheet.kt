@@ -1,48 +1,31 @@
 package com.reddy.vittify.presentation.ui.features.settings.dataprivacy
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material3.BottomSheetDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -55,34 +38,48 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import com.reddy.parser.core.ParsedTransaction
+import com.reddy.parser.core.TransactionType
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.presentation.effects.BlurredAnimatedVisibility
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.GenericTypeSwitcher
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.SectionHeader
-import com.reddy.vittify.presentation.ui.components.listBottomItemShape
-import com.reddy.vittify.presentation.ui.components.listTopItemShape
-import com.reddy.vittify.presentation.ui.icons.Iconax
-import com.reddy.vittify.presentation.ui.icons.Information
-import com.reddy.vittify.presentation.ui.icons.ReceiptItem
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.parser.core.ParsedTransaction
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+
+private val PDF_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM dd, yyyy · hh:mm a")
 
 /**
- * A bottom sheet for reviewing and confirming transactions extracted from a PDF.
- * Allows users to map accounts, handle duplicates, and toggle balance updates.
+ * Bottom sheet for reviewing and confirming transactions extracted from a PDF.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,422 +94,214 @@ fun PdfImportSheet(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val spacing = VittifyTheme.spacing
+    val motion = VittifyTheme.motion
+    val immutableAccounts = remember(availableAccounts) { availableAccounts.toImmutableList() }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    
-    // Decisions for accounts
+
     val accountDecisions = remember(analysisResult) {
-        val map = mutableStateMapOf<String, AccountImportDecision>()
-        analysisResult.accountMatches.forEach { match ->
-            map[match.last4] = if (match.hasExistingMatch) AccountImportDecision.MERGE_WITH_EXISTING else AccountImportDecision.CREATE_NEW
+        mutableStateMapOf<String, AccountImportDecision>().apply {
+            analysisResult.accountMatches.forEach { match ->
+                this[match.last4] = if (match.hasExistingMatch) {
+                    AccountImportDecision.MERGE_WITH_EXISTING
+                } else {
+                    AccountImportDecision.CREATE_NEW
+                }
+            }
         }
-        map
     }
 
-    // Custom mappings (extracted last4 -> selected app account)
     val accountMappings = remember(analysisResult) {
-        val map = mutableStateMapOf<String, AccountBalanceEntity?>()
-        analysisResult.accountMatches.forEach { match ->
-            map[match.last4] = match.existingAccount
+        mutableStateMapOf<String, AccountBalanceEntity?>().apply {
+            analysisResult.accountMatches.forEach { match ->
+                this[match.last4] = match.existingAccount
+            }
         }
-        map
     }
 
-    // Global decision for balance updates (deduction logic)
     var shouldUpdateBalances by remember { mutableStateOf(true) }
 
-    // Decisions for transactions
     val transactionDecisions = remember(analysisResult) {
-        val map = mutableStateMapOf<Int, TransactionImportDecision>()
-        analysisResult.transactionItems.forEachIndexed { index, item ->
-            map[index] = item.initialDecision
+        mutableStateMapOf<Int, TransactionImportDecision>().apply {
+            analysisResult.transactionItems.forEachIndexed { index, item ->
+                this[index] = item.initialDecision
+            }
         }
-        map
     }
 
-    var filterIndex by remember { mutableIntStateOf(0) } // 0: All, 1: Duplicates
+    var filterIndex by remember { mutableIntStateOf(0) }
 
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
+    val filterOptions = remember(analysisResult) {
+        val dupCount = analysisResult.transactionItems.count { it.duplicateMatch != null }
+        persistentListOf(
+            VittifySwitcherOption(value = 0, label = "All (${analysisResult.transactionCount})"),
+            VittifySwitcherOption(value = 1, label = "Duplicates ($dupCount)")
+        )
+    }
+
+    val duplicatesWithIndices = remember(analysisResult) {
+        analysisResult.transactionItems
+            .mapIndexed { index, item -> index to item }
+            .filter { it.second.duplicateMatch != null }
+    }
+
+    val displayedItemsWithIndices = remember(analysisResult, filterIndex) {
+        analysisResult.transactionItems
+            .mapIndexed { index, item -> index to item }
+            .filter { (_, item) ->
+                filterIndex == 0 || item.duplicateMatch != null
+            }
+    }
+
+    val isAllSkipped = duplicatesWithIndices.isNotEmpty() && duplicatesWithIndices.all { (idx, _) ->
+        transactionDecisions[idx] == TransactionImportDecision.SKIP
+    }
+    val isAllOverridden = duplicatesWithIndices.isNotEmpty() && duplicatesWithIndices.all { (idx, _) ->
+        transactionDecisions[idx] == TransactionImportDecision.OVERRIDE_EXISTING
+    }
+
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        dragHandle = { BottomSheetDefaults.DragHandle() },
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = VittifyShapes.bottomSheet
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = Spacing.md)
+        title = "Review Import",
+        subtitle = "${analysisResult.transactionCount} transactions across ${analysisResult.accountMatches.size} accounts",
+        footerContent = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                // Header Content
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                VittifyButton(
+                    text = "Cancel",
+                    variant = VittifyButtonVariant.Tonal,
+                    size = VittifyButtonSize.Large,
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f)
+                )
+                VittifyButton(
+                    text = "Import",
+                    variant = VittifyButtonVariant.Primary,
+                    size = VittifyButtonSize.Large,
+                    onClick = {
+                        onConfirm(
+                            transactionDecisions.toMap(),
+                            accountDecisions.toMap(),
+                            accountMappings.toMap(),
+                            shouldUpdateBalances
+                        )
+                    },
+                    modifier = Modifier.weight(1.4f)
+                )
+            }
+        }
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                bottom = spacing.comfortable
+            )
+        ) {
+            item(key = "accounts_header") {
+                VittifySectionHeader(title = "Bank Accounts")
+            }
+
+            items(
+                items = analysisResult.accountMatches,
+                key = { match -> "${match.bankNameInPdf}_${match.last4}" }
+            ) { accountMatch ->
+                PdfAccountDecisionCard(
+                    match = accountMatch,
+                    availableAccounts = immutableAccounts,
+                    currentDecision = accountDecisions[accountMatch.last4] ?: AccountImportDecision.CREATE_NEW,
+                    selectedMapping = accountMappings[accountMatch.last4],
+                    onDecisionChanged = { accountDecisions[accountMatch.last4] = it },
+                    onMappingChanged = { accountMappings[accountMatch.last4] = it }
+                )
+            }
+
+            item(key = "balance_toggle") {
+                VittifyPreferenceSwitch(
+                    title = "Update Account Balances",
+                    subtitle = "Automatically adjust balances based on imported transactions",
+                    checked = shouldUpdateBalances,
+                    onCheckedChange = { shouldUpdateBalances = it },
+                    position = ListItemPosition.Single
+                )
+            }
+
+            item(key = "txns_header") {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    VittifySectionHeader(title = "Transactions")
+                    VittifySegmentedSwitcher(
+                        options = filterOptions,
+                        selected = filterIndex,
+                        onSelect = { filterIndex = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            item(key = "dup_bulk_actions") {
+                AnimatedVisibility(
+                    visible = filterIndex == 1 && duplicatesWithIndices.isNotEmpty(),
+                    enter = if (motion.reducedMotion) fadeIn() else fadeIn() + slideInVertically { it / 2 },
+                    exit = if (motion.reducedMotion) fadeOut() else fadeOut() + slideOutVertically { it / 2 }
                 ) {
-                    Column {
-                        Text(
-                            text = "Review Import",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "${analysisResult.transactionCount} transactions from ${analysisResult.accountMatches.size} accounts",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    
-                    IconButton(
-                        onClick = onDismiss,
-                        colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.tertiary.copy(0.2f),
-                            contentColor = MaterialTheme.colorScheme.tertiary
-                        ),
-                        modifier = Modifier.size(42.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.compact)
                     ) {
-                        Icon(
-                            Iconax.ReceiptItem,
-                            contentDescription = null,
-                            modifier = Modifier.size(28.dp))
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(Spacing.md))
-
-                // Bulk Actions Logic
-                val duplicatesWithIndices = remember(analysisResult, transactionDecisions) {
-                    analysisResult.transactionItems.mapIndexed { index, item -> index to item }
-                        .filter { it.second.duplicateMatch != null }
-                }
-                val isAllSkipped = duplicatesWithIndices.isNotEmpty() && duplicatesWithIndices.all { (idx, _) -> 
-                    transactionDecisions[idx] == TransactionImportDecision.SKIP 
-                }
-                val isAllOverridden = duplicatesWithIndices.isNotEmpty() && duplicatesWithIndices.all { (idx, _) -> 
-                    transactionDecisions[idx] == TransactionImportDecision.OVERRIDE_EXISTING 
-                }
-
-                // Main List
-                LazyColumn(
-                    modifier = Modifier
-                        .animateContentSize()
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .overScrollVertical(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                    contentPadding = PaddingValues(bottom = 120.dp) // Extra padding for the floating bar
-                ) {
-                    // Account Mappings Section
-                    item {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            modifier = Modifier
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            MaterialTheme.colorScheme.surface,
-                                            MaterialTheme.colorScheme.surface,
-                                            MaterialTheme.colorScheme.surface,
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                                .padding(
-                                    top = Spacing.md,
-                                )
-
-                        ) {
-                            Spacer(
-                                modifier =
-                                    Modifier
-                                        .height(16.dp)
-                                        .width(4.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.tertiary,
-                                            VittifyShapes.pill
-                                        )
-
-                            )
-                            SectionHeader(title = "Bank Accounts")
-                        }
-                    }
-                    
-                    items(analysisResult.accountMatches) { accountMatch ->
-                        PdfAccountDecisionCard(
-                            match = accountMatch,
-                            availableAccounts = availableAccounts,
-                            currentDecision = accountDecisions[accountMatch.last4] ?: AccountImportDecision.CREATE_NEW,
-                            selectedMapping = accountMappings[accountMatch.last4],
-                            onDecisionChanged = { accountDecisions[accountMatch.last4] = it },
-                            onMappingChanged = { accountMappings[accountMatch.last4] = it }
+                        VittifyButton(
+                            text = "Skip All",
+                            variant = if (isAllSkipped) VittifyButtonVariant.Primary else VittifyButtonVariant.Destructive,
+                            size = VittifyButtonSize.Medium,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                duplicatesWithIndices.forEach { (index, _) ->
+                                    transactionDecisions[index] = TransactionImportDecision.SKIP
+                                }
+                            }
                         )
-                    }
-
-                    item {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(VittifyShapes.input)
-                                .clickable { shouldUpdateBalances = !shouldUpdateBalances },
-                            shape = VittifyShapes.input,
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(Spacing.md),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Update Account Balances",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "Automatically adjust balances based on all imported transactions",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = shouldUpdateBalances,
-                                    onCheckedChange = { shouldUpdateBalances = it },
-                                )
-                            }
-                        }
-                    }
-
-                    // Transactions Section
-                    stickyItemHeader {
-                        Column(modifier = Modifier
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.surface,
-                                        MaterialTheme.colorScheme.surface,
-                                        MaterialTheme.colorScheme.surface,
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                            .padding(
-                                top = Spacing.md,
-                            )
-                        ){
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            ) {
-                                Spacer(
-                                    modifier =
-                                        Modifier
-                                            .height(16.dp)
-                                            .width(4.dp)
-                                            .background(
-                                                MaterialTheme.colorScheme.tertiary,
-                                                VittifyShapes.pill
-                                            )
-
-                                )
-                                SectionHeader(title = "Transactions")
-                            }
-
-                            Spacer(modifier = Modifier.height(Spacing.sm))
-
-                            GenericTypeSwitcher(
-                                selectedIndex = filterIndex,
-                                onIndexChange = { filterIndex = it },
-                                options = listOf("All", "Duplicates"),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-
-                    // Bulk Actions for Duplicates
-                    item {
-                        BlurredAnimatedVisibility(
-                            visible = (filterIndex == 1),
-                            enter = fadeIn() + slideInVertically { it },
-                            exit = fadeOut() + slideOutVertically { it }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .animateContentSize()
-                                    .fillMaxWidth()
-                                    .padding(vertical = Spacing.xs),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        duplicatesWithIndices.forEach { (index, _) ->
-                                            transactionDecisions[index] =
-                                                TransactionImportDecision.SKIP
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isAllSkipped) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                                        contentColor = if (isAllSkipped) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onErrorContainer
-                                    ),
-                                    shape = VittifyShapes.button
-                                ) {
-                                    Text(
-                                        "Skip All",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
-                                }
-
-                                Button(
-                                    onClick = {
-                                        duplicatesWithIndices.forEach { (index, _) ->
-                                            transactionDecisions[index] =
-                                                TransactionImportDecision.OVERRIDE_EXISTING
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    shape = VittifyShapes.button,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isAllOverridden) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f),
-                                        contentColor = if (isAllOverridden) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                ) {
-                                    Text(
-                                        "Override All",
-                                        style = MaterialTheme.typography.labelLarge
-                                    )
+                        VittifyButton(
+                            text = "Override All",
+                            variant = if (isAllOverridden) VittifyButtonVariant.Primary else VittifyButtonVariant.Destructive,
+                            size = VittifyButtonSize.Medium,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                duplicatesWithIndices.forEach { (index, _) ->
+                                    transactionDecisions[index] = TransactionImportDecision.OVERRIDE_EXISTING
                                 }
                             }
-                        }
-                    }
-
-                    val displayedItemsWithIndices = analysisResult.transactionItems.mapIndexed { index, item -> 
-                        index to item 
-                    }.filter { (_, item) ->
-                        when (filterIndex) {
-                            1 -> item.duplicateMatch != null
-                            else -> true
-                        }
-                    }
-
-                    item {
-                        BlurredAnimatedVisibility(
-                            visible = (filterIndex == 1 && displayedItemsWithIndices.isEmpty()),
-                            enter = fadeIn() + slideInVertically { it },
-                            exit = fadeOut() + slideOutVertically { it }
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(Spacing.xl),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    Icons.Rounded.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(48.dp),
-                                    tint = Color(0xFF2E7D32).copy(alpha = 0.5f)
-                                )
-                                Spacer(Modifier.height(Spacing.md))
-                                Text(
-                                    "No duplicates detected!",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    "All transactions are ready for import.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    textAlign = TextAlign.Center,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
-                                        alpha = 0.7f
-                                    )
-                                )
-                            }
-                        }
-                    }
-
-                    items(
-                        items = displayedItemsWithIndices,
-                        key = { pair -> pair.first }
-                    ) { (originalIndex, item) ->
-                        TransactionImportItemCard(
-                            item = item,
-                            currentDecision = transactionDecisions[originalIndex] ?: item.initialDecision,
-                            availableAccounts = availableAccounts,
-                            onDecisionChanged = { transactionDecisions[originalIndex] = it }
                         )
                     }
                 }
             }
 
-            // Bottom Action Bar with Gradient Fade
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
+            if (filterIndex == 1 && displayedItemsWithIndices.isEmpty()) {
+                item(key = "no_duplicates_state") {
+                    VittifyStateView(
+                        mode = VittifyStateMode.Empty,
+                        icon = Icons.Rounded.CheckCircle,
+                        title = "No duplicates detected",
+                        message = "All transactions are ready for import."
                     )
-                    .padding(horizontal = 16.dp, vertical = 24.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Button(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(56.dp),
-                        shape = VittifyShapes.button,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        Text(
-                            text = "Cancel",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Button(
-                        onClick = { 
-                            onConfirm(
-                                transactionDecisions.toMap(),
-                                accountDecisions.toMap(),
-                                accountMappings.toMap(),
-                                shouldUpdateBalances
-                            )
-                        },
-                        modifier = Modifier
-                            .weight(1.5f)
-                            .height(56.dp),
-                        shape = VittifyShapes.button
-                    ) {
-                        Text(
-                            text = "Import",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
+            }
+
+            items(
+                items = displayedItemsWithIndices,
+                key = { pair -> pair.first }
+            ) { (originalIndex, item) ->
+                TransactionImportItemCard(
+                    item = item,
+                    currentDecision = transactionDecisions[originalIndex] ?: item.initialDecision,
+                    availableAccounts = immutableAccounts,
+                    onDecisionChanged = { transactionDecisions[originalIndex] = it }
+                )
             }
         }
     }
@@ -525,140 +314,110 @@ fun TransactionImportItemCard(
     availableAccounts: List<AccountBalanceEntity> = emptyList(),
     onDecisionChanged: (TransactionImportDecision) -> Unit
 ) {
+    val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val semanticColors = VittifyTheme.colors
     var showComparison by remember { mutableStateOf(false) }
-    
-    Card(
-        modifier = Modifier.fillMaxWidth().animateContentSize(),
-        shape = VittifyShapes.input,
-        colors = CardDefaults.cardColors(
-            containerColor = if (item.duplicateMatch != null) 
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.05f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-        ),
-        border = if (item.duplicateMatch != null) 
-            BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.2f))
-        else null
+
+    val formattedTime = remember(item.parsed.timestamp) { formatTimestamp(item.parsed.timestamp) }
+    val isIncome = item.parsed.type == TransactionType.INCOME
+    val merchantName = item.parsed.merchant ?: "Unknown"
+    val iconSpec = remember(merchantName) {
+        IconProvider.getIconForTransaction(
+            context = context,
+            merchantName = merchantName,
+            category = "Miscellaneous"
+        ).toVittifyIconSpec()
+    }
+    val decisionOptions = remember {
+        persistentListOf(
+            VittifySwitcherOption(value = TransactionImportDecision.SKIP, label = "Skip"),
+            VittifySwitcherOption(value = TransactionImportDecision.OVERRIDE_EXISTING, label = "Override")
+        )
+    }
+
+    VittifyPlatter(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        shape = shapes.large,
+        containerColor = if (item.duplicateMatch != null) {
+            MaterialTheme.colorScheme.errorContainer.copy(alpha = VittifyTheme.alpha.badgeContainer)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
     ) {
-        Column(modifier = Modifier.padding(Spacing.md)) {
-            // Row with Details and Status
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                // Merchant Icon
-                BrandIcon(
-                    merchantName = item.parsed.merchant ?: "Unknown",
-                    size = 40.dp,
-                    showBackground = true,
-                    category = "Miscellaneous"
+                VittifyCategoryBadge(
+                    iconSpec = iconSpec,
+                    tone = if (isIncome) VittifyBadgeTone.GREEN else VittifyBadgeTone.NEUTRAL,
+                    badgeShape = VittifyBadgeShape.Squircle,
+                    badgeSize = sizes.settingsBadge
                 )
-
-                Spacer(modifier = Modifier.width(Spacing.sm))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = item.parsed.merchant ?: "Unknown Merchant",
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = formatTimestamp(item.parsed.timestamp),
+                        text = formattedTime,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "₹${item.parsed.amount}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (item.parsed.type == com.reddy.parser.core.TransactionType.INCOME) 
-                            Color(0xFF2E7D32) else MaterialTheme.colorScheme.error
-                    )
-                }
+                Text(
+                    text = "${if (isIncome) "↑" else "↓"} ₹${item.parsed.amount}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isIncome) semanticColors.income else semanticColors.expense
+                )
             }
 
-            // Duplicate Indicator & Decision Toggle
             if (item.duplicateMatch != null) {
-                Spacer(modifier = Modifier.height(Spacing.sm))
-                
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
-                    shape = VittifyShapes.small
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Iconax.Information,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Potential duplicate found",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
-                        Text(
-                            text = "COMPARE",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onError,
-                            modifier = Modifier
-                                .clip(VittifyShapes.scaled(4.dp))
-                                .background(MaterialTheme.colorScheme.error)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                                .clickable { showComparison = true }
-                        )
-                    }
-                }
+                VittifyInlineBanner(
+                    message = "Potential duplicate found",
+                    tone = VittifyBannerTone.Error,
+                    primaryActionLabel = "Compare",
+                    onPrimaryAction = { showComparison = true }
+                )
 
-                Spacer(modifier = Modifier.height(Spacing.sm))
-
-                // Decision Segmented Control for Duplicates
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(36.dp)
-                        .clip(VittifyShapes.small)
-                        .background(MaterialTheme.colorScheme.surface),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    DecisionButton(
-                        text = "Skip",
-                        selected = currentDecision == TransactionImportDecision.SKIP,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onDecisionChanged(TransactionImportDecision.SKIP) }
-                    )
-                    DecisionButton(
-                        text = "Override",
-                        selected = currentDecision == TransactionImportDecision.OVERRIDE_EXISTING,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onDecisionChanged(TransactionImportDecision.OVERRIDE_EXISTING) }
-                    )
-                }
+                VittifySegmentedSwitcher(
+                    options = decisionOptions,
+                    selected = if (currentDecision == TransactionImportDecision.OVERRIDE_EXISTING) {
+                        TransactionImportDecision.OVERRIDE_EXISTING
+                    } else {
+                        TransactionImportDecision.SKIP
+                    },
+                    onSelect = onDecisionChanged,
+                    modifier = Modifier.fillMaxWidth()
+                )
             } else {
-                // Simple Import/Skip for non-duplicates
-                Spacer(modifier = Modifier.height(Spacing.sm))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    DecisionChip(
-                        text = if (currentDecision == TransactionImportDecision.SKIP) "Skipped" else "To Import",
-                        selected = currentDecision == TransactionImportDecision.IMPORT_NEW,
-                        onClick = { 
-                            onDecisionChanged(if (currentDecision == TransactionImportDecision.IMPORT_NEW) TransactionImportDecision.SKIP else TransactionImportDecision.IMPORT_NEW)
+                    val toImport = currentDecision == TransactionImportDecision.IMPORT_NEW
+                    VittifyChip(
+                        label = if (toImport) "To Import" else "Skipped",
+                        selected = toImport,
+                        variant = VittifyChipVariant.Filter,
+                        leadingIcon = if (toImport) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                        onClick = {
+                            onDecisionChanged(
+                                if (toImport) TransactionImportDecision.SKIP else TransactionImportDecision.IMPORT_NEW
+                            )
                         }
                     )
                 }
@@ -676,62 +435,6 @@ fun TransactionImportItemCard(
     }
 }
 
-@Composable
-fun DecisionButton(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .clip(VittifyShapes.small)
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-        )
-    }
-}
-
-@Composable
-fun DecisionChip(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        onClick = onClick,
-        shape = VittifyShapes.scaled(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        border = if (!selected) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)) else null
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (selected) {
-                Icon(Icons.Rounded.CheckCircle, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(4.dp))
-            } else {
-                Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.width(4.dp))
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DuplicateComparisonSheet(
@@ -740,152 +443,135 @@ fun DuplicateComparisonSheet(
     availableAccounts: List<AccountBalanceEntity> = emptyList(),
     onDismiss: () -> Unit
 ) {
-    com.reddy.vittify.presentation.ui.components.VittifyModalBottomSheet(
+    val spacing = VittifyTheme.spacing
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val existingAccountLast4 = remember(existing, availableAccounts) {
+        existing.accountId?.let { id ->
+            availableAccounts.find { it.id.toString() == id }?.accountLast4
+        } ?: existing.fromAccount ?: existing.toAccount ?: ""
+    }
+
+    VittifyModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = MaterialTheme.colorScheme.surface,
-        dragHandle = { BottomSheetDefaults.DragHandle() }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.md)
-                .padding(bottom = Spacing.xl)
-        ) {
-            Text(
-                text = "Transaction Comparison",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = Spacing.xs)
-            )
-            Text(
-                text = "Compare extracted PDF details with your existing records.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = Spacing.lg)
-            )
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                item {
-                    SectionHeader(title = "Amount", modifier = Modifier.padding(top = Spacing.sm, start = Spacing.md))
-                }
-                item {
-                    ComparisonListGroup(
-                        label = "Amount",
-                        pdfValue = "₹${parsed.amount}",
-                        existingValue = "₹${existing.amount}",
-                        isMatch = parsed.amount.toDouble() == existing.amount.toDouble()
-                    )
-                }
-
-                item {
-                    SectionHeader(title = "Date/Time", modifier = Modifier.padding(top = Spacing.sm, start = Spacing.md))
-                }
-                item {
-                    ComparisonListGroup(
-                        label = "Date",
-                        pdfValue = formatTimestamp(parsed.timestamp),
-                        existingValue = formatLocalDateTime(existing.dateTime),
-                        isMatch = false
-                    )
-                }
-
-                item {
-                    SectionHeader(title = "Merchant", modifier = Modifier.padding(top = Spacing.sm, start = Spacing.md))
-                }
-                item {
-                    ComparisonListGroup(
-                        label = "Merchant",
-                        pdfValue = parsed.merchant ?: "Unknown",
-                        existingValue = existing.merchantName,
-                        isMatch = parsed.merchant?.equals(existing.merchantName, ignoreCase = true) == true
-                    )
-                }
-
-                item {
-                    SectionHeader(title = "Account", modifier = Modifier.padding(top = Spacing.sm, start = Spacing.md))
-                }
-                item {
-                    val existingAccountLast4 = existing.accountId?.let { id ->
-                        availableAccounts.find { it.id.toString() == id }?.accountLast4
-                    } ?: existing.fromAccount ?: existing.toAccount ?: ""
-                    ComparisonListGroup(
-                        label = "Account",
-                        pdfValue = "**** ${parsed.accountLast4 ?: ""}",
-                        existingValue = if (existingAccountLast4.isNotBlank()) "**** $existingAccountLast4" else "",
-                        isMatch = true
-                    )
-                }
-            }
-            
-            Spacer(modifier = Modifier.height(Spacing.lg))
-            
-            Button(
+        sheetState = sheetState,
+        title = "Transaction Comparison",
+        subtitle = "Compare extracted PDF details with existing records",
+        footerContent = {
+            VittifyButton(
+                text = "Close",
+                variant = VittifyButtonVariant.Primary,
+                size = VittifyButtonSize.Large,
                 onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth(),
-                shape = VittifyShapes.button
-            ) {
-                Text("Close")
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                bottom = spacing.comfortable
+            )
+        ) {
+            item(key = "cmp_amount") {
+                ComparisonSection(
+                    title = "Amount",
+                    pdfValue = "₹${parsed.amount}",
+                    existingValue = "₹${existing.amount}",
+                    isMatch = parsed.amount.toDouble() == existing.amount.toDouble()
+                )
+            }
+            item(key = "cmp_date") {
+                ComparisonSection(
+                    title = "Date & Time",
+                    pdfValue = formatTimestamp(parsed.timestamp),
+                    existingValue = formatLocalDateTime(existing.dateTime),
+                    isMatch = false
+                )
+            }
+            item(key = "cmp_merchant") {
+                ComparisonSection(
+                    title = "Merchant",
+                    pdfValue = parsed.merchant ?: "Unknown",
+                    existingValue = existing.merchantName,
+                    isMatch = parsed.merchant?.equals(existing.merchantName, ignoreCase = true) == true
+                )
+            }
+            item(key = "cmp_account") {
+                val pdfAccount = parsed.accountLast4?.let { "•••• $it" } ?: "Unknown"
+                val existingAccount = if (existingAccountLast4.isNotBlank()) "•••• $existingAccountLast4" else "None"
+                ComparisonSection(
+                    title = "Account",
+                    pdfValue = pdfAccount,
+                    existingValue = existingAccount,
+                    isMatch = parsed.accountLast4 == existingAccountLast4 && existingAccountLast4.isNotBlank()
+                )
             }
         }
     }
 }
 
 @Composable
-fun ComparisonListGroup(
-    label: String,
+private fun ComparisonSection(
+    title: String,
     pdfValue: String,
     existingValue: String,
     isMatch: Boolean
 ) {
-    Column {
-        ListItem(
-            headline = { Text(pdfValue) },
-            supporting = { Text("Extracted from PDF") },
-            leading = {
-                Icon(
-                    Icons.Default.PictureAsPdf,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.primary
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val semanticColors = VittifyTheme.colors
+
+    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+        VittifySectionHeader(
+            title = title,
+            trailingContent = {
+                Text(
+                    text = if (isMatch) "Match" else "Differs",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isMatch) semanticColors.income else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
                 )
-            },
-            padding = PaddingValues(horizontal = 0.dp, vertical = 1.5.dp),
-            shape = listTopItemShape
+            }
         )
-        ListItem(
-            headline = { Text(existingValue) },
-            supporting = { Text("Existing in Database") },
-            leading = {
-                Icon(
-                    Icons.Default.History,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.secondary
-                )
-            },
-            padding = PaddingValues(horizontal = 0.dp, vertical = 1.5.dp),
-            shape = listBottomItemShape
-        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+            VittifyListItem(
+                position = ListItemPosition.Top,
+                leading = {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = null,
+                        modifier = Modifier.size(sizes.iconSm),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                },
+                headline = { Text(pdfValue) },
+                supporting = { Text("Extracted from PDF") }
+            )
+            VittifyListItem(
+                position = ListItemPosition.Bottom,
+                leading = {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        modifier = Modifier.size(sizes.iconSm),
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                },
+                headline = { Text(existingValue) },
+                supporting = { Text("Existing in Database") }
+            )
+        }
     }
 }
 
 private fun formatTimestamp(timestamp: Long): String {
-    val dateTime = LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(timestamp), java.time.ZoneId.systemDefault())
-    return dateTime.format(DateTimeFormatter.ofPattern("MMM dd, yyyy · hh:mm a"))
+    val dateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(timestamp), ZoneId.systemDefault())
+    return dateTime.format(PDF_DATE_FORMATTER)
 }
 
-private fun formatLocalDateTime(dateTime: LocalDateTime): String {
-    return dateTime.format(DateTimeFormatter.ofPattern("MMM dd, yyyy · hh:mm a"))
-}
-
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun androidx.compose.foundation.lazy.LazyListScope.stickyItemHeader(
-    key: Any? = null,
-    contentType: Any? = null,
-    content: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Int) -> Unit
-) {
-    stickyHeader(key = key, contentType = contentType, content = content)
-}
+private fun formatLocalDateTime(dateTime: LocalDateTime): String = dateTime.format(PDF_DATE_FORMATTER)

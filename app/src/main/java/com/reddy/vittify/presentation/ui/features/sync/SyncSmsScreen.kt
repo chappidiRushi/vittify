@@ -1,123 +1,97 @@
 package com.reddy.vittify.presentation.ui.features.sync
 
 import android.Manifest
-import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Message
-import androidx.compose.material.icons.automirrored.filled.TrendingDown
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.LoadingCircle
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.LocalVittifyTokens
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
-import com.reddy.vittify.presentation.ui.theme.VittifySurface
-import com.reddy.vittify.presentation.ui.theme.expense_dark
-import com.reddy.vittify.presentation.ui.theme.expense_light
-import com.reddy.vittify.presentation.ui.theme.income_dark
-import com.reddy.vittify.presentation.ui.theme.income_light
-import com.reddy.vittify.utils.CurrencyFormatter
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLinearProgress
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
-@OptIn(
-    ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3ExpressiveApi::class,
-    ExperimentalFoundationApi::class
-)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SyncSmsScreen(
     onNavigateBack: () -> Unit,
-    viewModel: SyncSmsViewModel = hiltViewModel(),
-    blurEffects: Boolean = false
+    viewModel: SyncSmsViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val view = LocalView.current
-    val isDark = isSystemInDarkTheme()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -125,329 +99,212 @@ fun SyncSmsScreen(
         viewModel.onPermissionResult(isGranted)
     }
 
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val scrollBehaviorLarge = TopAppBarDefaults.pinnedScrollBehavior()
-
-    Scaffold(
+    VittifyScreenScaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        scrollBehavior = scrollBehavior,
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.sync_sms_title),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehaviorLarge,
-                hasBackButton = true,
-                navigationContent = {
-                    IconButton(
-                        onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                            if (uiState.isEditingSelection) {
-                                viewModel.toggleEditMode(false)
-                            } else {
-                                onNavigateBack()
-                            }
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.sync_sms_title),
+                    showBackButton = true,
+                    onBackClick = {
+                        if (uiState.isEditingSelection) {
+                            viewModel.toggleEditMode(false)
+                        } else {
+                            onNavigateBack()
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.close)
-                        )
-                    }
-                },
-                hasActionButton = uiState.isEditingSelection,
-                actionContent = {
-                    if (uiState.isEditingSelection) {
-                        TextButton(
-                            onClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                viewModel.toggleEditMode(false)
-                            }
-                        ) {
-                            Text(
+                    },
+                    actions = {
+                        if (uiState.isEditingSelection) {
+                            VittifyButton(
                                 text = stringResource(R.string.done),
-                                fontWeight = FontWeight.SemiBold
+                                onClick = { viewModel.toggleEditMode(false) },
+                                variant = VittifyButtonVariant.Text,
+                                size = VittifyButtonSize.Compact
                             )
                         }
                     }
-                },
-                blurEffects = blurEffects
+                ),
+                scrollBehavior = scrollBehavior
             )
-        },
-        contentColor = MaterialTheme.colorScheme.onBackground
+        }
     ) { innerPadding ->
         Box(
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                when {
-                    !uiState.hasPermission -> {
-                        PermissionRequestView(
-                            blurEffects = blurEffects,
-                            onGrantClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                permissionLauncher.launch(Manifest.permission.READ_SMS)
-                            }
+            when {
+                !uiState.hasPermission -> {
+                    SyncSmsStatusPlatter(
+                        icon = Icons.AutoMirrored.Rounded.Message,
+                        badgeTone = VittifyBadgeTone.BLUE,
+                        title = stringResource(R.string.permission_sms_title),
+                        subtitle = stringResource(R.string.grant_sms_permission_desc)
+                    ) {
+                        VittifyButton(
+                            text = stringResource(R.string.grant_permission),
+                            variant = VittifyButtonVariant.Primary,
+                            size = VittifyButtonSize.Large,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { permissionLauncher.launch(Manifest.permission.READ_SMS) }
                         )
                     }
+                }
 
-                    uiState.isScanning -> {
-                        ScanningProgressView(
-                            scannedCount = uiState.scannedSmsCount,
-                            totalCount = uiState.totalSmsCount,
-                            blurEffects = blurEffects,
-                            onCancelClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                viewModel.cancelScan()
-                            }
+                uiState.isScanning -> {
+                    ScanningProgressView(
+                        scannedCount = uiState.scannedSmsCount,
+                        totalCount = uiState.totalSmsCount,
+                        onCancelClick = viewModel::cancelScan
+                    )
+                }
+
+                uiState.isImporting -> {
+                    ImportingProgressView(
+                        progress = uiState.importProgress,
+                        total = uiState.selectedCount
+                    )
+                }
+
+                uiState.importCompleted -> {
+                    SyncSmsStatusPlatter(
+                        icon = Icons.Rounded.Check,
+                        badgeTone = VittifyBadgeTone.GREEN,
+                        title = stringResource(R.string.import_success_format, uiState.importedCount)
+                    ) {
+                        VittifyButton(
+                            text = stringResource(R.string.done),
+                            variant = VittifyButtonVariant.Primary,
+                            size = VittifyButtonSize.Large,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = onNavigateBack
                         )
                     }
+                }
 
-                    uiState.isImporting -> {
-                        ImportingProgressView(
-                            progress = uiState.importProgress,
-                            total = uiState.selectedCount,
-                            blurEffects = blurEffects
-                        )
-                    }
-
-                    uiState.importCompleted -> {
-                        ImportCompletedView(
-                            importedCount = uiState.importedCount,
-                            blurEffects = blurEffects,
-                            onDoneClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                onNavigateBack()
-                            }
-                        )
-                    }
-
-                    uiState.scanCompleted -> {
-                        AnimatedContent(
-                            targetState = uiState.isEditingSelection,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "SyncSmsViewMode"
-                        ) { isEditing ->
-                            if (isEditing) {
-                                MessageSelectionListView(
-                                    uiState = uiState,
-                                    isDark = isDark,
-                                    blurEffects = blurEffects,
-                                    onToggleItem = { id ->
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.toggleItemSelection(id)
-                                    },
-                                    onToggleMonth = { itemIds ->
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.toggleMonthSelection(itemIds)
-                                    },
-                                    onSelectAll = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.selectAll()
-                                    },
-                                    onUnselectAll = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.unselectAll()
-                                    },
-                                    onSelectBetween = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.selectBetweenTwoSelected()
-                                    },
-                                    onDone = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.toggleEditMode(false)
-                                    },
-                                    onImport = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                        viewModel.importSelectedMessages()
-                                    }
-                                )
-                            } else {
-                                ScanSummaryView(
-                                    uiState = uiState,
-                                    blurEffects = blurEffects,
-                                    onEditClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.toggleEditMode(true)
-                                    },
-                                    onCloseClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        onNavigateBack()
-                                    },
-                                    onImportClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                                        viewModel.importSelectedMessages()
-                                    },
-                                    onScanAgainClick = {
-                                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                        viewModel.resetToReady()
-                                    }
-                                )
-                            }
+                uiState.scanCompleted -> {
+                    AnimatedContent(
+                        targetState = uiState.isEditingSelection,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "SyncSmsViewMode"
+                    ) { isEditing ->
+                        if (isEditing) {
+                            MessageSelectionListView(
+                                uiState = uiState,
+                                onToggleItem = viewModel::toggleItemSelection,
+                                onToggleMonth = viewModel::toggleMonthSelection,
+                                onSelectAll = viewModel::selectAll,
+                                onUnselectAll = viewModel::unselectAll,
+                                onSelectBetween = viewModel::selectBetweenTwoSelected,
+                                onDone = { viewModel.toggleEditMode(false) },
+                                onImport = viewModel::importSelectedMessages
+                            )
+                        } else {
+                            ScanSummaryView(
+                                uiState = uiState,
+                                onEditClick = { viewModel.toggleEditMode(true) },
+                                onCloseClick = onNavigateBack,
+                                onImportClick = viewModel::importSelectedMessages,
+                                onScanAgainClick = viewModel::resetToReady
+                            )
                         }
                     }
+                }
 
-                    else -> {
-                        ReadyToScanView(
-                            forceResync = uiState.forceResync,
-                            blurEffects = blurEffects,
-                            onToggleForceResync = {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                viewModel.toggleForceResync()
-                            },
-                            onScanClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                if (!uiState.hasPermission) {
-                                    permissionLauncher.launch(Manifest.permission.READ_SMS)
-                                } else {
-                                    viewModel.startScan()
-                                }
+                else -> {
+                    ReadyToScanView(
+                        forceResync = uiState.forceResync,
+                        onToggleForceResync = viewModel::toggleForceResync,
+                        onScanClick = {
+                            if (!uiState.hasPermission) {
+                                permissionLauncher.launch(Manifest.permission.READ_SMS)
+                            } else {
+                                viewModel.startScan()
                             }
-                        )
-                    }
+                        }
+                    )
                 }
             }
         }
     }
 
     uiState.unmappedBankPrompt?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissUnmappedAccountPrompt() },
-            shape = VittifyShapes.hero,
-            containerColor = VittifySurface.surfaceContainerHighestColor(),
-            icon = {
-                Icon(
-                    imageVector = Icons.Rounded.Sync,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "New Bank Account Found",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-            },
-            text = {
-                Text(
-                    text = "Transactions were discovered for ${prompt.bankName}${if (prompt.accountLast4.isNotBlank()) " (•••• ${prompt.accountLast4})" else ""}, which isn't in your accounts list yet. Would you like to create this account now?",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                        viewModel.acceptAddUnmappedAccount()
-                    },
-                    shape = VittifyShapes.button
-                ) {
-                    Text("Add Account")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.dismissUnmappedAccountPrompt()
-                    }
-                ) {
-                    Text("Not Now")
-                }
-            }
+        val accountSuffix = if (prompt.accountLast4.isNotBlank()) " (•••• ${prompt.accountLast4})" else ""
+        VittifyDialog(
+            title = "New Bank Account Found",
+            message = "Transactions were discovered for ${prompt.bankName}$accountSuffix, which isn't in your accounts list yet. Would you like to create this account now?",
+            tone = VittifyDialogTone.Info,
+            icon = Icons.Rounded.Sync,
+            confirmLabel = "Add Account",
+            dismissLabel = "Not Now",
+            onConfirm = viewModel::acceptAddUnmappedAccount,
+            onDismiss = viewModel::dismissUnmappedAccountPrompt
         )
     }
 }
 
-/**
- * Custom rounded circular checkbox matching Vittify M3 expressive design.
- * Features a bouncy spring scale animation, color transitions, and check/dash icon.
- */
 @Composable
-private fun VittifyRoundedCheckbox(
-    checked: Boolean,
-    onCheckedChange: () -> Unit,
+private fun SyncSmsStatusPlatter(
+    title: String,
     modifier: Modifier = Modifier,
-    partiallyChecked: Boolean = false,
-    enabled: Boolean = true
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    badgeTone: VittifyBadgeTone = VittifyBadgeTone.BLUE,
+    showLoadingIndicator: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    val view = LocalView.current
-
-    val scale by animateFloatAsState(
-        targetValue = if (checked || partiallyChecked) 1.05f else 1.0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "checkboxScale"
-    )
-
-    val bgColor by animateColorAsState(
-        targetValue = when {
-            checked -> MaterialTheme.colorScheme.primary
-            partiallyChecked -> MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-            else -> Color.Transparent
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "checkboxBg"
-    )
-
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            checked || partiallyChecked -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMedium),
-        label = "checkboxBorder"
-    )
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
 
     Box(
         modifier = modifier
-            .size(40.dp)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false, radius = 20.dp),
-                enabled = enabled,
-                onClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    onCheckedChange()
-                }
-            ),
+            .fillMaxSize()
+            .padding(spacing.standard),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(bgColor)
-                .border(2.dp, borderColor, CircleShape),
-            contentAlignment = Alignment.Center
+        VittifyPlatter(
+            modifier = Modifier.fillMaxWidth(),
+            shape = shapes.hero,
+            containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+            contentPadding = PaddingValues(spacing.section)
         ) {
-            if (checked) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(16.dp)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(spacing.standard)
+            ) {
+                if (showLoadingIndicator) {
+                    VittifyLoadingIndicator(modifier = Modifier.size(sizes.avatarMd))
+                } else if (icon != null) {
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(icon),
+                        tone = badgeTone,
+                        badgeShape = VittifyBadgeShape.Squircle,
+                        badgeSize = sizes.emptyIllustration - spacing.section,
+                        iconSize = sizes.iconXl
+                    )
+                }
+
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
                 )
-            } else if (partiallyChecked) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 10.dp, height = 2.5.dp)
-                        .background(
-                            MaterialTheme.colorScheme.primary,
-                            VittifyShapes.scaled(1.dp)
-                        )
-                )
+
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+
+                content()
             }
         }
     }
@@ -457,297 +314,119 @@ private fun VittifyRoundedCheckbox(
 private fun ReadyToScanView(
     forceResync: Boolean,
     onToggleForceResync: () -> Unit,
-    onScanClick: () -> Unit,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
+    onScanClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(Dimensions.Padding.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    val spacing = VittifyTheme.spacing
+
+    SyncSmsStatusPlatter(
+        icon = Icons.Rounded.Sync,
+        badgeTone = VittifyBadgeTone.BLUE,
+        title = stringResource(R.string.ready_to_scan_title),
+        subtitle = stringResource(R.string.ready_to_scan_desc)
     ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.platterContainerColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = VittifySurface.platterBorder()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Sync,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
+        VittifyChip(
+            label = stringResource(R.string.full_resync_chip),
+            variant = VittifyChipVariant.Filter,
+            selected = forceResync,
+            leadingIcon = if (forceResync) Icons.Rounded.Check else null,
+            onClick = onToggleForceResync
+        )
 
-                Text(
-                    text = stringResource(R.string.ready_to_scan_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = stringResource(R.string.ready_to_scan_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                FilterChip(
-                    selected = forceResync,
-                    onClick = onToggleForceResync,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.full_resync_chip),
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    },
-                    leadingIcon = if (forceResync) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    } else null,
-                    shape = VittifyShapes.large,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                )
-
-                if (forceResync) {
-                    Text(
-                        text = stringResource(R.string.full_resync_chip_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(Spacing.sm))
-
-                Button(
-                    onClick = onScanClick,
-                    shape = VittifyShapes.button,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(Spacing.xs))
-                    Text(
-                        text = if (forceResync) {
-                            stringResource(R.string.start_full_resync)
-                        } else {
-                            stringResource(R.string.scan_sms_button)
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
+        if (forceResync) {
+            Text(
+                text = stringResource(R.string.full_resync_chip_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
+
+        Spacer(modifier = Modifier.height(spacing.micro))
+
+        VittifyButton(
+            text = stringResource(
+                if (forceResync) R.string.start_full_resync else R.string.scan_sms_button
+            ),
+            variant = VittifyButtonVariant.Primary,
+            size = VittifyButtonSize.Large,
+            leadingIcon = Icons.Rounded.Sync,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onScanClick
+        )
     }
 }
 
-@Composable
-private fun PermissionRequestView(
-    onGrantClick: () -> Unit,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(Dimensions.Padding.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.platterContainerColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = VittifySurface.platterBorder()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Message,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.permission_sms_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = stringResource(R.string.grant_sms_permission_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                Button(
-                    onClick = onGrantClick,
-                    shape = VittifyShapes.button,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.grant_permission),
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ScanningProgressView(
     scannedCount: Int,
     totalCount: Int,
-    onCancelClick: () -> Unit,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
+    onCancelClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(Dimensions.Padding.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+    val sizes = VittifyTheme.sizes
+
+    SyncSmsStatusPlatter(
+        showLoadingIndicator = true,
+        title = stringResource(R.string.scanning_sms_messages_title)
     ) {
-        Card(
+        val progress = if (totalCount > 0) {
+            (scannedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        VittifyLinearProgress(
+            progress = progress,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(sizes.progressTrackHeight)
+        )
+
+        Text(
+            text = if (totalCount > 0) {
+                stringResource(R.string.scanning_sms_messages_progress, scannedCount, totalCount)
+            } else {
+                stringResource(R.string.starting_scan)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+
+        VittifyButton(
+            text = stringResource(R.string.cancel_scan),
+            variant = VittifyButtonVariant.Destructive,
+            size = VittifyButtonSize.Medium,
+            leadingIcon = Icons.Rounded.Cancel,
             modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.platterContainerColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = VittifySurface.platterBorder()
-        ) {
-            Column(
+            onClick = onCancelClick
+        )
+    }
+}
+
+@Composable
+private fun ImportingProgressView(
+    progress: Int,
+    total: Int
+) {
+    val sizes = VittifyTheme.sizes
+
+    SyncSmsStatusPlatter(
+        showLoadingIndicator = true,
+        title = stringResource(R.string.importing_transactions)
+    ) {
+        if (total > 0) {
+            val ratio = (progress.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            VittifyLinearProgress(
+                progress = ratio,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                LoadingCircle(modifier = Modifier.size(48.dp))
-
-                Text(
-                    text = stringResource(R.string.scanning_sms_messages_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                if (totalCount > 0) {
-                    val progress = (scannedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
-                    LinearWavyProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                    )
-
-                    Text(
-                        text = stringResource(R.string.scanning_sms_messages_progress, scannedCount, totalCount),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                } else {
-                    LinearWavyProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                    )
-
-                    Text(
-                        text = stringResource(R.string.starting_scan),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                OutlinedButton(
-                    onClick = onCancelClick,
-                    shape = VittifyShapes.button,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Cancel,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(Spacing.xs))
-                    Text(stringResource(R.string.cancel_scan))
-                }
-            }
+                    .height(sizes.progressTrackHeight)
+            )
+            Text(
+                text = stringResource(R.string.import_progress_format, progress, total),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -758,427 +437,247 @@ private fun ScanSummaryView(
     onEditClick: () -> Unit,
     onCloseClick: () -> Unit,
     onImportClick: () -> Unit,
-    onScanAgainClick: () -> Unit = {},
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
+    onScanAgainClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(Dimensions.Padding.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.platterContainerColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = VittifySurface.platterBorder()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                // Large status circle icon with high contrast
-                Surface(
-                    shape = CircleShape,
-                    color = if (uiState.discoveredMessages.isNotEmpty())
-                        MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (uiState.discoveredMessages.isNotEmpty())
-                                Icons.Rounded.Check
-                            else Icons.Default.Inbox,
-                            contentDescription = null,
-                            tint = if (uiState.discoveredMessages.isNotEmpty())
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
+    val spacing = VittifyTheme.spacing
+    val hasMessages = uiState.totalDiscoveredCount > 0
 
-                Text(
-                    text = stringResource(R.string.scan_completed_desc),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (uiState.discoveredMessages.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.no_new_messages_found),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
+    SyncSmsStatusPlatter(
+        icon = if (hasMessages) Icons.Rounded.Check else Icons.Rounded.Inbox,
+        badgeTone = if (hasMessages) VittifyBadgeTone.GREEN else VittifyBadgeTone.NEUTRAL,
+        title = if (hasMessages) {
+            when {
+                uiState.selectedCount == uiState.totalDiscoveredCount && uiState.totalDiscoveredCount == 1 ->
+                    stringResource(R.string.new_message_found_format)
+                uiState.selectedCount == uiState.totalDiscoveredCount ->
+                    stringResource(R.string.new_messages_found_format, uiState.totalDiscoveredCount)
+                else ->
+                    stringResource(
+                        R.string.selected_messages_format,
+                        uiState.selectedCount,
+                        uiState.totalDiscoveredCount
                     )
-
-                    Text(
-                        text = stringResource(R.string.no_new_messages_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(Spacing.xs))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        OutlinedButton(
-                            onClick = onScanAgainClick,
-                            shape = VittifyShapes.button,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Text(stringResource(R.string.scan_again))
-                        }
-
-                        Button(
-                            onClick = onCloseClick,
-                            shape = VittifyShapes.button,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Text(stringResource(R.string.close))
-                        }
-                    }
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val countText = if (uiState.selectedCount == uiState.totalDiscoveredCount) {
-                            if (uiState.totalDiscoveredCount == 1) {
-                                stringResource(R.string.new_message_found_format)
-                            } else {
-                                stringResource(R.string.new_messages_found_format, uiState.totalDiscoveredCount)
-                            }
-                        } else {
-                            stringResource(
-                                R.string.selected_messages_format,
-                                uiState.selectedCount,
-                                uiState.totalDiscoveredCount
-                            )
-                        }
-
-                        Text(
-                            text = countText,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.width(Spacing.xs))
-
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            IconButton(
-                                onClick = onEditClick,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = stringResource(R.string.edit_selection_cd),
-                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = Spacing.xs),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    // Action buttons: Close and Import
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                    ) {
-                        OutlinedButton(
-                            onClick = onCloseClick,
-                            shape = VittifyShapes.button,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Text(stringResource(R.string.close))
-                        }
-
-                        Button(
-                            onClick = onImportClick,
-                            enabled = uiState.selectedCount > 0,
-                            shape = VittifyShapes.button,
-                            modifier = Modifier
-                                .weight(1.3f)
-                                .height(48.dp)
-                        ) {
-                            Text(
-                                stringResource(
-                                    R.string.import_selected_count,
-                                    uiState.selectedCount
-                                )
-                            )
-                        }
-                    }
-
-                    TextButton(
-                        onClick = onScanAgainClick,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(R.string.scan_again),
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                }
             }
+        } else {
+            stringResource(R.string.no_new_messages_found)
+        },
+        subtitle = if (hasMessages) {
+            stringResource(R.string.scan_completed_desc)
+        } else {
+            stringResource(R.string.no_new_messages_desc)
+        }
+    ) {
+        if (!hasMessages) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+            ) {
+                VittifyButton(
+                    text = stringResource(R.string.scan_again),
+                    variant = VittifyButtonVariant.Outlined,
+                    size = VittifyButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                    onClick = onScanAgainClick
+                )
+                VittifyButton(
+                    text = stringResource(R.string.close),
+                    variant = VittifyButtonVariant.Primary,
+                    size = VittifyButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCloseClick
+                )
+            }
+        } else {
+            VittifyIconButton(
+                icon = Icons.Rounded.Edit,
+                contentDescription = stringResource(R.string.edit_selection_cd),
+                variant = VittifyIconButtonVariant.Tonal,
+                onClick = onEditClick
+            )
+
+            VittifyHorizontalDivider()
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+            ) {
+                VittifyButton(
+                    text = stringResource(R.string.close),
+                    variant = VittifyButtonVariant.Outlined,
+                    size = VittifyButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCloseClick
+                )
+                VittifyButton(
+                    text = stringResource(R.string.import_selected_count, uiState.selectedCount),
+                    variant = VittifyButtonVariant.Primary,
+                    size = VittifyButtonSize.Medium,
+                    state = if (uiState.selectedCount > 0) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                    modifier = Modifier.weight(1.3f),
+                    onClick = onImportClick
+                )
+            }
+
+            VittifyButton(
+                text = stringResource(R.string.scan_again),
+                onClick = onScanAgainClick,
+                variant = VittifyButtonVariant.Text,
+                size = VittifyButtonSize.Compact
+            )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageSelectionListView(
     uiState: SyncSmsUiState,
-    isDark: Boolean,
     onToggleItem: (String) -> Unit,
     onToggleMonth: (List<String>) -> Unit,
     onSelectAll: () -> Unit,
     onUnselectAll: () -> Unit,
     onSelectBetween: () -> Unit,
     onDone: () -> Unit,
-    onImport: () -> Unit,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
+    onImport: () -> Unit
 ) {
-    val monthFormatter = remember { DateTimeFormatter.ofPattern("MMMM yyyy") }
-    val timeFormatter = remember { DateTimeFormatter.ofPattern("MMM d • h:mm a") }
-    val view = LocalView.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
 
-    val sortedMessages = remember(uiState.discoveredMessages) {
-        uiState.discoveredMessages.sortedByDescending { it.timestamp }
-    }
-
-    val groupedByMonth = remember(sortedMessages) {
-        sortedMessages.groupBy { item ->
-            val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(item.timestamp), ZoneId.systemDefault())
-            dt.format(monthFormatter)
-        }
-    }
-
-    Column(
-        modifier = modifier.fillMaxSize()
-    ) {
-        // Options at top: Select All, Unselect All, Select Between
-        Surface(
-            color = if (blurEffects) MaterialTheme.colorScheme.surface.copy(alpha = 0.85f) else MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth()
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = spacing.standard, vertical = spacing.tight),
+            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Dimensions.Padding.content, vertical = Spacing.xs),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilterChip(
-                    selected = uiState.selectedCount == uiState.totalDiscoveredCount && uiState.totalDiscoveredCount > 0,
-                    onClick = onSelectAll,
-                    label = { Text(stringResource(R.string.select_all)) },
-                    shape = VittifyShapes.large
+            VittifyChip(
+                label = stringResource(R.string.select_all),
+                variant = VittifyChipVariant.Filter,
+                selected = uiState.selectedCount == uiState.totalDiscoveredCount && uiState.totalDiscoveredCount > 0,
+                onClick = onSelectAll
+            )
+            VittifyChip(
+                label = stringResource(R.string.deselect_all),
+                variant = VittifyChipVariant.Filter,
+                selected = uiState.selectedCount == 0,
+                onClick = onUnselectAll
+            )
+            if (uiState.canSelectBetween) {
+                VittifyChip(
+                    label = stringResource(R.string.select_between_count, uiState.selectBetweenCount),
+                    variant = VittifyChipVariant.Action,
+                    leadingIcon = Icons.Rounded.SwapHoriz,
+                    onClick = onSelectBetween
                 )
-
-                FilterChip(
-                    selected = uiState.selectedCount == 0,
-                    onClick = onUnselectAll,
-                    label = { Text(stringResource(R.string.deselect_all)) },
-                    shape = VittifyShapes.large
-                )
-
-                if (uiState.canSelectBetween) {
-                    FilterChip(
-                        selected = false,
-                        onClick = onSelectBetween,
-                        label = {
-                            Text(
-                                stringResource(
-                                    R.string.select_between_count,
-                                    uiState.selectBetweenCount
-                                )
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Default.SwapHoriz,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            iconColor = MaterialTheme.colorScheme.onSecondaryContainer
-                        ),
-                        shape = VittifyShapes.large
-                    )
-                }
             }
         }
 
-        // List grouped by month subheading
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentPadding = PaddingValues(
-                start = Dimensions.Padding.content,
-                end = Dimensions.Padding.content,
-                top = Spacing.xs,
-                bottom = 96.dp
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.micro,
+                bottom = sizes.bottomBarHeight
             ),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
         ) {
-            groupedByMonth.forEach { (month, items) ->
-                val isMonthAllSelected = items.all { it.isSelected }
-                val isMonthPartiallySelected = items.any { it.isSelected } && !isMonthAllSelected
-
-                stickyHeader {
+            uiState.monthGroups.forEach { group ->
+                stickyHeader(key = "header_${group.monthLabel}", contentType = "month_header") {
                     Surface(
-                        color = if (blurEffects) MaterialTheme.colorScheme.surface.copy(alpha = 0.90f) else MaterialTheme.colorScheme.surface,
-                        shape = VittifyShapes.medium,
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp)
+                            .padding(vertical = spacing.micro)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(VittifyShapes.medium)
-                                .clickable {
-                                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                                    onToggleMonth(items.map { it.id })
-                                }
-                                .padding(horizontal = Spacing.xs, vertical = Spacing.xs),
+                                .clip(shapes.input)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                .clickable { onToggleMonth(group.itemIds) }
+                                .padding(horizontal = spacing.compact, vertical = spacing.tight),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                             ) {
                                 Spacer(
                                     modifier = Modifier
-                                        .height(18.dp)
-                                        .width(4.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.tertiary,
-                                            VittifyShapes.pill
-                                        )
+                                        .height(sizes.iconSm)
+                                        .width(spacing.micro)
+                                        .background(MaterialTheme.colorScheme.tertiary, shapes.pill)
                                 )
-
                                 Text(
-                                    text = month,
+                                    text = group.monthLabel,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
-
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest
-                                ) {
-                                    Text(
-                                        text = "${items.count { it.isSelected }}/${items.size}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                    )
-                                }
+                                VittifyChip(
+                                    label = "${group.selectedCount}/${group.totalCount}",
+                                    variant = VittifyChipVariant.StatusTag,
+                                    compact = true
+                                )
                             }
 
-                            // Month Checkbox on the right
-                            VittifyRoundedCheckbox(
-                                checked = isMonthAllSelected,
-                                partiallyChecked = isMonthPartiallySelected,
-                                onCheckedChange = { onToggleMonth(items.map { it.id }) }
+                            VittifyCheckbox(
+                                checked = group.allSelected,
+                                indeterminate = group.partiallySelected,
+                                onCheckedChange = { onToggleMonth(group.itemIds) }
                             )
                         }
                     }
                 }
 
-                items(items, key = { it.id }) { item ->
+                itemsIndexed(
+                    items = group.items,
+                    key = { _, item -> item.id },
+                    contentType = { _, _ -> "sms_item" }
+                ) { index, item ->
                     MessageSelectionRow(
                         item = item,
-                        timeFormatter = timeFormatter,
-                        isDark = isDark,
-                        blurEffects = blurEffects,
+                        position = ListItemPosition.from(index, group.items.size),
                         onToggle = { onToggleItem(item.id) }
                     )
                 }
             }
         }
 
-        // Bottom Sticky Action Bar: Done button and Import button
         Surface(
-            color = if (blurEffects) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.90f) else MaterialTheme.colorScheme.surfaceContainer,
-            tonalElevation = 6.dp,
+            color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Dimensions.Padding.content, vertical = Spacing.sm)
-                    .padding(WindowInsets.navigationBars.asPaddingValues()),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    .navigationBarsPadding()
+                    .padding(horizontal = spacing.standard, vertical = spacing.compact),
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                OutlinedButton(
-                    onClick = onDone,
-                    shape = VittifyShapes.button,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text(stringResource(R.string.done))
-                }
-
-                Button(
-                    onClick = onImport,
-                    enabled = uiState.selectedCount > 0,
-                    shape = VittifyShapes.button,
-                    modifier = Modifier
-                        .weight(1.3f)
-                        .height(48.dp)
-                ) {
-                    Text(
-                        stringResource(
-                            R.string.import_selected_count,
-                            uiState.selectedCount
-                        )
-                    )
-                }
+                VittifyButton(
+                    text = stringResource(R.string.done),
+                    variant = VittifyButtonVariant.Outlined,
+                    size = VittifyButtonSize.Medium,
+                    modifier = Modifier.weight(1f),
+                    onClick = onDone
+                )
+                VittifyButton(
+                    text = stringResource(R.string.import_selected_count, uiState.selectedCount),
+                    variant = VittifyButtonVariant.Primary,
+                    size = VittifyButtonSize.Medium,
+                    state = if (uiState.selectedCount > 0) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                    modifier = Modifier.weight(1.3f),
+                    onClick = onImport
+                )
             }
         }
     }
@@ -1186,281 +685,80 @@ private fun MessageSelectionListView(
 
 @Composable
 private fun MessageSelectionRow(
-    item: SyncMessageItem,
-    timeFormatter: DateTimeFormatter,
-    isDark: Boolean,
-    onToggle: () -> Unit,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
+    item: SyncMessageRowUiModel,
+    position: ListItemPosition,
+    onToggle: () -> Unit
 ) {
-    val parsed = item.parsedTransaction
-    val formattedTime = remember(item.timestamp) {
-        val dt = LocalDateTime.ofInstant(Instant.ofEpochMilli(item.timestamp), ZoneId.systemDefault())
-        dt.format(timeFormatter)
+    val sizes = VittifyTheme.sizes
+    val spacing = VittifyTheme.spacing
+
+    val leadingIcon = when {
+        item.isTransfer -> Icons.Rounded.SwapHoriz
+        item.isIncome -> Icons.AutoMirrored.Rounded.TrendingUp
+        else -> Icons.AutoMirrored.Rounded.TrendingDown
     }
 
-    val isIncome = parsed.type == com.reddy.parser.core.TransactionType.INCOME
-    val amountColor = if (isIncome) {
-        if (isDark) income_dark else income_light
-    } else {
-        if (isDark) expense_dark else expense_light
-    }
-
-    val tokens = LocalVittifyTokens.current
-    val itemShape = VittifyShapes.medium
-
-    val cardBg = if (item.isSelected) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = (if (blurEffects) 0.85f else 1f) * tokens.surfaceOpacity)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = (if (blurEffects) 0.70f else 0.90f) * tokens.surfaceOpacity)
-    }
-
-    val borderColor = if (item.isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f * tokens.borderOpacity)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f * tokens.borderOpacity)
-    }
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(itemShape)
-            .clickable(onClick = onToggle),
-        shape = itemShape,
-        colors = CardDefaults.cardColors(containerColor = cardBg),
-        border = BorderStroke(tokens.borderThickness, borderColor)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Type Icon on the left
-            Surface(
-                shape = CircleShape,
-                color = if (isIncome) {
-                    if (isDark) income_dark.copy(alpha = 0.16f) else income_light.copy(alpha = 0.16f)
+    VittifyListItem(
+        position = position,
+        isHighlighted = item.isSelected,
+        onClick = onToggle,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(leadingIcon),
+                tone = item.badgeTone,
+                badgeShape = VittifyBadgeShape.Squircle,
+                badgeSize = sizes.avatarSm,
+                iconSize = sizes.iconMd
+            )
+        },
+        headline = {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        supporting = {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
+                val metaText = if (!item.accountLast4.isNullOrBlank()) {
+                    "${item.formattedTime} • A/C ${item.accountLast4}"
                 } else {
-                    if (isDark) expense_dark.copy(alpha = 0.16f) else expense_light.copy(alpha = 0.16f)
-                },
-                modifier = Modifier.size(40.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isIncome) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
-                        contentDescription = null,
-                        tint = amountColor,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    item.formattedTime
                 }
-            }
-
-            Spacer(modifier = Modifier.width(Spacing.sm))
-
-            // Details in center
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
                 Text(
-                    text = parsed.merchant?.takeIf { it.isNotBlank() }
-                        ?: parsed.bankName.takeIf { it.isNotBlank() }
-                        ?: item.sender,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
-                ) {
-                    Text(
-                        text = formattedTime,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    if (!parsed.accountLast4.isNullOrBlank()) {
-                        Text(
-                            text = "• A/C ${parsed.accountLast4}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(3.dp))
-
-                Text(
-                    text = item.smsBody.trim(),
+                    text = metaText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = item.smsPreview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = VittifyTheme.alpha.mutedText),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            Spacer(modifier = Modifier.width(Spacing.sm))
-
-            // Right side: Amount and Rounded Checkbox
+        },
+        trailing = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
             ) {
-                val sign = if (isIncome) "+" else "-"
-                Text(
-                    text = "$sign${CurrencyFormatter.formatCurrency(parsed.amount, parsed.currency)}",
+                VittifyMoneyText(
+                    money = item.money,
+                    showDirection = true,
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = amountColor
+                    fontWeight = FontWeight.Bold
                 )
-
-                VittifyRoundedCheckbox(
+                VittifyCheckbox(
                     checked = item.isSelected,
-                    onCheckedChange = onToggle
+                    onCheckedChange = { onToggle() }
                 )
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ImportingProgressView(
-    progress: Int,
-    total: Int,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(Dimensions.Padding.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.platterContainerColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = VittifySurface.platterBorder()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                LoadingCircle(modifier = Modifier.size(48.dp))
-
-                Text(
-                    text = stringResource(R.string.importing_transactions),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                if (total > 0) {
-                    val progressRatio = (progress.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                    LinearWavyProgressIndicator(
-                        progress = { progressRatio },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                    )
-
-                    Text(
-                        text = stringResource(R.string.import_progress_format, progress, total),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ImportCompletedView(
-    importedCount: Int,
-    onDoneClick: () -> Unit,
-    blurEffects: Boolean = false,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(Dimensions.Padding.content),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = VittifyShapes.hero,
-            colors = CardDefaults.cardColors(
-                containerColor = VittifySurface.platterContainerColor(),
-                contentColor = MaterialTheme.colorScheme.onSurface
-            ),
-            border = VittifySurface.platterBorder()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.import_success_format, importedCount),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                Button(
-                    onClick = onDoneClick,
-                    shape = VittifyShapes.button,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text(stringResource(R.string.done))
-                }
-            }
-        }
-    }
+    )
 }

@@ -1,30 +1,64 @@
 package com.reddy.vittify.presentation.ui.features.settings.appearance
 
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.Colorize
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Dock
+import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,34 +67,45 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.github.skydoves.colorpicker.compose.HsvColorPicker
-import com.github.skydoves.colorpicker.compose.rememberColorPickerController
 import com.reddy.vittify.R
-import com.reddy.vittify.data.preferences.*
-import com.reddy.vittify.presentation.effects.overScrollVertical
-import com.reddy.vittify.presentation.ui.components.CustomTitleTopAppBar
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.PreferenceSwitch
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.features.categories.NavigationContent
-import com.reddy.vittify.presentation.ui.theme.*
+import com.reddy.vittify.data.preferences.AccentColor
+import com.reddy.vittify.data.preferences.AppFont
+import com.reddy.vittify.data.preferences.AppIcon
+import com.reddy.vittify.data.preferences.NavigationBarStyle
+import com.reddy.vittify.data.preferences.ThemeStyle
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyRadio
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.theme.settingOptionHighlight
+import com.reddy.vittify.presentation.ui.theme.SNProFontFamily
+import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 import com.reddy.vittify.utils.IconSwitchingUtils
-import com.reddy.vittify.presentation.ui.components.settingOptionHighlight
-import com.reddy.vittify.presentation.navigation.SettingsDeepLink
-import androidx.compose.foundation.relocation.BringIntoViewRequester
 import kotlinx.coroutines.delay
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,53 +115,35 @@ fun AppearanceScreen(
     themeViewModel: ThemeViewModel = hiltViewModel()
 ) {
     val themeUiState by themeViewModel.themeUiState.collectAsStateWithLifecycle()
-    val haptic = rememberAppHapticFeedback()
-
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    val scrollBehaviorSmall = TopAppBarDefaults.pinnedScrollBehavior()
-    val hazeState = remember { HazeState() }
     val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
 
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-    val tabTitles = listOf("Themes & Colors", "Navigation & Icons", "Effects & Geometry")
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
+    var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) }
+    val tabTitles = remember { listOf("Themes & Colors", "Navigation & Icons", "Effects & Geometry") }
 
     val bringIntoViewRequesters = remember {
-        mapOf(
-            "dynamic-theme" to BringIntoViewRequester(),
-            "theme-mode" to BringIntoViewRequester(),
-            "amoled-black" to BringIntoViewRequester(),
-            "curated-palette" to BringIntoViewRequester(),
-            "custom-seed" to BringIntoViewRequester(),
-            "navigation-style" to BringIntoViewRequester(),
-            "hide-nav-labels" to BringIntoViewRequester(),
-            "hide-pill-indicator" to BringIntoViewRequester(),
-            "profile-switcher-footer" to BringIntoViewRequester(),
-            "app-logo" to BringIntoViewRequester(),
-            "blur-effects" to BringIntoViewRequester(),
-            "playful-animation" to BringIntoViewRequester(),
-            "background-effects" to BringIntoViewRequester(),
-            "app-font" to BringIntoViewRequester(),
-            "surface-geometry" to BringIntoViewRequester()
-        )
+        listOf(
+            "dynamic-theme", "theme-mode", "amoled-black", "curated-palette", "custom-seed",
+            "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo",
+            "playful-animation", "background-effects", "app-font", "surface-geometry"
+        ).associateWith { BringIntoViewRequester() }
     }
-
     var highlightedOptionId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(targetOptionId) {
         targetOptionId?.let { rawId ->
-            val id = SettingsDeepLink.normalizeOptionSlug("appearance", rawId)
-            when (id) {
-                "dynamic-theme", "theme-mode", "amoled-black", "curated-palette", "custom-seed" -> {
-                    selectedTabIndex = 0
-                }
-                "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo" -> {
-                    selectedTabIndex = 1
-                }
-                "blur-effects", "playful-animation", "background-effects", "app-font", "surface-geometry" -> {
-                    selectedTabIndex = 2
-                }
+            val id = com.reddy.vittify.presentation.navigation.SettingsDeepLink.normalizeOptionSlug("appearance", rawId)
+            selectedTabIndex = when (id) {
+                "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo" -> 1
+                "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
+                else -> 0
             }
-            delay(400)
+            delay(350)
             bringIntoViewRequesters[id]?.bringIntoView()
             highlightedOptionId = id
             delay(2500)
@@ -124,7 +151,6 @@ fun AppearanceScreen(
         }
     }
 
-    // Bottom Sheet States
     var showCuratedPalettesSheet by remember { mutableStateOf(false) }
     val curatedPalettesSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -134,147 +160,57 @@ fun AppearanceScreen(
     var showSurfaceGeometrySheet by remember { mutableStateOf(false) }
     val surfaceGeometrySheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    // HSV Color Picker Dialog State
     var showColorPicker by remember { mutableStateOf(false) }
-
     val isDark = themeUiState.isDarkTheme ?: isSystemInDarkTheme()
 
-    // Font Picker Launcher
     val fontPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let {
-            var displayName = "Custom Font"
-            try {
-                context.contentResolver.query(
-                    it,
-                    arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
-                    null,
-                    null,
-                    null
-                )?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex != -1) {
-                            displayName = cursor.getString(nameIndex)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-            themeViewModel.importFontFromUri(context, it, displayName)
-            themeViewModel.updateAppFont(AppFont.CUSTOM)
-        }
+        uri?.let { themeViewModel.importFontFromUri(context, it) }
     }
 
-    Scaffold(
+    VittifyScreenScaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        scrollBehavior = scrollBehavior,
         topBar = {
-            CustomTitleTopAppBar(
-                title = stringResource(R.string.appearance_title),
-                scrollBehaviorSmall = scrollBehaviorSmall,
-                scrollBehaviorLarge = scrollBehavior,
-                hazeState = hazeState,
-                hasBackButton = true,
-                navigationContent = { NavigationContent(onNavigateBack) }
+            VittifyTopAppBar(
+                mode = VittifyTopBarMode.Standard(
+                    title = stringResource(R.string.appearance_title),
+                    showBackButton = true,
+                    onBackClick = onNavigateBack
+                ),
+                scrollBehavior = scrollBehavior
             )
         }
-    ) { paddingValues ->
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.tight,
+                bottom = sizes.bottomBarHeight + spacing.standard
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
-            var accumulatedDragX by remember { mutableFloatStateOf(0f) }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(state = hazeState)
-                    .overScrollVertical()
-                    .verticalScroll(rememberScrollState())
-                    .pointerInput(selectedTabIndex) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = {
-                                if (accumulatedDragX < -70f && selectedTabIndex < 2) {
-                                    haptic.click()
-                                    selectedTabIndex += 1
-                                } else if (accumulatedDragX > 70f && selectedTabIndex > 0) {
-                                    haptic.click()
-                                    selectedTabIndex -= 1
-                                }
-                                accumulatedDragX = 0f
-                            },
-                            onDragCancel = {
-                                accumulatedDragX = 0f
-                            },
-                            onHorizontalDrag = { change, dragAmount ->
-                                if (kotlin.math.abs(dragAmount) > 2f) {
-                                    change.consume()
-                                    accumulatedDragX += dragAmount
-                                }
-                            }
-                        )
-                    }
-                    .padding(
-                        top = Dimensions.Padding.content + paddingValues.calculateTopPadding(),
-                        bottom = paddingValues.calculateBottomPadding() + 80.dp
-                    )
-                    .padding(horizontal = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.md)
-            ) {
-                // Top Segmented Pill Tab Bar
+            item(key = "appearance_tabs") {
                 AppearanceSegmentedTabBar(
                     selectedTab = selectedTabIndex,
                     tabs = tabTitles,
-                    onTabSelected = { selectedTabIndex = it }
+                    onTabSelected = { selectedTabIndex = it },
+                    modifier = Modifier.fillMaxWidth()
                 )
+            }
 
-                // Tab Content with Bank Card Spring Page Transitions
+            item(key = "appearance_tab_content") {
                 AnimatedContent(
                     targetState = selectedTabIndex,
-                    transitionSpec = {
-                        val isForward = targetState > initialState
-                        val springSpec = spring<androidx.compose.ui.unit.IntOffset>(
-                            dampingRatio = 0.62f,
-                            stiffness = 340f
-                        )
-                        val scaleSpring = AppearanceSprings.BankCardBouncyFloat
-                        val fadeSpec = spring<Float>(
-                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                        )
-
-                        if (isForward) {
-                            (slideInHorizontally(animationSpec = springSpec) { fullWidth -> fullWidth } +
-                             scaleIn(initialScale = 0.96f, animationSpec = scaleSpring) +
-                             fadeIn(animationSpec = fadeSpec))
-                                .togetherWith(
-                                    slideOutHorizontally(animationSpec = springSpec) { fullWidth -> -fullWidth / 2 } +
-                                    scaleOut(targetScale = 0.96f, animationSpec = scaleSpring) +
-                                    fadeOut(animationSpec = fadeSpec)
-                                )
-                        } else {
-                            (slideInHorizontally(animationSpec = springSpec) { fullWidth -> -fullWidth } +
-                             scaleIn(initialScale = 0.96f, animationSpec = scaleSpring) +
-                             fadeIn(animationSpec = fadeSpec))
-                                .togetherWith(
-                                    slideOutHorizontally(animationSpec = springSpec) { fullWidth -> fullWidth / 2 } +
-                                    scaleOut(targetScale = 0.96f, animationSpec = scaleSpring) +
-                                    fadeOut(animationSpec = fadeSpec)
-                                )
-                        }.using(
-                            SizeTransform(clip = false) { _, _ ->
-                                spring(
-                                    dampingRatio = 0.62f,
-                                    stiffness = 340f
-                                )
-                            }
-                        )
-                    },
-                    label = "appearance_tab_spring_transition"
-                ) { targetTab ->
-                    when (targetTab) {
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "AppearanceTabs"
+                ) { tabIndex ->
+                    when (tabIndex) {
                         0 -> ThemesAndColorsTab(
                             themeUiState = themeUiState,
                             isDark = isDark,
@@ -287,7 +223,6 @@ fun AppearanceScreen(
                         1 -> NavigationAndIconsTab(
                             themeUiState = themeUiState,
                             themeViewModel = themeViewModel,
-                            context = context,
                             bringIntoViewRequesters = bringIntoViewRequesters,
                             highlightedOptionId = highlightedOptionId
                         )
@@ -296,7 +231,9 @@ fun AppearanceScreen(
                             themeViewModel = themeViewModel,
                             onOpenBackgroundEffectsSheet = { showBackgroundEffectsSheet = true },
                             onOpenSurfaceGeometrySheet = { showSurfaceGeometrySheet = true },
-                            onPickFontFromDevice = { fontPickerLauncher.launch(arrayOf("*/*")) },
+                            onPickFontFromDevice = {
+                                fontPickerLauncher.launch(arrayOf("font/ttf", "font/otf", "application/octet-stream"))
+                            },
                             bringIntoViewRequesters = bringIntoViewRequesters,
                             highlightedOptionId = highlightedOptionId
                         )
@@ -306,7 +243,6 @@ fun AppearanceScreen(
         }
     }
 
-    // Modal Bottom Sheets
     if (showCuratedPalettesSheet) {
         CuratedPalettesSheet(
             sheetState = curatedPalettesSheetState,
@@ -325,8 +261,8 @@ fun AppearanceScreen(
             sheetState = backgroundEffectsSheetState,
             currentStyle = themeUiState.backgroundStyle,
             opacity = themeUiState.backgroundOpacity,
-            onStyleSelected = { themeViewModel.updateBackgroundStyle(it) },
-            onOpacityChanged = { themeViewModel.updateBackgroundOpacity(it) },
+            onStyleSelected = themeViewModel::updateBackgroundStyle,
+            onOpacityChanged = themeViewModel::updateBackgroundOpacity,
             onDismiss = { showBackgroundEffectsSheet = false }
         )
     }
@@ -339,83 +275,49 @@ fun AppearanceScreen(
             borderOpacity = themeUiState.borderOpacity,
             cornerRadiusScale = themeUiState.cornerRadiusScale,
             paddingScale = themeUiState.paddingScale,
-            onSurfaceOpacityChange = { themeViewModel.updateSurfaceOpacity(it) },
-            onBorderThicknessChange = { themeViewModel.updateBorderThickness(it) },
-            onBorderOpacityChange = { themeViewModel.updateBorderOpacity(it) },
-            onCornerRadiusScaleChange = { themeViewModel.updateCornerRadiusScale(it) },
-            onPaddingScaleChange = { themeViewModel.updatePaddingScale(it) },
-            onResetDefaults = { themeViewModel.resetSurfaceTokens() },
+            shadowScale = themeUiState.shadowScale,
+            onSurfaceOpacityChange = themeViewModel::updateSurfaceOpacity,
+            onBorderThicknessChange = themeViewModel::updateBorderThickness,
+            onBorderOpacityChange = themeViewModel::updateBorderOpacity,
+            onCornerRadiusScaleChange = themeViewModel::updateCornerRadiusScale,
+            onPaddingScaleChange = themeViewModel::updatePaddingScale,
+            onShadowScaleChange = themeViewModel::updateShadowScale,
+            onResetDefaults = themeViewModel::resetSurfaceTokens,
             onDismiss = { showSurfaceGeometrySheet = false }
         )
     }
 
-    // HSV Color Picker Dialog for Custom Dynamic Seed
     if (showColorPicker) {
-        var pickerColor by remember {
-            mutableStateOf(
-                if (themeUiState.dynamicSeedColor != -1) Color(themeUiState.dynamicSeedColor)
-                else Color(0xFF4F46E5)
+        val defaultSeed = MaterialTheme.colorScheme.primary.toArgb()
+        var pendingSeed by remember(themeUiState.dynamicSeedColor) {
+            mutableIntStateOf(
+                if (themeUiState.dynamicSeedColor != -1) themeUiState.dynamicSeedColor else defaultSeed
             )
         }
-        val controller = rememberColorPickerController()
-        AlertDialog(
-            onDismissRequest = { showColorPicker = false },
-            title = { Text(stringResource(R.string.pick_seed_color)) },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(VittifyShapes.input)
-                            .background(pickerColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "#" + Integer.toHexString(pickerColor.toArgb()).uppercase().takeLast(6),
-                            color = if (pickerColor.luminance() > 0.5f) Color.Black else Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    HsvColorPicker(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp),
-                        controller = controller,
-                        onColorChanged = { envelope ->
-                            pickerColor = envelope.color
-                        }
-                    )
-                }
+        VittifyDialog(
+            title = stringResource(R.string.pick_seed_color),
+            tone = VittifyDialogTone.Info,
+            icon = Icons.Rounded.ColorLens,
+            confirmLabel = stringResource(R.string.save),
+            dismissLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                themeViewModel.updateDynamicSeedColor(pendingSeed)
+                themeViewModel.updateThemeStyle(ThemeStyle.DYNAMIC)
+                showColorPicker = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        themeViewModel.updateDynamicSeedColor(pickerColor.toArgb())
-                        themeViewModel.updateThemeStyle(ThemeStyle.DYNAMIC)
-                        showColorPicker = false
-                    }
-                ) {
-                    Text(stringResource(R.string.save))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showColorPicker = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
+            onDismiss = { showColorPicker = false }
+        ) {
+            VittifyColorPicker(
+                initialColor = pendingSeed,
+                onColorChanged = { pendingSeed = it },
+                title = null,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
-/**
- * Tab 1: Themes & Colors
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemesAndColorsTab(
     themeUiState: ThemeUiState,
@@ -426,13 +328,29 @@ private fun ThemesAndColorsTab(
     bringIntoViewRequesters: Map<String, BringIntoViewRequester>,
     highlightedOptionId: String?
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
     val haptic = rememberAppHapticFeedback()
+
+    val curatedSeedOptions = remember(isDark) {
+        listOf(
+            AccentColor.BLUE,
+            AccentColor.TEAL,
+            AccentColor.GREEN,
+            AccentColor.PEACH,
+            AccentColor.RED,
+            AccentColor.PINE_ROSE,
+            AccentColor.LAVENDER,
+            AccentColor.SAPPHIRE
+        ).map { getAccentColorForDisplay(it, isDark) }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        // Platter 1: Theme Mode
         AppearancePlatter(
             title = "Theme Mode",
             subtitle = "Choose light, dark, or follow system setting",
@@ -440,66 +358,43 @@ private fun ThemesAndColorsTab(
                 id = "theme-mode",
                 requester = bringIntoViewRequesters["theme-mode"],
                 highlightedId = highlightedOptionId,
-                shape = VittifyShapes.hero
+                shape = shapes.hero
             )
         ) {
             ThemeModeSegmentedControl(
                 selectedMode = themeUiState.isDarkTheme,
-                onModeSelected = { themeViewModel.updateDarkTheme(it) }
+                onModeSelected = themeViewModel::updateDarkTheme
             )
 
             if (themeUiState.isDarkTheme != false) {
-                Spacer(modifier = Modifier.height(Spacing.xs))
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
-                    thickness = 1.dp
-                )
-                Spacer(modifier = Modifier.height(Spacing.xs))
-                PreferenceSwitch(
+                VittifyHorizontalDivider()
+                VittifyPreferenceSwitch(
                     modifier = Modifier.settingOptionHighlight(
                         id = "amoled-black",
                         requester = bringIntoViewRequesters["amoled-black"],
                         highlightedId = highlightedOptionId,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = shapes.input
                     ),
                     title = stringResource(R.string.amoled_black),
                     subtitle = stringResource(R.string.amoled_black_desc),
                     checked = themeUiState.isAmoledMode,
-                    onCheckedChange = { themeViewModel.updateAmoledMode(it) },
-                    leadingIcon = {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Rounded.DarkMode,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    },
-                    padding = PaddingValues(0.dp),
-                    listColor = Color.Transparent,
-                    useDefaultBorder = false
+                    onCheckedChange = themeViewModel::updateAmoledMode,
+                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.DarkMode),
+                    badgeTone = VittifyBadgeTone.NEUTRAL
                 )
             }
         }
 
-        // Platter 2: Color Palette
         val isDynamic = themeUiState.themeStyle == ThemeStyle.DYNAMIC
         AppearancePlatter(
-            title = "Color Palette",
-            subtitle = if (isDynamic) "Material You wallpaper or seed palette"
+            title = "Color Source",
+            subtitle = if (isDynamic) "Material You wallpaper & custom seed"
             else "Curated theme: ${getAccentThemeName(themeUiState.accentColor)}",
             modifier = Modifier.settingOptionHighlight(
                 id = if (isDynamic) "dynamic-theme" else "curated-palette",
-                requester = if (isDynamic) bringIntoViewRequesters["dynamic-theme"] else bringIntoViewRequesters["curated-palette"],
+                requester = bringIntoViewRequesters[if (isDynamic) "dynamic-theme" else "curated-palette"],
                 highlightedId = highlightedOptionId,
-                shape = VittifyShapes.hero
+                shape = shapes.hero
             )
         ) {
             TwoWaySegmentedPill(
@@ -513,135 +408,161 @@ private fun ThemesAndColorsTab(
             )
 
             if (isDynamic) {
-                // Dynamic Monet Content
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
+                var showCustomSeedPalette by rememberSaveable(themeUiState.dynamicSeedColor) {
+                    mutableStateOf(themeUiState.dynamicSeedColor != -1)
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        // Wallpaper sync button
-                        val isWallpaperSelected = themeUiState.dynamicSeedColor == -1
-                        Button(
+                        val isWallpaperSelected = !showCustomSeedPalette && themeUiState.dynamicSeedColor == -1
+                        VittifyButton(
+                            text = stringResource(R.string.dynamic_wallpaper),
+                            variant = if (isWallpaperSelected) VittifyButtonVariant.Tonal else VittifyButtonVariant.Outlined,
+                            size = VittifyButtonSize.Medium,
+                            leadingIcon = Icons.Rounded.Wallpaper,
+                            modifier = Modifier.weight(1f),
                             onClick = {
-                                haptic.click()
+                                showCustomSeedPalette = false
                                 themeViewModel.updateDynamicSeedColor(-1)
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .springPress(0.95f),
-                            shape = VittifyShapes.input,
-                            border = if (!isWallpaperSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
-                            colors = if (isWallpaperSelected) ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ) else ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        ) {
-                            Icon(Icons.Rounded.Wallpaper, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(Spacing.xs))
-                            Text(
-                                text = stringResource(R.string.dynamic_wallpaper),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
-                            )
-                        }
+                            }
+                        )
 
-                        // Custom seed color button
-                        val isCustomSeed = themeUiState.dynamicSeedColor != -1
-                        Button(
-                            onClick = {
-                                haptic.click()
-                                onOpenColorPicker()
-                            },
+                        val isCustomSeed = showCustomSeedPalette || themeUiState.dynamicSeedColor != -1
+                        VittifyButton(
+                            text = stringResource(R.string.dynamic_custom_seed),
+                            variant = if (isCustomSeed) VittifyButtonVariant.Tonal else VittifyButtonVariant.Outlined,
+                            size = VittifyButtonSize.Medium,
+                            leadingIcon = Icons.Rounded.ColorLens,
                             modifier = Modifier
                                 .weight(1f)
                                 .settingOptionHighlight(
                                     id = "custom-seed",
                                     requester = bringIntoViewRequesters["custom-seed"],
                                     highlightedId = highlightedOptionId,
-                                    shape = VittifyShapes.input
-                                )
-                                .springPress(0.95f),
-                            shape = VittifyShapes.input,
-                            border = if (!isCustomSeed) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)) else null,
-                            colors = if (isCustomSeed) ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ) else ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(14.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(
-                                        if (isCustomSeed) Color(themeUiState.dynamicSeedColor)
-                                        else MaterialTheme.colorScheme.primary
-                                    )
-                            )
-                            Spacer(modifier = Modifier.width(Spacing.xs))
-                            Text(
-                                text = stringResource(R.string.dynamic_custom_seed),
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    // Preset seed dots
-                    val presetSeeds = remember {
-                        listOf(
-                            Color(0xFF4F46E5), // Indigo
-                            Color(0xFF0D9488), // Teal
-                            Color(0xFF059669), // Emerald
-                            Color(0xFFD97706), // Amber
-                            Color(0xFFDC2626), // Crimson
-                            Color(0xFFE11D48), // Rose
-                            Color(0xFF7C3AED), // Violet
-                            Color(0xFF0891B2), // Cyan
+                                    shape = shapes.button
+                                ),
+                            onClick = {
+                                showCustomSeedPalette = true
+                            }
                         )
                     }
 
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    AnimatedVisibility(
+                        visible = showCustomSeedPalette || themeUiState.dynamicSeedColor != -1,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
                     ) {
-                        items(presetSeeds) { seed ->
-                            val isCurrent = themeUiState.dynamicSeedColor == seed.toArgb()
-                            val seedShape = RoundedCornerShape(10.dp)
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(seedShape)
-                                    .background(seed)
-                                    .springPress(targetScale = 0.92f) {
-                                        haptic.click()
-                                        themeViewModel.updateDynamicSeedColor(seed.toArgb())
+                        val isCustomNonPreset = themeUiState.dynamicSeedColor != -1 &&
+                            curatedSeedOptions.none { it.toArgb() == themeUiState.dynamicSeedColor }
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight)
+                        ) {
+                            curatedSeedOptions.forEach { seed ->
+                                val isCurrent = themeUiState.dynamicSeedColor == seed.toArgb()
+                                val interactionSource = remember { MutableInteractionSource() }
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.switcherCompactHeight)
+                                        .vittifyPressScale(
+                                            interactionSource = interactionSource,
+                                            pressedScale = motion.iconPressScale,
+                                            reducedMotion = motion.reducedMotion
+                                        )
+                                        .clip(shapes.small)
+                                        .background(seed)
+                                        .then(
+                                            if (isCurrent) {
+                                                Modifier.border(
+                                                    sizes.borderSelected,
+                                                    MaterialTheme.colorScheme.onSurface,
+                                                    shapes.small
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .semantics {
+                                            role = Role.Button
+                                            selected = isCurrent
+                                        }
+                                        .clickable(interactionSource = interactionSource, indication = null) {
+                                            haptic.click()
+                                            themeViewModel.updateDynamicSeedColor(seed.toArgb())
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = isCurrent,
+                                        enter = scaleIn() + fadeIn(),
+                                        exit = scaleOut() + fadeOut()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = if (seed.luminance() > 0.5f) {
+                                                MaterialTheme.colorScheme.scrim
+                                            } else {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            },
+                                            modifier = Modifier.size(sizes.iconXs)
+                                        )
                                     }
-                                    .then(
-                                        if (isCurrent) {
-                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, seedShape)
-                                        } else Modifier
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = isCurrent,
-                                    enter = scaleIn(initialScale = 0f, animationSpec = AppearanceSprings.BankCardBouncyFloat) + fadeIn(),
-                                    exit = scaleOut(targetScale = 0f, animationSpec = AppearanceSprings.PressSpringFloat) + fadeOut()
+                                }
+                            }
+
+                            run {
+                                val interactionSource = remember { MutableInteractionSource() }
+                                val tileBg = if (isCustomNonPreset) {
+                                    Color(themeUiState.dynamicSeedColor)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                }
+                                val iconTint = if (isCustomNonPreset) {
+                                    if (tileBg.luminance() > 0.5f) MaterialTheme.colorScheme.scrim
+                                    else MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(sizes.switcherCompactHeight)
+                                        .vittifyPressScale(
+                                            interactionSource = interactionSource,
+                                            pressedScale = motion.iconPressScale,
+                                            reducedMotion = motion.reducedMotion
+                                        )
+                                        .clip(shapes.small)
+                                        .background(tileBg)
+                                        .border(
+                                            width = if (isCustomNonPreset) sizes.borderSelected else sizes.borderThin,
+                                            color = if (isCustomNonPreset) {
+                                                MaterialTheme.colorScheme.onSurface
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant
+                                            },
+                                            shape = shapes.small
+                                        )
+                                        .semantics {
+                                            role = Role.Button
+                                            selected = isCustomNonPreset
+                                        }
+                                        .clickable(interactionSource = interactionSource, indication = null) {
+                                            haptic.click()
+                                            onOpenColorPicker()
+                                        },
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
+                                        imageVector = Icons.Rounded.Colorize,
+                                        contentDescription = stringResource(R.string.pick_seed_color),
+                                        tint = iconTint,
+                                        modifier = Modifier.size(sizes.iconMd)
                                     )
                                 }
                             }
@@ -649,7 +570,6 @@ private fun ThemesAndColorsTab(
                     }
                 }
             } else {
-                // Curated Themes Preview
                 val previewAccents = remember {
                     listOf(
                         AccentColor.PINE_ROSE,
@@ -661,161 +581,125 @@ private fun ThemesAndColorsTab(
                     )
                 }
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
                     ) {
-                        items(previewAccents) { accent ->
+                        items(previewAccents, key = { it.name }) { accent ->
                             CuratedPaletteCard(
                                 accent = accent,
                                 isDark = isDark,
                                 isSelected = themeUiState.accentColor == accent,
                                 onClick = {
-                                    haptic.click()
                                     themeViewModel.updateThemeStyle(ThemeStyle.DEFAULT)
                                     themeViewModel.updateAccentColor(accent)
                                 },
-                                modifier = Modifier.width(140.dp)
+                                modifier = Modifier.width(sizes.skeletonWidthLg)
                             )
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            haptic.click()
-                            onOpenCuratedPalettesSheet()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .springPress(0.96f),
-                        shape = VittifyShapes.button,
-                        colors = ButtonDefaults.filledTonalButtonColors()
-                    ) {
-                        Icon(Icons.Rounded.GridView, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(Spacing.xs))
-                        Text("Browse All 24 Palettes")
-                    }
+                    VittifyButton(
+                        text = "Browse All ${AccentColor.entries.size} Palettes",
+                        variant = VittifyButtonVariant.Tonal,
+                        size = VittifyButtonSize.Medium,
+                        leadingIcon = Icons.Rounded.GridView,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onOpenCuratedPalettesSheet
+                    )
                 }
             }
         }
     }
 }
 
-/**
- * Tab 2: Navigation & Icons
- */
 @Composable
 private fun NavigationAndIconsTab(
     themeUiState: ThemeUiState,
     themeViewModel: ThemeViewModel,
-    context: android.content.Context,
     bringIntoViewRequesters: Map<String, BringIntoViewRequester>,
     highlightedOptionId: String?
 ) {
-    val haptic = rememberAppHapticFeedback()
+    val context = LocalContext.current
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+    val isFloating = themeUiState.navigationBarStyle == NavigationBarStyle.FLOATING
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        // Platter 1: Navigation Style
-        val isFloating = themeUiState.navigationBarStyle == NavigationBarStyle.FLOATING
         AppearancePlatter(
             title = stringResource(R.string.navigation_style),
             subtitle = "Switch between floating bar and docked M3 navigation",
-            contentPadding = PaddingValues(0.dp),
-            verticalArrangement = Arrangement.Top,
             modifier = Modifier.settingOptionHighlight(
                 id = "navigation-style",
                 requester = bringIntoViewRequesters["navigation-style"],
                 highlightedId = highlightedOptionId,
-                shape = VittifyShapes.hero
+                shape = shapes.hero
             )
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Spacing.md)
-            ) {
-                TwoWaySegmentedPill(
-                    firstOption = stringResource(R.string.nav_floating),
-                    secondOption = stringResource(R.string.nav_normal),
-                    isFirstSelected = isFloating,
-                    onFirstSelected = { themeViewModel.updateNavigationBarStyle(NavigationBarStyle.FLOATING) },
-                    onSecondSelected = { themeViewModel.updateNavigationBarStyle(NavigationBarStyle.NORMAL) },
-                    firstIcon = Icons.Rounded.ViewCarousel,
-                    secondIcon = Icons.Rounded.Dock
-                )
-            }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
-                thickness = 1.dp
+            TwoWaySegmentedPill(
+                firstOption = stringResource(R.string.nav_floating),
+                secondOption = stringResource(R.string.nav_normal),
+                isFirstSelected = isFloating,
+                onFirstSelected = { themeViewModel.updateNavigationBarStyle(NavigationBarStyle.FLOATING) },
+                onSecondSelected = { themeViewModel.updateNavigationBarStyle(NavigationBarStyle.NORMAL) },
+                firstIcon = Icons.Rounded.ViewCarousel,
+                secondIcon = Icons.Rounded.Dock
             )
 
-            if (!isFloating) {
-                PreferenceSwitch(
+            VittifyHorizontalDivider()
+
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+                if (!isFloating) {
+                    VittifyPreferenceSwitch(
+                        modifier = Modifier.settingOptionHighlight(
+                            id = "hide-nav-labels",
+                            requester = bringIntoViewRequesters["hide-nav-labels"],
+                            highlightedId = highlightedOptionId,
+                            shape = shapes.forListPosition(ListItemPosition.Top)
+                        ),
+                        title = stringResource(R.string.hide_nav_labels),
+                        subtitle = stringResource(R.string.hide_nav_labels_desc),
+                        checked = themeUiState.hideNavigationLabels,
+                        onCheckedChange = themeViewModel::updateHideNavigationLabels,
+                        position = ListItemPosition.Top
+                    )
+                    VittifyPreferenceSwitch(
+                        modifier = Modifier.settingOptionHighlight(
+                            id = "hide-pill-indicator",
+                            requester = bringIntoViewRequesters["hide-pill-indicator"],
+                            highlightedId = highlightedOptionId,
+                            shape = shapes.forListPosition(ListItemPosition.Middle)
+                        ),
+                        title = stringResource(R.string.hide_pill_indicator),
+                        subtitle = stringResource(R.string.hide_pill_indicator_desc),
+                        checked = themeUiState.hidePillIndicator,
+                        onCheckedChange = themeViewModel::updateHidePillIndicator,
+                        position = ListItemPosition.Middle
+                    )
+                }
+
+                VittifyPreferenceSwitch(
                     modifier = Modifier.settingOptionHighlight(
-                        id = "hide-nav-labels",
-                        requester = bringIntoViewRequesters["hide-nav-labels"],
+                        id = "profile-switcher-footer",
+                        requester = bringIntoViewRequesters["profile-switcher-footer"],
                         highlightedId = highlightedOptionId,
-                        shape = RoundedCornerShape(12.dp)
+                        shape = shapes.forListPosition(
+                            if (isFloating) ListItemPosition.Single else ListItemPosition.Bottom
+                        )
                     ),
-                    title = stringResource(R.string.hide_nav_labels),
-                    subtitle = stringResource(R.string.hide_nav_labels_desc),
-                    checked = themeUiState.hideNavigationLabels,
-                    onCheckedChange = { themeViewModel.updateHideNavigationLabels(it) },
-                    padding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
-                    listColor = Color.Transparent,
-                    useDefaultBorder = false
-                )
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
-                    thickness = 1.dp
-                )
-                PreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "hide-pill-indicator",
-                        requester = bringIntoViewRequesters["hide-pill-indicator"],
-                        highlightedId = highlightedOptionId,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-                    title = stringResource(R.string.hide_pill_indicator),
-                    subtitle = stringResource(R.string.hide_pill_indicator_desc),
-                    checked = themeUiState.hidePillIndicator,
-                    onCheckedChange = { themeViewModel.updateHidePillIndicator(it) },
-                    padding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
-                    listColor = Color.Transparent,
-                    useDefaultBorder = false
-                )
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
-                    thickness = 1.dp
+                    title = stringResource(R.string.move_profile_switcher_to_footer),
+                    subtitle = stringResource(R.string.move_profile_switcher_to_footer_desc),
+                    checked = themeUiState.profileSwitcherInFooter,
+                    onCheckedChange = themeViewModel::updateProfileSwitcherInFooter,
+                    position = if (isFloating) ListItemPosition.Single else ListItemPosition.Bottom
                 )
             }
-
-            PreferenceSwitch(
-                modifier = Modifier.settingOptionHighlight(
-                    id = "profile-switcher-footer",
-                    requester = bringIntoViewRequesters["profile-switcher-footer"],
-                    highlightedId = highlightedOptionId,
-                    shape = RoundedCornerShape(12.dp)
-                ),
-                title = stringResource(R.string.move_profile_switcher_to_footer),
-                subtitle = stringResource(R.string.move_profile_switcher_to_footer_desc),
-                checked = themeUiState.profileSwitcherInFooter,
-                onCheckedChange = { themeViewModel.updateProfileSwitcherInFooter(it) },
-                padding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm),
-                listColor = Color.Transparent,
-                useDefaultBorder = false
-            )
         }
 
-        // Platter 2: App Logo
         AppearancePlatter(
             title = "App Logo",
             subtitle = "Customize the home screen launcher icon",
@@ -823,7 +707,7 @@ private fun NavigationAndIconsTab(
                 id = "app-logo",
                 requester = bringIntoViewRequesters["app-logo"],
                 highlightedId = highlightedOptionId,
-                shape = VittifyShapes.hero
+                shape = shapes.hero
             )
         ) {
             val appIcons = listOf(
@@ -836,16 +720,15 @@ private fun NavigationAndIconsTab(
 
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Spacing.md)
+                horizontalArrangement = Arrangement.spacedBy(spacing.standard)
             ) {
-                items(appIcons) { (name, iconData) ->
+                items(appIcons, key = { (_, pair) -> pair.first.name }) { (name, iconData) ->
                     val (icon, drawableRes) = iconData
                     AppLogoSquircleItem(
                         name = name,
                         drawableResId = drawableRes,
                         isSelected = themeUiState.currentAppIcon == icon,
                         onClick = {
-                            haptic.click()
                             IconSwitchingUtils.switchAppIcon(context, icon)
                             themeViewModel.updateAppIcon(icon)
                         }
@@ -856,9 +739,6 @@ private fun NavigationAndIconsTab(
     }
 }
 
-/**
- * Tab 3: Effects & Geometry
- */
 @Composable
 private fun EffectsAndGeometryTab(
     themeUiState: ThemeUiState,
@@ -869,198 +749,27 @@ private fun EffectsAndGeometryTab(
     bringIntoViewRequesters: Map<String, BringIntoViewRequester>,
     highlightedOptionId: String?
 ) {
-    val haptic = rememberAppHapticFeedback()
+    val spacing = VittifyTheme.spacing
+    val shapes = VittifyTheme.shapes
+
+    val availableFonts = remember(themeUiState.customFontPath) {
+        buildList {
+            add(FontOptionItem(AppFont.SYSTEM, R.string.style_default, R.string.font_default_sub, FontFamily.Default))
+            add(FontOptionItem(AppFont.SN_PRO, R.string.font_snpro, R.string.font_snpro_sub, SNProFontFamily))
+            add(FontOptionItem(AppFont.SANS_SERIF, R.string.font_sans_serif, R.string.font_default_sub, FontFamily.SansSerif))
+            add(FontOptionItem(AppFont.SERIF, R.string.font_serif, R.string.font_default_sub, FontFamily.Serif))
+            add(FontOptionItem(AppFont.MONOSPACE, R.string.font_monospace, R.string.font_default_sub, FontFamily.Monospace))
+            add(FontOptionItem(AppFont.CURSIVE, R.string.font_cursive, R.string.font_default_sub, FontFamily.Cursive))
+            if (themeUiState.customFontPath != null) {
+                add(FontOptionItem(AppFont.CUSTOM, R.string.font_custom, R.string.font_custom, FontFamily.Default))
+            }
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(Spacing.md)
+        verticalArrangement = Arrangement.spacedBy(spacing.standard)
     ) {
-        // Platter 1: Visual Effects & Motion
-        AppearancePlatter(
-            title = "Visual Effects",
-            subtitle = "Motion, canvas particles, and glassmorphism"
-        ) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "blur-effects",
-                        requester = bringIntoViewRequesters["blur-effects"],
-                        highlightedId = highlightedOptionId,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-                    title = stringResource(R.string.blur_effects),
-                    subtitle = stringResource(R.string.blur_effects_desc),
-                    checked = themeUiState.blurEffects,
-                    onCheckedChange = { themeViewModel.updateBlurEffects(it) },
-                    padding = PaddingValues(0.dp),
-                    listColor = Color.Transparent,
-                    useDefaultBorder = false
-                )
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
-                    thickness = 1.dp
-                )
-            }
-
-            PreferenceSwitch(
-                modifier = Modifier.settingOptionHighlight(
-                    id = "playful-animation",
-                    requester = bringIntoViewRequesters["playful-animation"],
-                    highlightedId = highlightedOptionId,
-                    shape = RoundedCornerShape(12.dp)
-                ),
-                title = stringResource(R.string.playful_animation),
-                subtitle = stringResource(R.string.playful_animation_desc),
-                checked = themeUiState.isPlayfulAnimationEnabled,
-                onCheckedChange = { themeViewModel.updatePlayfulAnimation(it) },
-                padding = PaddingValues(0.dp),
-                listColor = Color.Transparent,
-                useDefaultBorder = false
-            )
-
-            if (themeUiState.isPlayfulAnimationEnabled) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Button(
-                    onClick = {
-                        haptic.click()
-                        onOpenBackgroundEffectsSheet()
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .settingOptionHighlight(
-                            id = "background-effects",
-                            requester = bringIntoViewRequesters["background-effects"],
-                            highlightedId = highlightedOptionId,
-                            shape = VittifyShapes.button
-                        )
-                        .springPress(0.96f),
-                    shape = VittifyShapes.button,
-                    colors = ButtonDefaults.filledTonalButtonColors()
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(Spacing.xs))
-                    Text(
-                        text = "Customize Effect: ${themeUiState.backgroundStyle} (${(themeUiState.backgroundOpacity * 100).toInt()}%)"
-                    )
-                }
-            }
-        }
-
-        // Platter 2: Typography
-        AppearancePlatter(
-            title = stringResource(R.string.fonts_title),
-            subtitle = "Select app font or load custom typeface",
-            modifier = Modifier.settingOptionHighlight(
-                id = "app-font",
-                requester = bringIntoViewRequesters["app-font"],
-                highlightedId = highlightedOptionId,
-                shape = VittifyShapes.hero
-            )
-        ) {
-            val availableFonts = remember {
-                listOf(
-                    FontOptionItem(AppFont.SN_PRO, R.string.font_snpro, R.string.font_snpro_sub, SNProFontFamily),
-                    FontOptionItem(AppFont.SYSTEM, R.string.style_default, R.string.font_default_sub, FontFamily.Default),
-                    FontOptionItem(AppFont.SANS_SERIF, R.string.font_sans_serif, R.string.font_default_sub, FontFamily.SansSerif),
-                    FontOptionItem(AppFont.SERIF, R.string.font_serif, R.string.font_default_sub, FontFamily.Serif),
-                    FontOptionItem(AppFont.MONOSPACE, R.string.font_monospace, R.string.font_default_sub, FontFamily.Monospace),
-                    FontOptionItem(AppFont.CURSIVE, R.string.font_cursive, R.string.font_default_sub, FontFamily.Cursive)
-                )
-            }
-
-            val allFonts = availableFonts.toMutableList()
-            if (themeUiState.customFontPath != null) {
-                allFonts.add(
-                    FontOptionItem(
-                        font = AppFont.CUSTOM,
-                        nameRes = R.string.font_custom,
-                        subRes = R.string.font_custom,
-                        fontFamily = FontFamily.Default
-                    )
-                )
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(1.5.dp)
-            ) {
-                allFonts.forEachIndexed { index, option ->
-                    val isSelected = themeUiState.appFont == option.font
-                    val position = ListItemPosition.from(index, allFonts.size)
-                    val shape = position.toShape()
-
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                haptic.click()
-                                themeViewModel.updateAppFont(option.font)
-                            },
-                        shape = shape,
-                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                                else MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Spacing.md, vertical = Spacing.sm + 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column {
-                                Text(
-                                    text = if (option.font == AppFont.CUSTOM && !themeUiState.customFontName.isNullOrBlank())
-                                        themeUiState.customFontName!!
-                                    else stringResource(option.nameRes),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontFamily = option.fontFamily,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(option.subRes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = option.fontFamily,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(Spacing.xs))
-
-            Button(
-                onClick = {
-                    haptic.click()
-                    onPickFontFromDevice()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .springPress(0.96f),
-                shape = VittifyShapes.button,
-                colors = ButtonDefaults.filledTonalButtonColors()
-            ) {
-                Icon(Icons.Rounded.FontDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(Spacing.xs))
-                Text(
-                    text = if (!themeUiState.customFontName.isNullOrBlank() && themeUiState.appFont == AppFont.CUSTOM)
-                        "Active Font: ${themeUiState.customFontName}"
-                    else stringResource(R.string.pick_font_from_device)
-                )
-            }
-        }
-
-        // Platter 3: Surface & Geometry
         AppearancePlatter(
             title = "Surface & Geometry",
             subtitle = "Live platter preview and custom token tuning",
@@ -1068,75 +777,140 @@ private fun EffectsAndGeometryTab(
                 id = "surface-geometry",
                 requester = bringIntoViewRequesters["surface-geometry"],
                 highlightedId = highlightedOptionId,
-                shape = VittifyShapes.hero
+                shape = shapes.hero
             )
         ) {
-            // Live Sample Platter Card
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(VittifyShapes.hero)
-                    .background(VittifySurface.platterCardColor())
-                    .then(
-                        VittifySurface.platterBorder()?.let { Modifier.border(it, VittifyShapes.hero) }
-                            ?: Modifier.border(
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f)),
-                                VittifyShapes.hero
-                            )
-                    )
-                    .springPress(targetScale = 0.98f)
-                    .padding(Spacing.md)
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                shape = shapes.large,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Sample Platter Card",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Opacity: ${(themeUiState.surfaceOpacity * 100).toInt()}% • Border: ${String.format(java.util.Locale.US, "%.1f", themeUiState.borderThickness)}dp • Radius: ${String.format(java.util.Locale.US, "%.2f", themeUiState.cornerRadiusScale)}x",
+                            text = "Opacity: ${(themeUiState.surfaceOpacity * 100).toInt()}% • Border: ${themeUiState.borderThickness}dp • Radius: ${themeUiState.cornerRadiusScale}x • Shadow: ${((themeUiState.shadowScale * 100).toInt() / 100f)}x",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(VittifyShapes.button)
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                    ) {
-                        Text(
-                            text = "CTA",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    VittifyButton(
+                        text = "CTA",
+                        variant = VittifyButtonVariant.Primary,
+                        size = VittifyButtonSize.Compact,
+                        onClick = {}
+                    )
                 }
             }
 
-            Button(
-                onClick = {
-                    haptic.click()
-                    onOpenSurfaceGeometrySheet()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .springPress(0.96f),
-                shape = VittifyShapes.button,
-                colors = ButtonDefaults.filledTonalButtonColors()
-            ) {
-                Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(Spacing.xs))
-                Text("Tune Geometry & Spacing")
+            VittifyButton(
+                text = "Tune Geometry & Spacing",
+                variant = VittifyButtonVariant.Tonal,
+                size = VittifyButtonSize.Medium,
+                leadingIcon = Icons.Rounded.Tune,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenSurfaceGeometrySheet
+            )
+        }
+
+        AppearancePlatter(
+            title = "Visual Effects",
+            subtitle = "Motion and animated canvas particles"
+        ) {
+            VittifyPreferenceSwitch(
+                modifier = Modifier.settingOptionHighlight(
+                    id = "playful-animation",
+                    requester = bringIntoViewRequesters["playful-animation"],
+                    highlightedId = highlightedOptionId,
+                    shape = shapes.forListPosition(ListItemPosition.Single)
+                ),
+                title = stringResource(R.string.playful_animation),
+                subtitle = stringResource(R.string.playful_animation_desc),
+                checked = themeUiState.isPlayfulAnimationEnabled,
+                onCheckedChange = themeViewModel::updatePlayfulAnimation,
+                position = ListItemPosition.Single
+            )
+
+            if (themeUiState.isPlayfulAnimationEnabled) {
+                VittifyButton(
+                    text = "Customize Effect: ${themeUiState.backgroundStyle} (${(themeUiState.backgroundOpacity * 100).toInt()}%)",
+                    variant = VittifyButtonVariant.Tonal,
+                    size = VittifyButtonSize.Medium,
+                    leadingIcon = Icons.Rounded.AutoAwesome,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .settingOptionHighlight(
+                            id = "background-effects",
+                            requester = bringIntoViewRequesters["background-effects"],
+                            highlightedId = highlightedOptionId,
+                            shape = shapes.button
+                        ),
+                    onClick = onOpenBackgroundEffectsSheet
+                )
             }
+        }
+
+        AppearancePlatter(
+            title = stringResource(R.string.fonts_title),
+            subtitle = "Select app font or load custom typeface",
+            modifier = Modifier.settingOptionHighlight(
+                id = "app-font",
+                requester = bringIntoViewRequesters["app-font"],
+                highlightedId = highlightedOptionId,
+                shape = shapes.hero
+            )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+                availableFonts.forEachIndexed { index, option ->
+                    val isSelected = themeUiState.appFont == option.font
+                    VittifyListItem(
+                        position = ListItemPosition.from(index, availableFonts.size),
+                        isHighlighted = isSelected,
+                        onClick = { themeViewModel.updateAppFont(option.font) },
+                        headline = {
+                            Text(
+                                text = stringResource(option.nameRes),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = option.fontFamily),
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        supporting = {
+                            Text(
+                                text = stringResource(option.subRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        trailing = {
+                            VittifyRadio(
+                                selected = isSelected,
+                                onClick = { themeViewModel.updateAppFont(option.font) }
+                            )
+                        }
+                    )
+                }
+            }
+
+            VittifyButton(
+                text = if (!themeUiState.customFontName.isNullOrBlank() && themeUiState.appFont == AppFont.CUSTOM) {
+                    "Active Font: ${themeUiState.customFontName}"
+                } else {
+                    stringResource(R.string.pick_font_from_device)
+                },
+                variant = VittifyButtonVariant.Tonal,
+                size = VittifyButtonSize.Medium,
+                leadingIcon = Icons.Rounded.FontDownload,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onPickFontFromDevice
+            )
         }
     }
 }
-

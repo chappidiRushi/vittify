@@ -1,5 +1,6 @@
 package com.reddy.vittify.data.repository
 
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.VittifyDatabase
 import com.reddy.vittify.data.database.dao.*
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
@@ -25,7 +26,8 @@ class DataSanitizationRepository @Inject constructor(
     private val subscriptionDao: SubscriptionDao,
     private val budgetDao: BudgetDao,
     private val unrecognizedSmsDao: UnrecognizedSmsDao,
-    private val transactionRepository: dagger.Lazy<TransactionRepository>
+    private val transactionRepository: dagger.Lazy<TransactionRepository>,
+    private val currencyConversionService: CurrencyConversionService
 ) {
 
     suspend fun runFullAudit(
@@ -129,7 +131,19 @@ class DataSanitizationRepository @Inject constructor(
                     ghostAccounts.add(acc)
                 }
             } else if (accTxns.isNotEmpty()) {
-                val audit = BalanceCalculator.computeAccountAudit(acc, accTxns)
+                val convertedAmounts = if (acc.currency.isNotBlank()) {
+                    accTxns
+                        .filter { it.currency.isNotBlank() && !it.currency.equals(acc.currency, ignoreCase = true) }
+                        .associate { tx ->
+                            tx.id to currencyConversionService.convertAmount(
+                                amount = tx.amount,
+                                fromCurrency = tx.currency,
+                                toCurrency = acc.currency,
+                                date = tx.dateTime.toLocalDate()
+                            )
+                        }
+                } else emptyMap()
+                val audit = BalanceCalculator.computeAccountAudit(acc, accTxns, convertedAmounts)
                 if (!audit.isHealthy) {
                     discrepancies.add(
                         AccountDiscrepancy(
@@ -156,8 +170,10 @@ class DataSanitizationRepository @Inject constructor(
         val duplicateTxnGroups = BalanceCalculator.findDuplicateTransactions(activeTransactions)
 
         val orphanedTxns = activeTransactions.filter { tx ->
-            val accId = tx.accountId
-            accId != null && accId.isNotBlank() && accId !in accountMapById
+            val accIdOrphan = !tx.accountId.isNullOrBlank() && tx.accountId !in accountMapById
+            val fromIdOrphan = !tx.fromAccountId.isNullOrBlank() && tx.fromAccountId !in accountMapById
+            val toIdOrphan = !tx.toAccountId.isNullOrBlank() && tx.toAccountId !in accountMapById
+            accIdOrphan || fromIdOrphan || toIdOrphan
         }
 
         val corruptedTxns = activeTransactions.filter { tx ->
@@ -311,14 +327,15 @@ class DataSanitizationRepository @Inject constructor(
 
     suspend fun autoDeduplicateAll(duplicateGroups: List<DuplicateTransactionGroup>): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            // Keep the first record in each group, delete the subsequent ones
-            val redundantIds = duplicateGroups.flatMap { group ->
-                group.transactions.drop(1).map { it.id }
+            // Keep the first record in each group, delete the subsequent ones via repository
+            // so affected account balances are reverted and sync changes are tracked.
+            val redundantTxns = duplicateGroups
+                .flatMap { group -> group.transactions.drop(1) }
+                .distinctBy { it.id }
+            if (redundantTxns.isNotEmpty()) {
+                transactionRepository.get().deleteTransactions(redundantTxns, hardDelete = true)
             }
-            if (redundantIds.isNotEmpty()) {
-                transactionDao.deleteTransactionsByIds(redundantIds)
-            }
-            SanitizationOperationResult(true, "Removed ${redundantIds.size} duplicate transactions", redundantIds.size)
+            SanitizationOperationResult(true, "Removed ${redundantTxns.size} duplicate transactions", redundantTxns.size)
         } catch (e: Exception) {
             SanitizationOperationResult(false, "Failed to deduplicate: ${e.message}")
         }
@@ -326,8 +343,12 @@ class DataSanitizationRepository @Inject constructor(
 
     suspend fun deleteCorruptedTransactions(): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            val deleted = transactionDao.deleteZeroAmountTransactions()
-            SanitizationOperationResult(true, "Deleted $deleted corrupted zero-amount transactions", deleted)
+            val corrupted = transactionDao.getAllTransactions().first()
+                .filter { !it.isDeleted && it.amount <= BigDecimal.ZERO }
+            if (corrupted.isNotEmpty()) {
+                transactionRepository.get().deleteTransactions(corrupted, hardDelete = true)
+            }
+            SanitizationOperationResult(true, "Deleted ${corrupted.size} corrupted zero-amount transactions", corrupted.size)
         } catch (e: Exception) {
             SanitizationOperationResult(false, "Failed to delete corrupted transactions: ${e.message}")
         }
@@ -392,6 +413,10 @@ class DataSanitizationRepository @Inject constructor(
         newBalance: BigDecimal?
     ): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
+            val mergedSourcesBalance = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
+                val latestSrc = accountBalanceDao.getLatestBalance(src.bankName, src.accountLast4) ?: src
+                acc + latestSrc.balance
+            }
             sourceAccounts.forEach { source ->
                 transactionDao.updateAccountIdForTransactions(
                     oldAccountId = source.id,
@@ -399,9 +424,9 @@ class DataSanitizationRepository @Inject constructor(
                 )
                 accountBalanceDao.deleteAccount(source.bankName, source.accountLast4)
             }
-            if (newBalance != null) {
-                accountBalanceDao.updateBalanceById(targetAccount.id, newBalance)
-            }
+            val latestTarget = accountBalanceDao.getAccountById(targetAccount.id) ?: targetAccount
+            val targetNewBalance = newBalance ?: (latestTarget.balance + mergedSourcesBalance)
+            accountBalanceDao.updateBalanceById(targetAccount.id, targetNewBalance)
             SanitizationOperationResult(true, "Accounts successfully merged into ${targetAccount.bankName}", sourceAccounts.size)
         } catch (e: Exception) {
             SanitizationOperationResult(false, "Failed to merge accounts: ${e.message}")
@@ -420,7 +445,7 @@ class DataSanitizationRepository @Inject constructor(
 
     suspend fun deleteTransaction(transactionId: Long): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            transactionDao.deleteTransactionById(transactionId)
+            transactionRepository.get().deleteTransactionById(transactionId, hardDelete = true)
             SanitizationOperationResult(true, "Transaction deleted", 1)
         } catch (e: Exception) {
             SanitizationOperationResult(false, "Failed to delete transaction: ${e.message}")
@@ -429,19 +454,26 @@ class DataSanitizationRepository @Inject constructor(
 
     suspend fun unlinkOrphanedTransactions(transactionIds: List<Long> = emptyList()): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            val count = if (transactionIds.isNotEmpty()) {
-                transactionDao.unlinkTransactionsByIds(transactionIds)
-            } else {
-                val allTxns = transactionDao.getAllTransactionsIncludingDeleted().first()
-                val allAccs = accountBalanceDao.getAllBalances().first()
-                val accIds = allAccs.map { it.id }.toSet()
-                val orphaned = allTxns.filter { tx ->
-                    val accId = tx.accountId
-                    accId != null && accId.isNotBlank() && accId !in accIds
-                }.map { it.id }
-                if (orphaned.isNotEmpty()) {
-                    transactionDao.unlinkTransactionsByIds(orphaned)
-                } else 0
+            val allTxns = transactionDao.getAllTransactionsIncludingDeleted().first()
+            val accIds = accountBalanceDao.getAllBalances().first().map { it.id }.toSet()
+            val targetIdSet = transactionIds.toSet()
+            var count = 0
+            allTxns.forEach { tx ->
+                if (targetIdSet.isNotEmpty() && tx.id !in targetIdSet) return@forEach
+                val clearAccountId = !tx.accountId.isNullOrBlank() && tx.accountId !in accIds
+                val clearFromId = !tx.fromAccountId.isNullOrBlank() && tx.fromAccountId !in accIds
+                val clearToId = !tx.toAccountId.isNullOrBlank() && tx.toAccountId !in accIds
+                if (clearAccountId || clearFromId || clearToId) {
+                    transactionRepository.get().updateTransaction(
+                        tx.copy(
+                            accountId = if (clearAccountId) null else tx.accountId,
+                            fromAccountId = if (clearFromId) null else tx.fromAccountId,
+                            toAccountId = if (clearToId) null else tx.toAccountId,
+                            updatedAt = LocalDateTime.now()
+                        )
+                    )
+                    count++
+                }
             }
             SanitizationOperationResult(true, "Unlinked $count transactions from deleted accounts", count)
         } catch (e: Exception) {
@@ -451,8 +483,11 @@ class DataSanitizationRepository @Inject constructor(
 
     suspend fun deleteOrphanedTransactions(transactionIds: List<Long>): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            transactionDao.deleteTransactionsByIds(transactionIds)
-            SanitizationOperationResult(true, "Deleted ${transactionIds.size} orphaned transactions", transactionIds.size)
+            val toDelete = transactionIds.mapNotNull { transactionDao.getTransactionById(it) }
+            if (toDelete.isNotEmpty()) {
+                transactionRepository.get().deleteTransactions(toDelete, hardDelete = true)
+            }
+            SanitizationOperationResult(true, "Deleted ${toDelete.size} orphaned transactions", toDelete.size)
         } catch (e: Exception) {
             SanitizationOperationResult(false, "Failed to delete orphaned transactions: ${e.message}")
         }

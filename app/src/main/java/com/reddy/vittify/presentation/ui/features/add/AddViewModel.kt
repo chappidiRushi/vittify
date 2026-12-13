@@ -1,48 +1,67 @@
 package com.reddy.vittify.presentation.ui.features.add
 
-import com.reddy.vittify.utils.SubscriptionUtils
-
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.R
+import com.reddy.vittify.data.ai.AiPreferencesRepository
+import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.dao.RecentSubcategoryInfo
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.CategoryType
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.TransactionItemEntity
 import com.reddy.vittify.data.database.entity.TransactionType
-import com.reddy.vittify.data.database.dao.RecentSubcategoryInfo
+import com.reddy.vittify.data.nlp.ParsedTransactionDraft
+import com.reddy.vittify.data.nlp.ReceiptTransactionParser
+import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.AccountBalanceRepository
+import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
-import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.service.AttachmentService
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.domain.usecase.AddSubscriptionUseCase
 import com.reddy.vittify.domain.usecase.AddTransactionUseCase
 import com.reddy.vittify.domain.usecase.GetCategoriesUseCase
 import com.reddy.vittify.domain.usecase.UpdateSubscriptionUseCase
+import com.reddy.vittify.utils.SubscriptionUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import javax.inject.Inject
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
-import java.time.LocalTime
-import com.reddy.vittify.R
-import com.reddy.vittify.data.ai.AiPreferencesRepository
-import com.reddy.vittify.data.nlp.ParsedTransactionDraft
-import com.reddy.vittify.data.nlp.ReceiptTransactionParser
 
-import com.reddy.vittify.data.currency.CurrencyConversionService
-import com.reddy.vittify.data.preferences.UserPreferencesRepository
-import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
-
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AddViewModel
 @Inject
@@ -64,7 +83,12 @@ constructor(
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
-    private val sharedPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+    private val sharedPrefs by lazy {
+        context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+    }
+
+    private var initDataJob: Job? = null
+    private var transferRateJob: Job? = null
 
     // Receipt scanning states
     val isAiEnabled: StateFlow<Boolean> = aiPreferencesRepository.isAiEnabled
@@ -104,26 +128,31 @@ constructor(
 
     // Filtered categories for current transaction type
     val transactionCategories: StateFlow<List<CategoryEntity>> =
-        combine(categories, _transactionUiState) { allCats, uiState ->
-            val expectedCategoryType = CategoryType.fromTransactionType(uiState.transactionType)
+        combine(
+            categories,
+            _transactionUiState.map { it.transactionType }.distinctUntilChanged()
+        ) { allCats, txType ->
+            val expectedCategoryType = CategoryType.fromTransactionType(txType)
             if (expectedCategoryType == null) {
                 emptyList()
             } else {
                 allCats.filter { it.categoryType == expectedCategoryType }
             }
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
     val useCategoryAsMerchant: StateFlow<Boolean> = userPreferencesRepository.useCategoryAsMerchant
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     // Accounts for dropdown (filtered to current user only, respecting preserveAccountOrder)
     val accounts: StateFlow<List<AccountBalanceEntity>> = combine(
-        accountBalanceRepository.getAllLatestBalances(),
-        userPreferencesRepository.preserveAccountOrder
+        accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
+        userPreferencesRepository.preserveAccountOrder.distinctUntilChanged()
     ) { list, preserveOrder ->
         val myDeviceId = p2pPreferences.getDeviceId()
         val filtered = list.filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
@@ -132,11 +161,13 @@ constructor(
         } else {
             filtered
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     // All Subcategories for sheet
     val allSubcategories = subcategoryRepository.subcategoriesMap
@@ -162,31 +193,52 @@ constructor(
                 }
             }
             result
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
+    // Reactively derived subcategories (prevents leaked collectors on repeated category switches)
+    val transactionSubcategories: StateFlow<List<SubcategoryEntity>> =
+        combine(
+            categories,
+            _transactionUiState.map { it.category }.distinctUntilChanged()
+        ) { cats, categoryName ->
+            cats.find { it.name == categoryName }?.id
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { categoryId ->
+                if (categoryId == null) flowOf(emptyList())
+                else subcategoryRepository.getSubcategoriesByCategoryId(categoryId)
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
-
-
-    // Subcategories for the selected category
-    private val _transactionSubcategories =
-        MutableStateFlow<List<SubcategoryEntity>>(
-            emptyList()
-        )
-    val transactionSubcategories:
-            StateFlow<List<SubcategoryEntity>> =
-        _transactionSubcategories.asStateFlow()
-
-    private val _subscriptionSubcategories =
-        MutableStateFlow<List<SubcategoryEntity>>(
-            emptyList()
-        )
-    val subscriptionSubcategories:
-            StateFlow<List<SubcategoryEntity>> =
-        _subscriptionSubcategories.asStateFlow()
+    val subscriptionSubcategories: StateFlow<List<SubcategoryEntity>> =
+        combine(
+            categories,
+            _subscriptionUiState.map { it.category }.distinctUntilChanged()
+        ) { cats, categoryName ->
+            cats.find { it.name == categoryName }?.id
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { categoryId ->
+                if (categoryId == null) flowOf(emptyList())
+                else subcategoryRepository.getSubcategoriesByCategoryId(categoryId)
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyList()
+            )
 
     // Transaction attachments
     private val _transactionAttachments = MutableStateFlow<List<String>>(emptyList())
@@ -201,33 +253,61 @@ constructor(
     }
 
     private fun initializeData() {
-        // Load default subcategories for both tabs
-        updateTransactionSubcategories("Miscellaneous")
-        updateSubscriptionSubcategories("Subscription")
-
-        // Pre-select main account
-        viewModelScope.launch {
-            accounts.filter { it.isNotEmpty() }.first().let { availableAccounts ->
-                val mainAccountKey = sharedPrefs.getString("main_account", null)
-                if (mainAccountKey != null) {
-                    val mainAccount = availableAccounts.find { 
-                        "${it.bankName}_${it.accountLast4}" == mainAccountKey 
-                    }
-                    if (mainAccount != null) {
-                        _transactionUiState.update { it.copy(selectedAccount = mainAccount, currency = mainAccount.currency) }
-                        _subscriptionUiState.update { it.copy(selectedAccount = mainAccount, currency = mainAccount.currency) }
-                    }
+        initDataJob?.cancel()
+        initDataJob = viewModelScope.launch {
+            try {
+                val (availableAccounts, mainAccountKey) = withContext(Dispatchers.IO) {
+                    val myDeviceId = p2pPreferences.getDeviceId()
+                    val list = accountBalanceRepository.getAllLatestBalances().first()
+                        .filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+                    val key = sharedPrefs.getString("main_account", null)
+                    list to key
                 }
+                val mainAccount = if (mainAccountKey != null) {
+                    availableAccounts.find { "${it.bankName}_${it.accountLast4}" == mainAccountKey }
+                } else {
+                    availableAccounts.firstOrNull()
+                }
+                _transactionUiState.update { state ->
+                    state.copy(
+                        selectedAccount = state.selectedAccount ?: mainAccount,
+                        currency = state.selectedAccount?.currency ?: mainAccount?.currency ?: state.currency,
+                        isInitializing = false
+                    )
+                }
+                _subscriptionUiState.update { state ->
+                    state.copy(
+                        selectedAccount = state.selectedAccount ?: mainAccount,
+                        currency = state.selectedAccount?.currency ?: mainAccount?.currency ?: state.currency,
+                        isInitializing = false
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e("AddViewModel", "Error initializing Add form data", e)
+                _transactionUiState.update { it.copy(isInitializing = false) }
+                _subscriptionUiState.update { it.copy(isInitializing = false) }
             }
         }
     }
 
     fun resetAllStates() {
-        _transactionUiState.value = TransactionUiState()
-        _subscriptionUiState.value = SubscriptionUiState()
+        transferRateJob?.cancel()
+        _transactionUiState.value = TransactionUiState(isInitializing = true)
+        _subscriptionUiState.value = SubscriptionUiState(isInitializing = true)
         _transactionAttachments.value = emptyList()
         _subscriptionAttachments.value = emptyList()
         initializeData()
+    }
+
+    fun prepareForEntry() {
+        _transactionUiState.update { it.copy(isInitializing = true) }
+        _subscriptionUiState.update { it.copy(isInitializing = true) }
+    }
+
+    fun ensureInitialized() {
+        if (_transactionUiState.value.isInitializing || _subscriptionUiState.value.isInitializing) {
+            initializeData()
+        }
     }
 
     // Transaction Tab Functions
@@ -261,8 +341,7 @@ constructor(
             )
         }
 
-        // Update subcategories for the new default category
-        updateTransactionSubcategories(newCategory)
+        // Subcategories update reactively from _transactionUiState.category
         updateTransferRateCalculation()
     }
 
@@ -286,21 +365,6 @@ constructor(
                 merchant = updatedMerchant,
                 merchantError = validateMerchant(updatedMerchant)
             )
-        }
-
-        updateTransactionSubcategories(category)
-    }
-
-    private fun updateTransactionSubcategories(category: String) {
-        viewModelScope.launch {
-            val cat = categories.value.find { it.name == category }
-            if (cat != null) {
-                subcategoryRepository.getSubcategoriesByCategoryId(cat.id).collect {
-                    _transactionSubcategories.value = it
-                }
-            } else {
-                _transactionSubcategories.value = emptyList()
-            }
         }
     }
 
@@ -457,6 +521,7 @@ constructor(
     }
 
     private fun updateTransferRateCalculation() {
+        transferRateJob?.cancel()
         val state = _transactionUiState.value
         if (state.transactionType != TransactionType.TRANSFER || state.selectedAccount == null || state.targetAccount == null) {
             _transactionUiState.update { it.copy(transferExchangeRate = null, targetAmount = null, isLoadingTransferRate = false) }
@@ -480,15 +545,18 @@ constructor(
 
         _transactionUiState.update { it.copy(isLoadingTransferRate = true) }
 
-        viewModelScope.launch {
+        val targetDate = state.date.toLocalDate()
+        transferRateJob = viewModelScope.launch {
             try {
-                val rate = currencyConversionService.getExchangeRate(
-                    fromCurrency = fromCurrency,
-                    toCurrency = toCurrency,
-                    date = state.date.toLocalDate()
-                )
+                val rate = withContext(Dispatchers.IO) {
+                    currencyConversionService.getExchangeRate(
+                        fromCurrency = fromCurrency,
+                        toCurrency = toCurrency,
+                        date = targetDate
+                    )
+                }
                 val calculatedTargetAmount = if (rate != null) {
-                    amount.multiply(rate).setScale(2, java.math.RoundingMode.HALF_UP)
+                    amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
                 } else amount
 
                 _transactionUiState.update {
@@ -570,24 +638,14 @@ constructor(
     ) {
         viewModelScope.launch {
             try {
-                subcategoryRepository.createSubcategory(
-                    categoryId = categoryId,
-                    name = name,
-                    iconResId = iconResId,
-                    iconName = iconName,
-                    color = color
-                )
-                // Refresh subcategories for the active categories in the UI
-                val transactionCategory = _transactionUiState.value.category
-                val transactionCatObj = categories.value.find { it.name == transactionCategory }
-                if (transactionCatObj?.id == categoryId) {
-                    updateTransactionSubcategories(transactionCategory)
-                }
-
-                val subscriptionCategory = _subscriptionUiState.value.category
-                val subscriptionCatObj = categories.value.find { it.name == subscriptionCategory }
-                if (subscriptionCatObj?.id == categoryId) {
-                    updateSubscriptionSubcategories(subscriptionCategory)
+                withContext(Dispatchers.IO) {
+                    subcategoryRepository.createSubcategory(
+                        categoryId = categoryId,
+                        name = name,
+                        iconResId = iconResId,
+                        iconName = iconName,
+                        color = color
+                    )
                 }
             } catch (e: Exception) {
                 Log.e("AddViewModel", "Error saving subcategory", e)
@@ -625,7 +683,8 @@ constructor(
                 notes = draft.notes,
                 date = draft.date ?: current.date,
                 category = initialCategory,
-                subcategory = initialSubcategory
+                subcategory = initialSubcategory,
+                isInitializing = false
             )
         }
         if (draft.date != null) {
@@ -635,7 +694,11 @@ constructor(
         // Match bank name, account last4, or Custom ID against user's accounts
         if (draft.bankName.isNotBlank()) {
             viewModelScope.launch {
-                val availableAccounts = accounts.filter { it.isNotEmpty() }.first()
+                val availableAccounts = withContext(Dispatchers.IO) {
+                    val myDeviceId = p2pPreferences.getDeviceId()
+                    accountBalanceRepository.getAllLatestBalances().first()
+                        .filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+                }
                 val lowerBank = draft.bankName.lowercase()
                 val matched = availableAccounts.firstOrNull { account ->
                     account.customId?.lowercase() == lowerBank ||
@@ -654,11 +717,15 @@ constructor(
             updateTransactionCategory("Split", null)
         } else if (draft.category.isNotBlank()) {
             viewModelScope.launch {
-                val availableCategories = categories.filter { it.isNotEmpty() }.first()
+                val availableCategories = withContext(Dispatchers.IO) {
+                    getCategoriesUseCase.execute().first()
+                }
                 val cat = findBestMatchingCategory(availableCategories, draft.category)
                 if (cat != null) {
                     val subName = if (draft.subcategory.isNotBlank()) {
-                        val subList = subcategoryRepository.getSubcategoriesByCategoryId(cat.id).first()
+                        val subList = withContext(Dispatchers.IO) {
+                            subcategoryRepository.getSubcategoriesByCategoryId(cat.id).first()
+                        }
                         val matchedSub = findBestMatchingSubcategory(subList, draft.subcategory)
                         matchedSub?.name ?: draft.subcategory
                     } else null
@@ -671,23 +738,27 @@ constructor(
         // If receipt contains itemized lines, populate editable items
         if (draft.items.isNotEmpty()) {
             viewModelScope.launch {
-                val availableCategories = categories.filter { it.isNotEmpty() }.first()
-                val convertedItems = draft.items.map { itemDraft ->
-                    val cat = findBestMatchingCategory(availableCategories, itemDraft.category)
-                    val catName = cat?.name ?: itemDraft.category.ifBlank { "Miscellaneous" }
-                    val subName = if (cat != null && itemDraft.subcategory.isNotBlank()) {
-                        val subList = subcategoryRepository.getSubcategoriesByCategoryId(cat.id).first()
-                        val matchedSub = findBestMatchingSubcategory(subList, itemDraft.subcategory)
-                        matchedSub?.name ?: itemDraft.subcategory
-                    } else itemDraft.subcategory.ifBlank { null }
+                val availableCategories = withContext(Dispatchers.IO) {
+                    getCategoriesUseCase.execute().first()
+                }
+                val convertedItems = withContext(Dispatchers.Default) {
+                    draft.items.map { itemDraft ->
+                        val cat = findBestMatchingCategory(availableCategories, itemDraft.category)
+                        val catName = cat?.name ?: itemDraft.category.ifBlank { "Miscellaneous" }
+                        val subName = if (cat != null && itemDraft.subcategory.isNotBlank()) {
+                            val subList = subcategoryRepository.getSubcategoriesByCategoryId(cat.id).first()
+                            val matchedSub = findBestMatchingSubcategory(subList, itemDraft.subcategory)
+                            matchedSub?.name ?: itemDraft.subcategory
+                        } else itemDraft.subcategory.ifBlank { null }
 
-                    TransactionItemEntity(
-                        transactionId = 0L,
-                        name = itemDraft.name,
-                        amount = itemDraft.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO,
-                        category = catName,
-                        subcategory = subName
-                    )
+                        TransactionItemEntity(
+                            transactionId = 0L,
+                            name = itemDraft.name,
+                            amount = itemDraft.amount.toBigDecimalOrNull() ?: BigDecimal.ZERO,
+                            category = catName,
+                            subcategory = subName
+                        )
+                    }
                 }
                 _transactionUiState.update { it.copy(items = convertedItems) }
             }
@@ -811,8 +882,10 @@ constructor(
     fun loadSubscriptionForEdit(id: Long) {
         viewModelScope.launch {
             try {
-                _subscriptionUiState.update { it.copy(isLoading = true) }
-                val subscription = subscriptionRepository.getSubscriptionById(id)
+                _subscriptionUiState.update { it.copy(isLoading = true, isInitializing = true) }
+                val subscription = withContext(Dispatchers.IO) {
+                    subscriptionRepository.getSubscriptionById(id)
+                }
                 if (subscription != null) {
                     val cycle = subscription.billingCycle ?: "Monthly"
                     val isCustom = cycle.startsWith("custom_")
@@ -832,6 +905,13 @@ constructor(
                         displayCycle = "Custom"
                     }
 
+                    val matchedAccount = withContext(Dispatchers.IO) {
+                        val myDeviceId = p2pPreferences.getDeviceId()
+                        accountBalanceRepository.getAllLatestBalances().first()
+                            .filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+                            .find { it.bankName == subscription.bankName }
+                    }
+
                     _subscriptionUiState.update { state ->
                         state.copy(
                             subscriptionId = subscription.id,
@@ -846,28 +926,25 @@ constructor(
                             category = subscription.category ?: "Subscription",
                             subcategory = subscription.subcategory,
                             currency = subscription.currency,
+                            selectedAccount = matchedAccount ?: state.selectedAccount,
                             notes = subscription.smsBody ?: "",
-                            isLoading = false
+                            isLoading = false,
+                            isInitializing = false
                         )
                     }
-                    
-                    // Pre-select account if possible
-                    accounts.filter { it.isNotEmpty() }.first().let { availableAccounts ->
-                        val matchedAccount = availableAccounts.find { 
-                            it.bankName == subscription.bankName
-                        }
-                        if (matchedAccount != null) {
-                            _subscriptionUiState.update { it.copy(selectedAccount = matchedAccount) }
-                        }
-                    }
-                    
-                    // Update subcategories for the loaded category
-                    updateSubscriptionSubcategories(subscription.category ?: "Subscription")
                 } else {
-                    _subscriptionUiState.update { it.copy(isLoading = false, error = context.getString(R.string.err_subscription_not_found)) }
+                    _subscriptionUiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isInitializing = false,
+                            error = context.getString(R.string.err_subscription_not_found)
+                        )
+                    }
                 }
             } catch (e: Exception) {
-                _subscriptionUiState.update { it.copy(isLoading = false, error = e.message) }
+                _subscriptionUiState.update {
+                    it.copy(isLoading = false, isInitializing = false, error = e.message)
+                }
             }
         }
     }
@@ -931,21 +1008,6 @@ constructor(
                 subcategory = null,
                 categoryError = validateCategory(category)
             )
-        }
-
-        updateSubscriptionSubcategories(category)
-    }
-
-    private fun updateSubscriptionSubcategories(category: String) {
-        viewModelScope.launch {
-            val cat = categories.value.find { it.name == category }
-            if (cat != null) {
-                subcategoryRepository.getSubcategoriesByCategoryId(cat.id).collect {
-                    _subscriptionSubcategories.value = it
-                }
-            } else {
-                _subscriptionSubcategories.value = emptyList()
-            }
         }
     }
 
@@ -1113,8 +1175,10 @@ constructor(
 }
 
 // UI State Classes
+@Immutable
 data class AddUiState(val currentTab: Int = 0)
 
+@Immutable
 data class TransactionUiState(
     val amount: String = "",
     val amountError: String? = null,
@@ -1133,6 +1197,7 @@ data class TransactionUiState(
     val transferExchangeRate: BigDecimal? = null,
     val targetAmount: BigDecimal? = null,
     val isLoadingTransferRate: Boolean = false,
+    val isInitializing: Boolean = true,
     val isLoading: Boolean = false,
     val error: String? = null,
     val items: List<TransactionItemEntity> = emptyList()
@@ -1149,6 +1214,7 @@ data class TransactionUiState(
                     categoryError == null
 }
 
+@Immutable
 data class SubscriptionUiState(
     val subscriptionId: Long? = null,
     val serviceName: String = "",
@@ -1168,6 +1234,7 @@ data class SubscriptionUiState(
     val customCycleCount: Int = 1,
     val customCycleUnit: String = "month",
     val customCycleEndDate: LocalDate? = null,
+    val isInitializing: Boolean = true,
     val isLoading: Boolean = false,
     val error: String? = null
 ) {

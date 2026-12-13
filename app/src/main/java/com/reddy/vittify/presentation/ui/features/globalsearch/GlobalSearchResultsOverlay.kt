@@ -1,77 +1,49 @@
 package com.reddy.vittify.presentation.ui.features.globalsearch
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.reddy.vittify.presentation.ui.theme.VittifyShapes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SuggestionChip
-import androidx.compose.material3.SuggestionChipDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.R
-import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.data.database.entity.TransactionEntity
-import com.reddy.vittify.data.database.entity.TransactionType
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.SectionHeader
-import com.reddy.vittify.presentation.ui.components.VittifyCard
-import com.reddy.vittify.presentation.ui.components.toShape
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
+import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
+import com.reddy.vittify.presentation.ui.components.financial.resolveAccountIconSpec
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
 import com.reddy.vittify.presentation.ui.icons.Search
-import com.reddy.vittify.presentation.ui.theme.Dimensions
-import com.reddy.vittify.presentation.ui.theme.Spacing
-import com.reddy.vittify.presentation.ui.theme.credit_dark
-import com.reddy.vittify.presentation.ui.theme.credit_light
-import com.reddy.vittify.presentation.ui.theme.expense_dark
-import com.reddy.vittify.presentation.ui.theme.expense_light
-import com.reddy.vittify.presentation.ui.theme.income_dark
-import com.reddy.vittify.presentation.ui.theme.income_light
-import com.reddy.vittify.presentation.ui.theme.investment_dark
-import com.reddy.vittify.presentation.ui.theme.investment_light
-import com.reddy.vittify.presentation.ui.theme.transfer_dark
-import com.reddy.vittify.presentation.ui.theme.transfer_light
-import com.reddy.vittify.utils.CurrencyFormatter
-import com.reddy.vittify.utils.formatAmount
-import dev.chrisbanes.haze.HazeDefaults
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
-import java.time.format.DateTimeFormatter
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @Composable
 fun GlobalSearchResultsOverlay(
@@ -81,26 +53,14 @@ fun GlobalSearchResultsOverlay(
     onTransactionClick: (transactionId: Long) -> Unit,
     onPageClick: (destination: Any) -> Unit,
     modifier: Modifier = Modifier,
-    hazeState: HazeState? = null,
-    blurEffects: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(0.dp)
+    contentPadding: PaddingValues = PaddingValues(VittifyTheme.spacing.none)
 ) {
-    val hazeModifier = if (blurEffects && hazeState != null) {
-        Modifier.hazeEffect(
-            state = hazeState,
-            style = HazeDefaults.style(
-                backgroundColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                blurRadius = 24.dp
-            )
-        )
-    } else {
-        Modifier.background(MaterialTheme.colorScheme.surface)
-    }
+    val spacing = VittifyTheme.spacing
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .then(hazeModifier)
+            .background(MaterialTheme.colorScheme.surface)
             .padding(contentPadding)
     ) {
         when {
@@ -109,29 +69,44 @@ fun GlobalSearchResultsOverlay(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(36.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                        strokeWidth = 3.dp
-                    )
+                    VittifyLoadingIndicator()
                 }
             }
 
             uiState.query.isBlank() -> {
-                SearchInitialState(
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = Dimensions.Padding.content, vertical = Spacing.lg)
-                )
+                        .padding(horizontal = spacing.standard, vertical = spacing.section),
+                    contentAlignment = Alignment.Center
+                ) {
+                    VittifyPlatter(modifier = Modifier.fillMaxWidth()) {
+                        VittifyStateView(
+                            title = stringResource(R.string.global_search_hint_empty_title),
+                            message = stringResource(R.string.global_search_hint_empty_desc),
+                            mode = VittifyStateMode.Empty,
+                            icon = Iconax.Search
+                        )
+                    }
+                }
             }
 
             uiState.results.isEmpty -> {
-                SearchEmptyState(
-                    query = uiState.query,
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = Dimensions.Padding.content, vertical = Spacing.lg)
-                )
+                        .padding(horizontal = spacing.standard, vertical = spacing.section),
+                    contentAlignment = Alignment.Center
+                ) {
+                    VittifyPlatter(modifier = Modifier.fillMaxWidth()) {
+                        VittifyStateView(
+                            title = stringResource(R.string.global_search_no_results, uiState.query),
+                            message = stringResource(R.string.global_search_no_results_tip),
+                            mode = VittifyStateMode.Empty,
+                            icon = Iconax.ReceiptSearch
+                        )
+                    }
+                }
             }
 
             else -> {
@@ -157,22 +132,24 @@ private fun SearchResultsList(
     onPageClick: (destination: Any) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+
     LazyColumn(
-        modifier = modifier.padding(horizontal = Dimensions.Padding.content),
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-        contentPadding = PaddingValues(bottom = 120.dp, top = Spacing.sm)
+        modifier = modifier.padding(horizontal = spacing.standard),
+        verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+        contentPadding = PaddingValues(top = spacing.tight, bottom = sizes.bottomBarHeight + spacing.hero)
     ) {
-        // 1. Accounts Section
         if (results.accounts.isNotEmpty()) {
-            item(key = "header_accounts") {
-                SectionHeader(
-                    title = stringResource(R.string.global_search_accounts) + " (${results.accounts.size})",
-                    modifier = Modifier.padding(top = Spacing.sm, bottom = Spacing.xs)
+            item(key = "header_accounts", contentType = "header") {
+                VittifySectionHeader(
+                    title = "${stringResource(R.string.global_search_accounts)} (${results.accounts.size})"
                 )
             }
             itemsIndexed(
                 items = results.accounts,
-                key = { _, it -> "acc_${it.bankName}_${it.accountLast4}" }
+                key = { _, it -> "acc_${it.bankName}_${it.accountLast4}" },
+                contentType = { _, _ -> "account_row" }
             ) { index, account ->
                 GlobalSearchAccountRow(
                     account = account,
@@ -182,17 +159,17 @@ private fun SearchResultsList(
             }
         }
 
-        // 2. Transactions Section
         if (results.transactions.isNotEmpty()) {
-            item(key = "header_transactions") {
-                SectionHeader(
-                    title = stringResource(R.string.global_search_transactions) + " (${results.transactions.size})",
-                    modifier = Modifier.padding(top = Spacing.md, bottom = Spacing.xs)
+            item(key = "header_transactions", contentType = "header") {
+                VittifySectionHeader(
+                    title = "${stringResource(R.string.global_search_transactions)} (${results.transactions.size})",
+                    modifier = Modifier.padding(top = spacing.tight)
                 )
             }
             itemsIndexed(
                 items = results.transactions,
-                key = { _, it -> "tx_${it.id}" }
+                key = { _, it -> "tx_${it.id}" },
+                contentType = { _, _ -> "transaction_row" }
             ) { index, transaction ->
                 GlobalSearchTransactionRow(
                     transaction = transaction,
@@ -202,17 +179,17 @@ private fun SearchResultsList(
             }
         }
 
-        // 3. Settings Section
         if (results.settings.isNotEmpty()) {
-            item(key = "header_settings") {
-                SectionHeader(
-                    title = stringResource(R.string.global_search_settings) + " (${results.settings.size})",
-                    modifier = Modifier.padding(top = Spacing.md, bottom = Spacing.xs)
+            item(key = "header_settings", contentType = "header") {
+                VittifySectionHeader(
+                    title = "${stringResource(R.string.global_search_settings)} (${results.settings.size})",
+                    modifier = Modifier.padding(top = spacing.tight)
                 )
             }
             itemsIndexed(
                 items = results.settings,
-                key = { _, it -> "setting_${it.id}" }
+                key = { _, it -> "setting_${it.id}" },
+                contentType = { _, _ -> "setting_row" }
             ) { index, setting ->
                 GlobalSearchSettingRow(
                     setting = setting,
@@ -222,17 +199,17 @@ private fun SearchResultsList(
             }
         }
 
-        // 4. Pages Section
         if (results.pages.isNotEmpty()) {
-            item(key = "header_pages") {
-                SectionHeader(
-                    title = stringResource(R.string.global_search_pages) + " (${results.pages.size})",
-                    modifier = Modifier.padding(top = Spacing.md, bottom = Spacing.xs)
+            item(key = "header_pages", contentType = "header") {
+                VittifySectionHeader(
+                    title = "${stringResource(R.string.global_search_pages)} (${results.pages.size})",
+                    modifier = Modifier.padding(top = spacing.tight)
                 )
             }
             itemsIndexed(
                 items = results.pages,
-                key = { _, it -> "page_${it.id}" }
+                key = { _, it -> "page_${it.id}" },
+                contentType = { _, _ -> "page_row" }
             ) { index, page ->
                 GlobalSearchPageRow(
                     page = page,
@@ -246,16 +223,40 @@ private fun SearchResultsList(
 
 @Composable
 private fun GlobalSearchAccountRow(
-    account: AccountBalanceEntity,
+    account: GlobalSearchAccountUiItem,
     position: ListItemPosition,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ListItem(
+    val context = LocalContext.current
+    val sizes = VittifyTheme.sizes
+    val iconSpec = remember(account.bankName, account.accountName, account.iconResId, account.iconName, account.isCreditCard) {
+        resolveAccountIconSpec(
+            context = context,
+            bankName = account.bankName,
+            accountName = account.accountName,
+            iconResId = account.iconResId,
+            iconName = account.iconName,
+            isCreditCard = account.isCreditCard
+        )
+    }
+
+    VittifyListItem(
         modifier = modifier,
+        position = position,
+        onClick = onClick,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = iconSpec,
+                tone = account.badgeTone,
+                badgeShape = VittifyBadgeShape.Squircle,
+                badgeSize = sizes.avatarSm,
+                iconSize = sizes.iconMd
+            )
+        },
         headline = {
             Text(
-                text = account.bankName,
+                text = account.accountName?.takeIf { it.isNotBlank() } ?: account.bankName,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -271,52 +272,54 @@ private fun GlobalSearchAccountRow(
             Text(
                 text = accountDesc,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        },
-        leading = {
-            BrandIcon(
-                merchantName = account.bankName,
-                accountIconResId = account.iconResId,
-                accountIconName = account.iconName,
-                accountColorHex = account.color,
-                size = 40.dp
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         },
         trailing = {
-            Text(
-                text = CurrencyFormatter.formatCurrency(account.balance, account.currency),
+            VittifyMoneyText(
+                money = account.money,
+                showDirection = false,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+                fontWeight = FontWeight.Bold
             )
-        },
-        shape = position.toShape(),
-        onClick = onClick,
-        padding = PaddingValues(0.dp)
+        }
     )
 }
 
 @Composable
 private fun GlobalSearchTransactionRow(
-    transaction: TransactionEntity,
+    transaction: GlobalSearchTransactionUiItem,
     position: ListItemPosition,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = isSystemInDarkTheme()
-    val amountColor = when (transaction.transactionType) {
-        TransactionType.INCOME -> if (!isDark) income_light else income_dark
-        TransactionType.EXPENSE -> if (!isDark) expense_light else expense_dark
-        TransactionType.CREDIT -> if (!isDark) credit_light else credit_dark
-        TransactionType.TRANSFER, TransactionType.BALANCE_UPDATE -> if (!isDark) transfer_light else transfer_dark
-        TransactionType.INVESTMENT -> if (!isDark) investment_light else investment_dark
+    val context = LocalContext.current
+    val sizes = VittifyTheme.sizes
+    val iconSpec = remember(transaction.merchantName, transaction.category, transaction.subcategory) {
+        IconProvider.getIconForTransaction(
+            context = context,
+            merchantName = transaction.merchantName,
+            category = transaction.category,
+            subcategory = transaction.subcategory
+        ).toVittifyIconSpec()
     }
-    val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
-    val dateStr = transaction.dateTime.format(dateFormatter)
+    val categoryPart = transaction.category.ifEmpty { transaction.transactionTypeName }
 
-    ListItem(
+    VittifyListItem(
         modifier = modifier,
+        position = position,
+        onClick = onClick,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = iconSpec,
+                tone = transaction.badgeTone,
+                badgeShape = VittifyBadgeShape.Squircle,
+                badgeSize = sizes.avatarSm,
+                iconSize = sizes.iconMd
+            )
+        },
         headline = {
             Text(
                 text = transaction.merchantName,
@@ -327,34 +330,22 @@ private fun GlobalSearchTransactionRow(
             )
         },
         supporting = {
-            val categoryPart = transaction.category.ifEmpty { transaction.transactionType.name }
             Text(
-                text = "$categoryPart • $dateStr",
+                text = "$categoryPart • ${transaction.formattedDate}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         },
-        leading = {
-            BrandIcon(
-                merchantName = transaction.merchantName,
-                category = transaction.category,
-                subcategory = transaction.subcategory,
-                size = 40.dp
-            )
-        },
         trailing = {
-            Text(
-                text = transaction.formatAmount(),
+            VittifyMoneyText(
+                money = transaction.money,
+                showDirection = true,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = amountColor
+                fontWeight = FontWeight.SemiBold
             )
-        },
-        shape = position.toShape(),
-        onClick = onClick,
-        padding = PaddingValues(0.dp)
+        }
     )
 }
 
@@ -365,8 +356,21 @@ private fun GlobalSearchSettingRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ListItem(
+    val sizes = VittifyTheme.sizes
+
+    VittifyListItem(
         modifier = modifier,
+        position = position,
+        onClick = onClick,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(setting.iconVector),
+                tone = setting.badgeTone,
+                badgeShape = VittifyBadgeShape.Squircle,
+                badgeSize = sizes.avatarSm,
+                iconSize = sizes.iconMd
+            )
+        },
         headline = {
             Text(
                 text = setting.title,
@@ -390,32 +394,13 @@ private fun GlobalSearchSettingRow(
                 overflow = TextOverflow.Ellipsis
             )
         },
-        leading = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(setting.iconBg.copy(alpha = 0.2f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = setting.iconVector,
-                    contentDescription = null,
-                    tint = setting.iconTint,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        },
         trailing = {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        },
-        shape = position.toShape(),
-        onClick = onClick,
-        padding = PaddingValues(0.dp)
+        }
     )
 }
 
@@ -426,8 +411,21 @@ private fun GlobalSearchPageRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ListItem(
+    val sizes = VittifyTheme.sizes
+
+    VittifyListItem(
         modifier = modifier,
+        position = position,
+        onClick = onClick,
+        leading = {
+            VittifyCategoryBadge(
+                iconSpec = VittifyIconSpec.Vector(page.iconVector),
+                tone = VittifyBadgeTone.BLUE,
+                badgeShape = VittifyBadgeShape.Squircle,
+                badgeSize = sizes.avatarSm,
+                iconSize = sizes.iconMd
+            )
+        },
         headline = {
             Text(
                 text = page.title,
@@ -446,143 +444,12 @@ private fun GlobalSearchPageRow(
                 overflow = TextOverflow.Ellipsis
             )
         },
-        leading = {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = page.iconVector,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        },
         trailing = {
-            SuggestionChip(
-                onClick = onClick,
-                label = {
-                    Text(
-                        text = stringResource(R.string.global_search_page_badge),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                },
-                colors = SuggestionChipDefaults.suggestionChipColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                ),
-                border = null,
-                shape = VittifyShapes.small
+            VittifyChip(
+                label = stringResource(R.string.global_search_page_badge),
+                variant = VittifyChipVariant.StatusTag,
+                onClick = onClick
             )
-        },
-        shape = position.toShape(),
-        onClick = onClick,
-        padding = PaddingValues(0.dp)
+        }
     )
 }
-
-@Composable
-private fun SearchInitialState(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        VittifyCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Dimensions.Padding.content),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Iconax.Search,
-                        contentDescription = null,
-                        modifier = Modifier.size(28.dp),
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                Text(
-                    text = stringResource(R.string.global_search_hint_empty_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Text(
-                    text = stringResource(R.string.global_search_hint_empty_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchEmptyState(
-    query: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center
-    ) {
-        VittifyCard(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(Dimensions.Padding.content),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Iconax.ReceiptSearch,
-                        contentDescription = null,
-                        modifier = Modifier.size(28.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(Spacing.xs))
-
-                Text(
-                    text = stringResource(R.string.global_search_no_results, query),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-
-                Text(
-                    text = stringResource(R.string.global_search_no_results_tip),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    }
-}
-

@@ -373,7 +373,10 @@ data class Transactions(
 @Serializable object Webhooks
 @Serializable data class WebhookEditor(val profileId: String? = null)
 
-@Serializable data class Budgets(val sharedElementPrefix: Long? = null)
+@Serializable data class Budgets(
+    val sharedElementPrefix: Long? = null,
+    val openCreateBudget: Boolean = false
+)
 
 @Serializable data class BudgetDetail(
     val budgetId: Long, 
@@ -385,6 +388,8 @@ data class Transactions(
 @Serializable data class BudgetHistory(val budgetId: Long)
 
 @Serializable object DeveloperOptions
+
+@Serializable object ComponentPreview
 
 @Serializable object AddAccount
 
@@ -431,6 +436,7 @@ val SETTINGS_ROUTES = setOf(
     Webhooks::class.qualifiedName,
     WebhookEditor::class.qualifiedName,
     DeveloperOptions::class.qualifiedName,
+    ComponentPreview::class.qualifiedName,
     Rules::class.qualifiedName,
     CreateRule::class.qualifiedName,
     Categories::class.qualifiedName,

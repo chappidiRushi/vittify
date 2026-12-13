@@ -87,8 +87,6 @@ object DatabaseModule {
                     MIGRATION_53_54,
                     VittifyDatabase.MIGRATION_54_55,
                     VittifyDatabase.MIGRATION_55_56,
-                    VittifyDatabase.MIGRATION_56_57,
-                    VittifyDatabase.MIGRATION_57_58,
                     MIGRATION_58_59,
                     MIGRATION_59_60,
                     MIGRATION_60_61,

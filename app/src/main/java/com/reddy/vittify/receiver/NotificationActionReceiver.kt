@@ -7,10 +7,10 @@ import android.content.Intent
 import android.util.Log
 import androidx.core.app.RemoteInput
 import com.reddy.vittify.data.database.VittifyDatabase
-import com.reddy.vittify.data.database.entity.AccountBalanceEntity
-import com.reddy.vittify.data.database.entity.TransactionType
-import java.math.BigDecimal
+import com.reddy.vittify.data.repository.TransactionRepository
+import dagger.hilt.android.AndroidEntryPoint
 import java.time.LocalDateTime
+import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +20,11 @@ import kotlinx.coroutines.launch
  * BroadcastReceiver that handles actions from transaction notifications.
  * Supports updating merchant, category, confirming, and deleting transactions.
  */
+@AndroidEntryPoint
 class NotificationActionReceiver : BroadcastReceiver() {
+
+    @Inject
+    lateinit var transactionRepository: TransactionRepository
 
     companion object {
         private const val TAG = "NotificationActionReceiver"
@@ -85,58 +89,16 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     private suspend fun deleteTransaction(context: Context, transactionId: Long, notificationId: Int) {
         try {
-            val database = VittifyDatabase.getInstance(context)
-            val transactionDao = database.transactionDao()
-
-            // Fetch transaction before deleting to get account info for balance reversal
-            val transaction = transactionDao.getTransactionById(transactionId)
-            if (transaction == null) {
+            val existing = transactionRepository.getTransactionById(transactionId)
+            if (existing == null) {
                 Log.e(TAG, "Transaction not found: $transactionId")
                 dismissNotification(context, notificationId)
                 return
             }
 
-            // Soft delete the transaction
-            transactionDao.softDeleteTransaction(transactionId)
-            Log.d(TAG, "Deleted transaction: $transactionId")
+            transactionRepository.deleteTransaction(existing, hardDelete = false)
+            Log.d(TAG, "Deleted and reverted balance for transaction: $transactionId")
 
-            // Reverse account balance if transaction has account info
-            val accountId = transaction.accountId
-            if (accountId != null) {
-                val balanceDao = database.accountBalanceDao()
-                val latestBalance = balanceDao.getAccountById(accountId)
-                if (latestBalance != null) {
-                    val currentBalance = latestBalance.balance
-                    val isCreditCard = latestBalance.isCreditCard
-
-                    val reversedBalance = when {
-                        isCreditCard -> {
-                            when (transaction.transactionType) {
-                                TransactionType.EXPENSE, TransactionType.INVESTMENT -> currentBalance - transaction.amount
-                                TransactionType.INCOME -> currentBalance + transaction.amount
-                                else -> currentBalance
-                            }
-                        }
-                        else -> {
-                            when (transaction.transactionType) {
-                                TransactionType.EXPENSE, TransactionType.INVESTMENT -> currentBalance + transaction.amount
-                                TransactionType.INCOME -> currentBalance - transaction.amount
-                                else -> currentBalance
-                            }
-                        }
-                    }.max(BigDecimal.ZERO)
-
-                    balanceDao.updateBalance(
-                        latestBalance.copy(
-                            balance = reversedBalance,
-                            timestamp = LocalDateTime.now()
-                        )
-                    )
-                    Log.d(TAG, "Reversed balance for deleted transaction: $transactionId")
-                }
-            }
-
-            // Dismiss the notification
             dismissNotification(context, notificationId)
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting transaction", e)

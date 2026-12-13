@@ -44,7 +44,7 @@ class SyncSelectionTest {
             createDummyItem("2", 2),
             createDummyItem("3", 3)
         )
-        val state = SyncSmsUiState(discoveredMessages = items)
+        val state = SyncSmsUiState.fromMessages(items)
         assertEquals(3, state.totalDiscoveredCount)
         assertEquals(3, state.selectedCount)
         assertTrue(items.all { it.isSelected })
@@ -57,15 +57,15 @@ class SyncSelectionTest {
             createDummyItem("2", 2, isSelected = false),
             createDummyItem("3", 3, isSelected = false)
         )
-        var state = SyncSmsUiState(discoveredMessages = items)
+        var state = SyncSmsUiState.fromMessages(items)
         assertEquals(0, state.selectedCount)
 
         // Select All
-        state = state.copy(discoveredMessages = state.discoveredMessages.map { it.copy(isSelected = true) })
+        state = SyncSmsUiState.fromMessages(state.discoveredMessages.map { it.copy(isSelected = true) })
         assertEquals(3, state.selectedCount)
 
         // Unselect All
-        state = state.copy(discoveredMessages = state.discoveredMessages.map { it.copy(isSelected = false) })
+        state = SyncSmsUiState.fromMessages(state.discoveredMessages.map { it.copy(isSelected = false) })
         assertEquals(0, state.selectedCount)
     }
 
@@ -79,7 +79,7 @@ class SyncSelectionTest {
             createDummyItem("4", 4, isSelected = true),  // Selected 2
             createDummyItem("5", 5, isSelected = false)
         )
-        val state = SyncSmsUiState(discoveredMessages = items)
+        val state = SyncSmsUiState.fromMessages(items)
 
         assertTrue(state.canSelectBetween)
         assertEquals(4, state.selectBetweenCount) // Indices 1, 2, 3, 4 -> 4 items
@@ -93,7 +93,7 @@ class SyncSelectionTest {
         val updatedMessages = state.discoveredMessages.mapIndexed { index, item ->
             if (index in start..end) item.copy(isSelected = true) else item
         }
-        val newState = state.copy(discoveredMessages = updatedMessages)
+        val newState = SyncSmsUiState.fromMessages(updatedMessages)
 
         assertEquals(4, newState.selectedCount)
         assertTrue(newState.discoveredMessages[1].isSelected)
@@ -113,7 +113,7 @@ class SyncSelectionTest {
             createDummyItem("2", 2, isSelected = true),
             createDummyItem("3", 3, isSelected = false)
         )
-        val stateAdjacent = SyncSmsUiState(discoveredMessages = itemsAdjacent)
+        val stateAdjacent = SyncSmsUiState.fromMessages(itemsAdjacent)
         assertFalse(stateAdjacent.canSelectBetween)
 
         // 3 items selected: canSelectBetween should be false (only enabled when exactly 2 are selected)
@@ -123,7 +123,7 @@ class SyncSelectionTest {
             createDummyItem("2", 2, isSelected = true),
             createDummyItem("3", 3, isSelected = true)
         )
-        val stateThree = SyncSmsUiState(discoveredMessages = itemsThree)
+        val stateThree = SyncSmsUiState.fromMessages(itemsThree)
         assertFalse(stateThree.canSelectBetween)
     }
 

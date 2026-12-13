@@ -136,5 +136,3 @@ fun getTypography(fontFamily: FontFamily): Typography = Typography(
         letterSpacing = 0.5.sp
     )
 )
-
-val Typography = getTypography(FontFamily.Default)

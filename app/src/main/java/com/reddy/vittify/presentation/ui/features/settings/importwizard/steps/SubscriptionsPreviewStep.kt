@@ -1,7 +1,5 @@
 package com.reddy.vittify.presentation.ui.features.settings.importwizard.steps
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,24 +9,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.reddy.vittify.data.backup.importwizard.ImportSubscriptionItem
 import com.reddy.vittify.data.backup.importwizard.RangeSelectionTracker
-import com.reddy.vittify.presentation.ui.components.ListItem
-import com.reddy.vittify.presentation.ui.components.ListItemPosition
-import com.reddy.vittify.presentation.ui.components.toShape
-import com.reddy.vittify.presentation.ui.components.BrandIcon
-import com.reddy.vittify.presentation.ui.components.VittifyCheckbox
+import com.reddy.vittify.presentation.common.icons.IconProvider
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.toVittifyIconSpec
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.components.SelectionActionBar
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 
 @Composable
@@ -41,13 +43,17 @@ fun SubscriptionsPreviewStep(
     onApplyRange: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val selectedCount = remember(subscriptions) { subscriptions.count { it.isSelected } }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = spacing.standard, vertical = spacing.tight),
+        verticalArrangement = Arrangement.spacedBy(spacing.compact)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
             Text(
                 text = "Preview Subscriptions",
                 style = MaterialTheme.typography.titleLarge,
@@ -63,44 +69,47 @@ fun SubscriptionsPreviewStep(
 
         SelectionActionBar(
             totalCount = subscriptions.size,
-            selectedCount = subscriptions.count { it.isSelected },
+            selectedCount = selectedCount,
             rangeTracker = rangeTracker,
             onSelectAll = onSelectAll,
             onDeselectAll = onDeselectAll,
-            onApplyRange = onApplyRange,
-            itemNameSingular = "subscription",
-            itemNamePlural = "subscriptions"
+            onApplyRange = onApplyRange
         )
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(1.5.dp),
-            contentPadding = PaddingValues(vertical = 4.dp)
+            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap),
+            contentPadding = PaddingValues(vertical = spacing.micro)
         ) {
-            itemsIndexed(subscriptions) { index, subscription ->
-                val position = com.reddy.vittify.presentation.ui.components.ListItemPosition.from(index, subscriptions.size)
-
-                com.reddy.vittify.presentation.ui.components.ListItem(
-                    shape = position.toShape(),
-                    padding = PaddingValues(0.dp),
+            itemsIndexed(subscriptions, key = { index, sub -> "${index}_${sub.merchantName}" }) { index, subscription ->
+                VittifyListItem(
+                    position = ListItemPosition.from(index, subscriptions.size),
+                    isHighlighted = subscription.isSelected,
                     onClick = { onToggleSubscription(index) },
                     leading = {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(spacing.compact)
                         ) {
                             VittifyCheckbox(
                                 checked = subscription.isSelected,
                                 onCheckedChange = { onToggleSubscription(index) }
                             )
-
-                            com.reddy.vittify.presentation.ui.components.BrandIcon(
-                                merchantName = subscription.merchantName,
-                                size = 38.dp,
-                                showBackground = true,
-                                category = subscription.categoryName
+                            val context = LocalContext.current
+                            val iconSpec = remember(subscription.merchantName, subscription.categoryName) {
+                                IconProvider.getIconForTransaction(
+                                    context = context,
+                                    merchantName = subscription.merchantName,
+                                    category = subscription.categoryName
+                                ).toVittifyIconSpec()
+                            }
+                            VittifyCategoryBadge(
+                                iconSpec = iconSpec,
+                                tone = VittifyBadgeTone.PURPLE,
+                                badgeShape = VittifyBadgeShape.Squircle,
+                                badgeSize = sizes.categoryBadge
                             )
                         }
                     },
@@ -113,21 +122,15 @@ fun SubscriptionsPreviewStep(
                     },
                     supporting = {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = MaterialTheme.shapes.extraSmall,
-                                color = MaterialTheme.colorScheme.secondaryContainer
-                            ) {
-                                Text(
-                                    text = subscription.billingCycle,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                                )
-                            }
-
+                            VittifyChip(
+                                label = subscription.billingCycle,
+                                selected = false,
+                                variant = VittifyChipVariant.StatusTag,
+                                compact = true
+                            )
                             if (!subscription.categoryName.isNullOrBlank()) {
                                 Text(
                                     text = subscription.categoryName,
