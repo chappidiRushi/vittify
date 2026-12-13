@@ -11,6 +11,41 @@ import java.util.Locale
 
 internal object ImportParserUtils {
 
+    private val MISSING_OR_GENERIC_MERCHANTS = setOf(
+        "miscellaneous",
+        "misc",
+        "unknown",
+        "unknown merchant",
+        "null",
+        "n/a",
+        "none",
+        "-"
+    )
+
+    /**
+     * Resolves the merchant name for an imported transaction.
+     * When the raw merchant is missing or generic (e.g. "Miscellaneous", "Unknown"),
+     * falls back to subcategory first, then category, and finally [fallback].
+     */
+    fun resolveImportedMerchantName(
+        rawMerchant: String?,
+        subcategory: String?,
+        category: String?,
+        fallback: String = "Transaction"
+    ): String {
+        val trimmedMerchant = rawMerchant?.trim().orEmpty()
+        val isMissingOrGeneric = trimmedMerchant.isBlank() ||
+            trimmedMerchant.lowercase(Locale.ROOT) in MISSING_OR_GENERIC_MERCHANTS
+
+        if (!isMissingOrGeneric) {
+            return trimmedMerchant
+        }
+
+        return subcategory?.trim()?.takeIf { it.isNotBlank() }
+            ?: category?.trim()?.takeIf { it.isNotBlank() }
+            ?: fallback
+    }
+
     private val DATE_FORMATTERS = listOf(
         DateTimeFormatter.ISO_LOCAL_DATE,
         DateTimeFormatter.ofPattern("yyyy/MM/dd"),

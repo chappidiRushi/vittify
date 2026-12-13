@@ -91,6 +91,7 @@ fun AccountCreationStep(
     onCreditLimitChange: (String) -> Unit,
     onColorChange: (String) -> Unit,
     onSaveAndContinue: () -> Unit,
+    onSkip: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -193,6 +194,13 @@ fun AccountCreationStep(
                 variant = VittifyButtonVariant.Primary,
                 size = VittifyButtonSize.Large,
                 state = if (isFormValid) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                modifier = Modifier.fillMaxWidth()
+            )
+            VittifyButton(
+                text = stringResource(R.string.skip),
+                onClick = onSkip,
+                variant = VittifyButtonVariant.Text,
+                size = VittifyButtonSize.Medium,
                 modifier = Modifier.fillMaxWidth()
             )
         }

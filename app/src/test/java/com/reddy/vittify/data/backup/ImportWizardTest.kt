@@ -149,4 +149,39 @@ class ImportWizardTest {
         assertEquals("US ACCOUNT", transferOut.originalBankName)
         assertEquals("Primary", transferOut.toBankName)
     }
+
+    @Test
+    fun testResolveRestoredOwnerId() {
+        val resolve = com.reddy.vittify.presentation.ui.features.settings.importwizard.ImportWizardViewModel.Companion::resolveRestoredOwnerId
+        val currentDeviceId = "emulator-device-001"
+        val partnerId = "partner-device-999"
+        val pairedDevices = setOf("paired-tablet-777")
+
+        assertEquals(currentDeviceId, resolve(null, currentDeviceId, partnerId, pairedDevices))
+        assertEquals(currentDeviceId, resolve("   ", currentDeviceId, partnerId, pairedDevices))
+        assertEquals(currentDeviceId, resolve(currentDeviceId, currentDeviceId, partnerId, pairedDevices))
+        assertEquals(currentDeviceId, resolve("85ec0c77-5f4a-4000-8000-1234567890ab", currentDeviceId, partnerId, pairedDevices))
+        assertEquals(partnerId, resolve(partnerId, currentDeviceId, partnerId, pairedDevices))
+        assertEquals("paired-tablet-777", resolve("paired-tablet-777", currentDeviceId, partnerId, pairedDevices))
+    }
+
+    @Test
+    fun testResolveImportedMerchantName() {
+        val resolve = com.reddy.vittify.data.backup.importwizard.parsers.ImportParserUtils::resolveImportedMerchantName
+
+        // Missing or blank merchant falls back to subcategory then category
+        assertEquals("Coffee", resolve("", "Coffee", "Food & Drinks", "Transaction"))
+        assertEquals("Food & Drinks", resolve("   ", null, "Food & Drinks", "Transaction"))
+        assertEquals("Groceries", resolve(null, "", "Groceries", "Transaction"))
+        assertEquals("Transaction", resolve("", null, "", "Transaction"))
+
+        // Generic "Miscellaneous" / "Unknown" merchant falls back to subcategory then category
+        assertEquals("Eating out", resolve("Miscellaneous", "Eating out", "Food & Drinks", "Transaction"))
+        assertEquals("Transport", resolve("miscellaneous", null, "Transport", "Transaction"))
+        assertEquals("Medical", resolve("Unknown", "", "Medical", "Transaction"))
+        assertEquals("Bills", resolve("Unknown Merchant", null, "Bills", "Transaction"))
+
+        // Specific merchant is preserved (trimmed)
+        assertEquals("Swiggy", resolve("  Swiggy  ", "Eating out", "Food & Drinks", "Transaction"))
+    }
 }

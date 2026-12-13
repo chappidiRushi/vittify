@@ -395,11 +395,11 @@ class ExcelImportParser @Inject constructor(
                 else -> TransactionType.EXPENSE
             }
 
-            val finalMerchant = if (merchant.isNotBlank()) {
-                merchant
-            } else {
-                subcategory?.takeIf { it.isNotBlank() } ?: category.ifBlank { "Transaction" }
-            }
+            val finalMerchant = ImportParserUtils.resolveImportedMerchantName(
+                rawMerchant = merchant,
+                subcategory = subcategory,
+                category = category
+            )
 
             outTransactions.add(
                 ImportTransactionItem(
