@@ -7,12 +7,16 @@ import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.parser.core.ParsedTransaction
+import com.reddy.vittify.data.database.entity.CardEntity
+import com.reddy.vittify.data.database.entity.CardType
 import com.reddy.vittify.utils.IconResolutionUtils
 import com.reddy.vittify.utils.NanoId
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.math.BigDecimal
 import java.time.LocalDateTime
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -76,53 +80,43 @@ class AccountBalanceRepository @Inject constructor(
         entity: TransactionEntity,
         parsedTransaction: ParsedTransaction
     ): TransactionEntity {
-        val candidateBank = parsedTransaction.bankName?.takeIf { it.isNotBlank() }
-        val candidateLast4 = parsedTransaction.accountLast4?.takeIf { it.isNotBlank() }
+        val candidateBank = parsedTransaction.bankName.trim().takeIf { it.isNotBlank() }
+        val candidateLast4 = parsedTransaction.accountLast4?.trim()?.takeIf { it.isNotBlank() }
             ?: if (parsedTransaction.isMobileWallet) "WALLET" else null
 
         if (candidateLast4 != null) {
-            // 1. Direct exact match in account_balances for bank + accountLast4
-            if (candidateBank != null) {
-                val directMatch = accountBalanceDao.getLatestBalance(candidateBank, candidateLast4)
-                if (directMatch != null) {
-                    return entity.copy(
-                        accountId = directMatch.id,
-                        fromAccount = entity.fromAccount ?: candidateLast4,
-                        ownerId = if (entity.ownerId.isBlank() && directMatch.ownerId.isNotBlank()) directMatch.ownerId else entity.ownerId
-                    )
-                }
+            val isCardTransaction = parsedTransaction.isFromCard ||
+                parsedTransaction.type == com.reddy.parser.core.TransactionType.CREDIT
+
+            val matchedAccount = findMatchingAccount(
+                candidateBank = candidateBank,
+                candidateLast4 = candidateLast4,
+                isCardTransaction = isCardTransaction
+            )
+            if (matchedAccount != null) {
+                return entity.copy(
+                    accountId = matchedAccount.id,
+                    fromAccount = entity.fromAccount ?: matchedAccount.accountLast4,
+                    ownerId = if (entity.ownerId.isBlank() && matchedAccount.ownerId.isNotBlank()) matchedAccount.ownerId else entity.ownerId
+                )
             }
 
-            // 2. Exact last4 match across all banks
-            if (candidateLast4.length == 4 && candidateLast4.all { it.isDigit() }) {
-                val accByLast4 = accountBalanceDao.getAccountByLast4(candidateLast4)
-                if (accByLast4 != null &&
-                    (candidateBank == null || candidateBank.equals(accByLast4.bankName, ignoreCase = true))
-                ) {
-                    return entity.copy(
-                        accountId = accByLast4.id,
-                        fromAccount = entity.fromAccount ?: candidateLast4,
-                        ownerId = if (entity.ownerId.isBlank() && accByLast4.ownerId.isNotBlank()) accByLast4.ownerId else entity.ownerId
-                    )
-                }
-            }
-
-            // 3. Check cards table if cardDao is available
+            // 3. Check cards table if cardDao is available (4-digit first, then 3-digit fallback)
             if (cardDao != null) {
-                val card = if (candidateBank != null) {
-                    cardDao.getCard(candidateBank, candidateLast4)
-                } else {
-                    cardDao.getCardsByLast4(candidateLast4).firstOrNull()
-                } ?: cardDao.getCardsByLast4(candidateLast4).firstOrNull()
-
-                if (card != null) {
-                    val matchedAccount = if (card.accountLast4 != null) {
-                        accountBalanceDao.getLatestBalance(card.bankName, card.accountLast4)
-                    } else null
-                    val cardOrAccountOwner = matchedAccount?.ownerId?.takeIf { it.isNotBlank() } ?: card.ownerId.takeIf { it.isNotBlank() }
+                val matchedCard = findMatchingCard(candidateBank, candidateLast4)
+                if (matchedCard != null) {
+                    val linkedAccount = matchedCard.accountLast4?.let { linkedLast4 ->
+                        findMatchingAccount(
+                            candidateBank = matchedCard.bankName,
+                            candidateLast4 = linkedLast4,
+                            isCardTransaction = matchedCard.cardType == CardType.CREDIT
+                        )
+                    }
+                    val cardOrAccountOwner = linkedAccount?.ownerId?.takeIf { it.isNotBlank() }
+                        ?: matchedCard.ownerId.takeIf { it.isNotBlank() }
                     return entity.copy(
-                        accountId = matchedAccount?.id,
-                        fromAccount = entity.fromAccount ?: candidateLast4,
+                        accountId = linkedAccount?.id,
+                        fromAccount = entity.fromAccount ?: linkedAccount?.accountLast4 ?: matchedCard.cardLast4,
                         ownerId = if (entity.ownerId.isBlank() && cardOrAccountOwner != null) cardOrAccountOwner else entity.ownerId
                     )
                 }
@@ -133,6 +127,204 @@ class AccountBalanceRepository @Inject constructor(
             accountId = entity.accountId,
             fromAccount = entity.fromAccount ?: candidateLast4,
             toAccount = entity.toAccount
+        )
+    }
+
+    /**
+     * Checks whether [account] matches the bank/account digits extracted by an SMS parser,
+     * checking 4-digit match first and falling back to 3-digit suffix.
+     */
+    fun matchesParsedAccount(
+        account: AccountBalanceEntity,
+        parsedBankName: String?,
+        parsedAccountLast4: String?
+    ): Boolean {
+        val bankMatches = parsedBankName.isNullOrBlank() || banksMatch(parsedBankName, account.bankName)
+        if (!bankMatches) return false
+
+        val candidate = parsedAccountLast4?.trim().orEmpty()
+        if (candidate.isBlank()) return true
+
+        val stored = account.accountLast4.trim()
+        if (candidate.all { it.isDigit() } && stored.all { it.isDigit() }) {
+            if (candidate.length >= 4 && stored.equals(candidate.takeLast(4), ignoreCase = true)) {
+                return true
+            }
+            if (candidate.length >= 3 && stored.length >= 3 && stored.endsWith(candidate.takeLast(3))) {
+                return true
+            }
+            return false
+        }
+        return stored.equals(candidate, ignoreCase = true)
+    }
+
+    private suspend fun findMatchingAccount(
+        candidateBank: String?,
+        candidateLast4: String,
+        isCardTransaction: Boolean
+    ): AccountBalanceEntity? {
+        // 1. Direct exact match in account_balances for bank + accountLast4
+        if (candidateBank != null) {
+            accountBalanceDao.getLatestBalance(candidateBank, candidateLast4)?.let { return it }
+        }
+
+        val allAccounts = accountBalanceDao.getAllBalances().first()
+        val isAllDigits = candidateLast4.all { it.isDigit() }
+
+        // 2a. First check for 4-digit (or non-digit exact, e.g. "WALLET") match
+        val last4Query = if (isAllDigits) {
+            candidateLast4.takeLast(4).takeIf { it.length == 4 }
+        } else {
+            candidateLast4
+        }
+        if (last4Query != null) {
+            val exact4Candidates = allAccounts.filter { acc ->
+                acc.accountLast4.trim().equals(last4Query, ignoreCase = true) &&
+                    (candidateBank == null || banksMatch(candidateBank, acc.bankName))
+            }
+            pickBestAccountCandidate(exact4Candidates, candidateBank, isCardTransaction)?.let { return it }
+
+            if (allAccounts.isEmpty()) {
+                val accByLast4 = accountBalanceDao.getAccountByLast4(last4Query)
+                if (accByLast4 != null &&
+                    (candidateBank == null || banksMatch(candidateBank, accByLast4.bankName))
+                ) {
+                    return accByLast4
+                }
+            }
+        }
+
+        // 2b. Fallback to last 3 digits when no 4-digit match exists
+        if (isAllDigits && candidateLast4.length >= 3) {
+            val last3Suffix = candidateLast4.takeLast(3)
+            val suffix3Candidates = allAccounts.filter { acc ->
+                val stored = acc.accountLast4.trim()
+                stored.isNotBlank() &&
+                    stored.all { it.isDigit() } &&
+                    stored.length >= 3 &&
+                    stored.endsWith(last3Suffix) &&
+                    (candidateBank == null || banksMatch(candidateBank, acc.bankName))
+            }
+            pickBestAccountCandidate(suffix3Candidates, candidateBank, isCardTransaction, requireUnique = true)
+                ?.let { return it }
+        }
+
+        return null
+    }
+
+    private fun pickBestAccountCandidate(
+        candidates: List<AccountBalanceEntity>,
+        candidateBank: String?,
+        isCardTransaction: Boolean,
+        requireUnique: Boolean = false
+    ): AccountBalanceEntity? {
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
+
+        if (candidateBank != null) {
+            val exactBank = candidates.filter { it.bankName.equals(candidateBank, ignoreCase = true) }
+            if (exactBank.size == 1) return exactBank.first()
+            if (exactBank.isNotEmpty() && !requireUnique) return exactBank.first()
+        }
+
+        val typeFiltered = candidates.filter { it.isCreditCard == isCardTransaction }
+        if (typeFiltered.size == 1) return typeFiltered.first()
+
+        return if (requireUnique) null else candidates.first()
+    }
+
+    private suspend fun findMatchingCard(
+        candidateBank: String?,
+        candidateLast4: String
+    ): CardEntity? {
+        val dao = cardDao ?: return null
+        val isAllDigits = candidateLast4.all { it.isDigit() }
+
+        // First check 4-digit (or exact) card match
+        val last4Query = if (isAllDigits) {
+            candidateLast4.takeLast(4).takeIf { it.length == 4 }
+        } else {
+            candidateLast4
+        }
+        if (last4Query != null) {
+            if (candidateBank != null) {
+                dao.getCard(candidateBank, last4Query)?.let { return it }
+            }
+            val byLast4 = dao.getCardsByLast4(last4Query)
+            val bankMatched = byLast4.filter { candidateBank == null || banksMatch(candidateBank, it.bankName) }
+            if (bankMatched.size == 1) return bankMatched.first()
+            if (bankMatched.isNotEmpty()) return bankMatched.first()
+            if (byLast4.size == 1 && candidateBank == null) return byLast4.first()
+        }
+
+        // Fallback to last 3 digits across cards
+        if (isAllDigits && candidateLast4.length >= 3) {
+            val last3Suffix = candidateLast4.takeLast(3)
+            val allCards = dao.getAllCards().first()
+            val suffixMatches = allCards.filter { card ->
+                val stored = card.cardLast4.trim()
+                stored.all { it.isDigit() } &&
+                    stored.length >= 3 &&
+                    stored.endsWith(last3Suffix) &&
+                    (candidateBank == null || banksMatch(candidateBank, card.bankName))
+            }
+            if (suffixMatches.size == 1) return suffixMatches.first()
+        }
+
+        return null
+    }
+
+    private fun banksMatch(parsedBank: String?, storedBank: String): Boolean {
+        val a = parsedBank?.trim().orEmpty()
+        val b = storedBank.trim()
+        if (a.isBlank() || b.isBlank()) return false
+        if (a.equals(b, ignoreCase = true)) return true
+
+        val tokensA = meaningfulBankTokens(a)
+        val tokensB = meaningfulBankTokens(b)
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+
+        if (tokensA == tokensB) return true
+        val intersection = tokensA.intersect(tokensB)
+        if (intersection.isNotEmpty()) {
+            val hasConflictingQualifier = (tokensA - tokensB + (tokensB - tokensA))
+                .any { it in DISTINCT_BANK_QUALIFIERS }
+            if (!hasConflictingQualifier) return true
+        }
+
+        val acronymA = bankAcronym(a)
+        val acronymB = bankAcronym(b)
+        if (acronymA.length >= 3 && acronymA in tokensB) return true
+        if (acronymB.length >= 3 && acronymB in tokensA) return true
+
+        return false
+    }
+
+    private fun meaningfulBankTokens(name: String): Set<String> {
+        return name.lowercase(Locale.ROOT)
+            .split(NON_ALNUM_REGEX)
+            .filter { it.isNotBlank() && it !in BANK_NOISE_WORDS }
+            .toSet()
+    }
+
+    private fun bankAcronym(name: String): String {
+        return name.lowercase(Locale.ROOT)
+            .split(NON_ALNUM_REGEX)
+            .filter { it.isNotBlank() && it != "of" && it != "the" }
+            .map { it.first() }
+            .joinToString("")
+    }
+
+    private companion object {
+        val NON_ALNUM_REGEX = Regex("""[^a-z0-9]+""")
+        val BANK_NOISE_WORDS = setOf(
+            "bank", "of", "card", "credit", "debit", "savings",
+            "current", "account", "acct", "wallet", "ltd", "limited", "payments"
+        )
+        val DISTINCT_BANK_QUALIFIERS = setOf(
+            "overseas", "union", "central", "south", "karnataka", "baroda",
+            "maharashtra", "punjab", "sind", "kerala", "gramin", "federal",
+            "standard", "chartered"
         )
     }
 

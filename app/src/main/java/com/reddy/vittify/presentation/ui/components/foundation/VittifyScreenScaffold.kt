@@ -36,7 +36,7 @@ fun VittifyScreenScaffold(
     modifier: Modifier = Modifier,
     topBar: (@Composable () -> Unit)? = null,
     scrollBehavior: TopAppBarScrollBehavior? = null,
-    floatingActionButton: @Composable () -> Unit = {},
+    floatingActionButton: (@Composable () -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     containerColor: Color = MaterialTheme.colorScheme.background,
@@ -84,14 +84,22 @@ fun VittifyScreenScaffold(
             .then(scrollModifier),
         topBar = { topBar?.invoke() },
         snackbarHost = {
-            Box(modifier = Modifier.padding(bottom = bottomPadding)) {
+            if (floatingActionButton != null) {
+                // Material3 Scaffold already stacks snackbarHost above the FAB,
+                // which already carries bottomPadding clearance.
                 snackbarHost()
+            } else {
+                Box(modifier = Modifier.padding(bottom = bottomPadding)) {
+                    snackbarHost()
+                }
             }
         },
         bottomBar = bottomBar,
         floatingActionButton = {
-            Box(modifier = Modifier.padding(bottom = bottomPadding)) {
-                floatingActionButton()
+            if (floatingActionButton != null) {
+                Box(modifier = Modifier.padding(bottom = bottomPadding)) {
+                    floatingActionButton()
+                }
             }
         },
         containerColor = resolvedContainerColor

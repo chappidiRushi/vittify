@@ -27,6 +27,7 @@ import java.util.zip.ZipInputStream
 import java.io.FileOutputStream
 import java.io.File
 import java.math.BigDecimal
+import com.reddy.vittify.data.backup.importwizard.parsers.ImportParserUtils
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -81,7 +82,8 @@ class BackupImporter @Inject constructor(
             val currentDeviceId = p2pPreferences.getDeviceId()
 
             val targetOwnerId: String = if (!hasExistingData) {
-                val backupOwnerId = backup.metadata.ownerId?.ifBlank { null } ?: findDominantOwnerId(backup)
+                val backupOwnerId = backup.metadata.ownerId?.trim()?.ifBlank { null }
+                    ?: findDominantOwnerId(backup)?.trim()?.ifBlank { null }
                 if (!backupOwnerId.isNullOrBlank()) {
                     Log.d("BackupImporter", "Restoring owner ID from backup: $backupOwnerId (was $currentDeviceId)")
                     p2pPreferences.setDeviceId(backupOwnerId)
@@ -373,6 +375,11 @@ class BackupImporter @Inject constructor(
 
                     val insertedRowId = database.transactionDao().insertTransaction(
                         sanitized.copy(
+                            merchantName = ImportParserUtils.resolveImportedMerchantName(
+                                rawMerchant = sanitized.merchantName,
+                                subcategory = sanitized.subcategory,
+                                category = sanitized.category
+                            ),
                             accountId = mappedAccountId,
                             fromAccountId = mappedFromAccountId,
                             toAccountId = mappedToAccountId,
@@ -573,6 +580,11 @@ class BackupImporter @Inject constructor(
                         ?: toAcc?.id
 
                     val preparedTxn = sanitizedTxn.copy(
+                        merchantName = ImportParserUtils.resolveImportedMerchantName(
+                            rawMerchant = sanitizedTxn.merchantName,
+                            subcategory = sanitizedTxn.subcategory,
+                            category = sanitizedTxn.category
+                        ),
                         accountId = mappedAccountId,
                         fromAccountId = mappedFromAccountId,
                         toAccountId = mappedToAccountId
@@ -808,6 +820,11 @@ class BackupImporter @Inject constructor(
                             ?: toAcc?.id
 
                         val preparedTxn = sanitizedTxn.copy(
+                            merchantName = ImportParserUtils.resolveImportedMerchantName(
+                                rawMerchant = sanitizedTxn.merchantName,
+                                subcategory = sanitizedTxn.subcategory,
+                                category = sanitizedTxn.category
+                            ),
                             accountId = mappedAccountId,
                             fromAccountId = mappedFromAccountId,
                             toAccountId = mappedToAccountId

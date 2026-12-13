@@ -17,6 +17,7 @@ import com.reddy.vittify.data.backup.importwizard.ParsedImportData
 import com.reddy.vittify.data.backup.importwizard.parsers.CashewSqliteParser
 import com.reddy.vittify.data.backup.importwizard.parsers.CsvImportParser
 import com.reddy.vittify.data.backup.importwizard.parsers.ExcelImportParser
+import com.reddy.vittify.data.backup.importwizard.parsers.ImportParserUtils
 import com.reddy.vittify.data.backup.importwizard.parsers.VittifyBackupParser
 import com.reddy.vittify.data.backup.importwizard.templates.CsvTemplateGenerator
 import com.reddy.vittify.data.backup.importwizard.templates.ExcelTemplateGenerator
@@ -70,6 +71,28 @@ class ImportWizardViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ImportWizardViewModel"
+
+        /**
+         * Resolves the ownerId to store for a restored/imported record.
+         * Preserves known partner and paired-device attribution while remapping
+         * unknown foreign device IDs (e.g. backups from an old device/install)
+         * to the current device ID so Data Sanitization does not flag them.
+         */
+        internal fun resolveRestoredOwnerId(
+            rawOwnerId: String?,
+            currentDeviceId: String,
+            partnerUserId: String?,
+            pairedDeviceIds: Set<String>
+        ): String {
+            val candidate = rawOwnerId?.trim().orEmpty()
+            return when {
+                candidate.isBlank() -> currentDeviceId
+                candidate == currentDeviceId -> currentDeviceId
+                !partnerUserId.isNullOrBlank() && candidate == partnerUserId -> candidate
+                candidate in pairedDeviceIds -> candidate
+                else -> currentDeviceId
+            }
+        }
     }
 
     private val _uiState = MutableStateFlow(ImportWizardUiState())
@@ -669,6 +692,11 @@ class ImportWizardViewModel @Inject constructor(
                     val source = stateSnapshot.selectedSource
                     val vittifyBackup = stateSnapshot.parsedData?.vittifyBackup
                     val currentDeviceId = p2pPreferences.getDeviceId()
+                    val partnerUserId = p2pPreferences.getPartnerUserId()
+                    val pairedDeviceIds = p2pPreferences.getPairedDevices()
+                        .map { it.deviceId }
+                        .filter { it.isNotBlank() }
+                        .toSet()
 
                     // Guard: preferences/rules/budgets-only Vittify backup should restore those settings
                     // without wiping user transactions/accounts or creating dummy accounts.
@@ -699,7 +727,7 @@ class ImportWizardViewModel @Inject constructor(
                                 dbSnap.budgets.forEach { b ->
                                     val sanitized = b.sanitize().copy(
                                         id = 0,
-                                        ownerId = b.ownerId.takeIf { it.isNotBlank() } ?: currentDeviceId
+                                        ownerId = resolveRestoredOwnerId(b.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
                                     )
                                     val newId = database.budgetDao().insertBudget(sanitized)
                                     if (b.id != 0L) budgetIdMap[b.id] = newId
@@ -776,7 +804,7 @@ class ImportWizardViewModel @Inject constructor(
                                 timestamp = acc.timestamp ?: LocalDateTime.now(),
                                 createdAt = acc.createdAt ?: LocalDateTime.now(),
                                 updatedAt = acc.updatedAt ?: LocalDateTime.now(),
-                                ownerId = acc.ownerId?.takeIf { it.isNotBlank() } ?: currentDeviceId
+                                ownerId = resolveRestoredOwnerId(acc.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
                             )
                             database.accountBalanceDao().insertBalance(entity)
                             acc.originalId?.let { accountIdMap[it] = finalId }
@@ -977,7 +1005,7 @@ class ImportWizardViewModel @Inject constructor(
                                 smsBody = sub.smsBody,
                                 lastPaidDate = sub.lastPaidDate,
                                 currency = sub.currency,
-                                ownerId = sub.ownerId?.takeIf { it.isNotBlank() } ?: currentDeviceId,
+                                ownerId = resolveRestoredOwnerId(sub.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds),
                                 state = sub.state,
                                 isSample = sub.isSample,
                                 createdAt = sub.createdAt ?: LocalDateTime.now(),
@@ -1013,7 +1041,11 @@ class ImportWizardViewModel @Inject constructor(
                             val entity = TransactionEntity(
                                 amount = txn.amount,
                                 targetAmount = if (isTransfer) txn.targetAmount else null,
-                                merchantName = txn.merchantName,
+                                merchantName = ImportParserUtils.resolveImportedMerchantName(
+                                    rawMerchant = txn.merchantName,
+                                    subcategory = finalSubcat,
+                                    category = finalCat
+                                ),
                                 category = finalCat,
                                 subcategory = finalSubcat,
                                 transactionType = txn.transactionType,
@@ -1038,7 +1070,7 @@ class ImportWizardViewModel @Inject constructor(
                                 fromAccount = finalFromLast4,
                                 toAccount = finalToLast4,
                                 uuid = txn.uuid?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
-                                ownerId = txn.ownerId?.takeIf { it.isNotBlank() } ?: currentDeviceId
+                                ownerId = resolveRestoredOwnerId(txn.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
                             )
                             val insertedId = database.transactionDao().insertTransaction(entity)
                             if (txn.id != 0L && insertedId > 0L) {
@@ -1066,7 +1098,10 @@ class ImportWizardViewModel @Inject constructor(
                             dbSnap.cards.forEach { rawCard ->
                                 val card = rawCard.sanitize()
                                 database.cardDao().insertCard(
-                                    card.copy(id = 0, ownerId = card.ownerId.takeIf { it.isNotBlank() } ?: currentDeviceId)
+                                    card.copy(
+                                        id = 0,
+                                        ownerId = resolveRestoredOwnerId(card.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
+                                    )
                                 )
                             }
 
@@ -1105,7 +1140,7 @@ class ImportWizardViewModel @Inject constructor(
                                     budget.copy(
                                         id = 0,
                                         accountIds = remappedAccountIds,
-                                        ownerId = budget.ownerId.takeIf { it.isNotBlank() } ?: currentDeviceId
+                                        ownerId = resolveRestoredOwnerId(budget.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
                                     )
                                 )
                                 if (budget.id != 0L) budgetIdMap[budget.id] = newId

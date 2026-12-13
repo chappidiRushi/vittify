@@ -10,6 +10,7 @@ import com.reddy.parser.core.ParsedTransaction
 import com.reddy.vittify.data.backup.BackupConfiguration
 import com.reddy.vittify.data.backup.BackupExporter
 import com.reddy.vittify.data.backup.BackupImporter
+import com.reddy.vittify.data.backup.importwizard.parsers.ImportParserUtils
 import com.reddy.vittify.data.backup.ExportResult
 import com.reddy.vittify.data.backup.ImportResult
 import com.reddy.vittify.data.backup.ImportStrategy
@@ -376,10 +377,18 @@ class DataPrivacyViewModel @Inject constructor(
                                 return@forEach
                             }
 
-                            val (entityWithRules, ruleApplications) = ruleEngine.evaluateRules(
+                            val (evaluatedEntity, ruleApplications) = ruleEngine.evaluateRules(
                                 transaction,
                                 transaction.smsBody,
                                 activeRules
+                            )
+                            val entityWithRules = evaluatedEntity.copy(
+                                merchantName = ImportParserUtils.resolveImportedMerchantName(
+                                    rawMerchant = evaluatedEntity.merchantName,
+                                    subcategory = evaluatedEntity.subcategory,
+                                    category = evaluatedEntity.category,
+                                    fallback = "Unknown Merchant"
+                                )
                             )
 
                             val rowId = transactionRepository.insertTransaction(entityWithRules)
