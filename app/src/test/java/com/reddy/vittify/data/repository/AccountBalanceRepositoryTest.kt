@@ -239,6 +239,113 @@ class AccountBalanceRepositoryTest {
     }
 
     @Test
+    fun resolveEntityAccountNumberChecks4DigitsFirstBeforeFallingBackToLast3() = runTest {
+        val acc3259 = balance(
+            id = "icici-3259",
+            bankName = "ICICI Debit Card",
+            accountLast4 = "3259",
+            balance = BigDecimal("10000.00"),
+            timestamp = LocalDateTime.now()
+        )
+        val acc4259 = balance(
+            id = "icici-4259",
+            bankName = "ICICI Bank",
+            accountLast4 = "4259",
+            balance = BigDecimal("20000.00"),
+            timestamp = LocalDateTime.now()
+        )
+        val dao = FakeAccountBalanceDao(
+            latestBalances = mutableMapOf(
+                accountKey("ICICI Debit Card", "3259") to acc3259,
+                accountKey("ICICI Bank", "4259") to acc4259
+            )
+        )
+        val repository = AccountBalanceRepository(dao, ContextWrapper(null))
+
+        val entity = com.reddy.vittify.data.database.entity.TransactionEntity(
+            amount = BigDecimal("200"),
+            merchantName = "Kasagani Veerai",
+            category = "Miscellaneous",
+            transactionType = TransactionType.EXPENSE,
+            dateTime = LocalDateTime.now()
+        )
+        val parsedExact4 = com.reddy.parser.core.ParsedTransaction(
+            amount = BigDecimal("200"),
+            type = com.reddy.parser.core.TransactionType.EXPENSE,
+            merchant = "Kasagani Veerai",
+            reference = "634732090386",
+            accountLast4 = "3259",
+            balance = null,
+            smsBody = "ICICI Bank Acct XX3259 debited",
+            sender = "AX-ICICIT-S",
+            bankName = "ICICI Bank",
+            timestamp = System.currentTimeMillis()
+        )
+
+        val resolved4 = repository.resolveEntityAccountNumber(entity, parsedExact4)
+        assertEquals("icici-3259", resolved4.accountId)
+        assertEquals("3259", resolved4.fromAccount)
+    }
+
+    @Test
+    fun resolveEntityAccountNumberFallsBackToLast3WhenBankMatchesToken() = runTest {
+        val iciciDebit = balance(
+            id = "icici-3259",
+            bankName = "ICICI Debit Card",
+            accountLast4 = "3259",
+            balance = BigDecimal("440546.65"),
+            timestamp = LocalDateTime.now(),
+            isCreditCard = false
+        )
+        val iciciCredit = balance(
+            id = "icici-0005",
+            bankName = "ICICI Credit Card(Rushi)",
+            accountLast4 = "0005",
+            balance = BigDecimal("0.38"),
+            timestamp = LocalDateTime.now(),
+            isCreditCard = true
+        )
+        val dao = FakeAccountBalanceDao(
+            latestBalances = mutableMapOf(
+                accountKey("ICICI Debit Card", "3259") to iciciDebit,
+                accountKey("ICICI Credit Card(Rushi)", "0005") to iciciCredit
+            )
+        )
+        val repository = AccountBalanceRepository(dao, ContextWrapper(null))
+
+        val entity = com.reddy.vittify.data.database.entity.TransactionEntity(
+            amount = BigDecimal("200.00"),
+            merchantName = "Kasagani Veerai",
+            category = "Miscellaneous",
+            transactionType = TransactionType.EXPENSE,
+            dateTime = LocalDateTime.now()
+        )
+        val parsed3Digit = com.reddy.parser.core.ParsedTransaction(
+            amount = BigDecimal("200.00"),
+            type = com.reddy.parser.core.TransactionType.EXPENSE,
+            merchant = "Kasagani Veerai",
+            reference = "634732090386",
+            accountLast4 = "259",
+            balance = null,
+            smsBody = "ICICI Bank Acct XX259 debited for Rs 200.00",
+            sender = "AX-ICICIT-S",
+            bankName = "ICICI Bank",
+            timestamp = System.currentTimeMillis()
+        )
+
+        val resolved = repository.resolveEntityAccountNumber(entity, parsed3Digit)
+        assertEquals("icici-3259", resolved.accountId)
+        assertEquals("3259", resolved.fromAccount)
+        assertEquals(true, repository.matchesParsedAccount(iciciDebit, "ICICI Bank", "259"))
+
+        // Unrelated bank with same 3 digits must not match
+        val otherBankParsed = parsed3Digit.copy(bankName = "Axis Bank", sender = "AX-AXISBK-S")
+        val unresolved = repository.resolveEntityAccountNumber(entity, otherBankParsed)
+        assertNull(unresolved.accountId)
+        assertEquals("259", unresolved.fromAccount)
+    }
+
+    @Test
     fun insertBalanceUpdateUpdatesAccountBalance() = runTest {
         val dao = FakeAccountBalanceDao()
         val repository = AccountBalanceRepository(dao, ContextWrapper(null))
