@@ -423,7 +423,21 @@ class BackupSyncViewModel @Inject constructor(
                 _uiState.update { it.copy(syncStatus = SyncStatus.Success(context.getString(R.string.snapshot_restored_success))) }
             } else {
                 val errorMsg = result.exceptionOrNull()?.message ?: context.getString(R.string.failed_restore_snapshot)
-                _uiState.update { it.copy(syncStatus = SyncStatus.Error(errorMsg)) }
+                val isDecryptFailure = fileInfo.name.endsWith(".enc") && (
+                    errorMsg.contains("decrypt", ignoreCase = true) ||
+                        errorMsg.contains("passphrase", ignoreCase = true)
+                    )
+                if (isDecryptFailure) {
+                    _uiState.update {
+                        it.copy(
+                            syncStatus = SyncStatus.Idle,
+                            showRestorePassphraseDialog = true,
+                            restoreTargetFile = fileInfo
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(syncStatus = SyncStatus.Error(errorMsg)) }
+                }
             }
         }
     }
@@ -471,13 +485,14 @@ class BackupSyncViewModel @Inject constructor(
 
     fun setE2eEncryption(enabled: Boolean, passphrase: String) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
+            val effectivePassphrase = withContext(Dispatchers.IO) {
                 cloudCredentialStore.setE2eEncryptionEnabled(enabled)
                 if (passphrase.isNotBlank()) {
                     cloudCredentialStore.setE2ePassphrase(passphrase)
                 }
+                cloudCredentialStore.getE2ePassphrase()
             }
-            _uiState.update { it.copy(isE2eEnabled = enabled, e2ePassphrase = passphrase) }
+            _uiState.update { it.copy(isE2eEnabled = enabled, e2ePassphrase = effectivePassphrase) }
         }
     }
 

@@ -85,18 +85,35 @@ class ExcelImportParser @Inject constructor(
                 parseTransactionsSheet(transactionsSheet, transactions, accounts)
             }
 
-            // 4. If accounts were not explicitly in an accounts sheet, infer from transactions
+            // 4. If accounts were not explicitly in an accounts sheet, infer distinct (bank, account) pairs from transactions
+            val usedLast4s = accounts.mapNotNull { it.accountLast4.takeIf { l -> l.isNotBlank() && l != "wallet" } }.toMutableSet()
             if (accounts.isEmpty()) {
-                val inferredBankNames = transactions.mapNotNull { it.originalBankName }.filter { it.isNotBlank() }.distinct()
-                inferredBankNames.forEach { bankName ->
+                val inferredKeys = linkedMapOf<Pair<String, String>, Triple<String, String, String>>()
+                transactions.forEach { txn ->
+                    val bank = txn.originalBankName?.trim().orEmpty()
+                    val accHint = txn.originalAccountLast4?.trim().orEmpty()
+                    if (bank.isNotBlank()) {
+                        val key = bank.lowercase(Locale.ROOT) to accHint.lowercase(Locale.ROOT)
+                        inferredKeys.putIfAbsent(key, Triple(bank, accHint, txn.currency.ifBlank { "INR" }))
+                    }
+                    val toBank = txn.toBankName?.trim().orEmpty()
+                    val toHint = txn.toAccountLast4?.trim().orEmpty()
+                    if (toBank.isNotBlank()) {
+                        val key = toBank.lowercase(Locale.ROOT) to toHint.lowercase(Locale.ROOT)
+                        inferredKeys.putIfAbsent(key, Triple(toBank, toHint, txn.targetCurrency?.ifBlank { "INR" } ?: "INR"))
+                    }
+                }
+                inferredKeys.values.forEach { (bankName, accHint, currency) ->
+                    val isWallet = ImportParserUtils.looksLikeWallet(bankName, accHint)
                     accounts.add(
                         ImportAccountItem(
                             id = NanoId.generate(),
                             bankName = bankName,
-                            accountLast4 = "",
-                            accountName = bankName,
+                            accountLast4 = ImportParserUtils.resolveLast4(bankName, accHint, isWallet, accHint, usedLast4s),
+                            accountName = accHint.ifBlank { bankName },
                             balance = BigDecimal.ZERO,
-                            currency = "INR",
+                            currency = currency,
+                            isWallet = isWallet,
                             isSelected = true
                         )
                     )
@@ -109,7 +126,7 @@ class ExcelImportParser @Inject constructor(
                     ImportAccountItem(
                         id = NanoId.generate(),
                         bankName = "Primary Account",
-                        accountLast4 = "",
+                        accountLast4 = ImportParserUtils.resolveLast4("Primary Account", null, isWallet = false, usedNonWalletLast4s = usedLast4s),
                         accountName = "Primary Account",
                         balance = BigDecimal.ZERO,
                         currency = "INR",
@@ -118,12 +135,8 @@ class ExcelImportParser @Inject constructor(
                 )
             }
 
-            // Link transactions to account IDs
-            val accountMap = accounts.associateBy { it.bankName.lowercase(Locale.ROOT) }
-            val linkedTransactions = transactions.map { txn ->
-                val mappedAcc = txn.originalBankName?.lowercase(Locale.ROOT)?.let { accountMap[it] } ?: accounts.firstOrNull()
-                txn.copy(mappedAccountId = mappedAcc?.id)
-            }
+            // Link transactions to account IDs (preserving same-bank distinct accounts & transfer destinations)
+            val linkedTransactions = ImportParserUtils.linkTransactionsToAccounts(transactions, accounts)
 
             // 5. Infer categories from transactions & subscriptions if no explicit sheet
             val foundCategories = (transactions.map { it.categoryName to it.subcategoryName } +
@@ -183,6 +196,7 @@ class ExcelImportParser @Inject constructor(
         val currencyCol = headers["currency"] ?: 3
         val typeCol = headers["account type"] ?: headers["type"] ?: 4
 
+        val usedLast4s = mutableSetOf<String>()
         for (r in 1..sheet.lastRowNum) {
             val row = sheet.getRow(r) ?: continue
             val bankName = row.getCell(bankCol).asString().trim()
@@ -195,12 +209,19 @@ class ExcelImportParser @Inject constructor(
 
             val isCredit = typeStr.contains("CREDIT")
             val isWallet = typeStr.contains("WALLET") || typeStr.contains("CASH")
+            val resolvedLast4 = ImportParserUtils.resolveLast4(
+                bankName = bankName,
+                accountHint = accName,
+                isWallet = isWallet,
+                seedKey = "row_$r",
+                usedNonWalletLast4s = usedLast4s
+            )
 
             outAccounts.add(
                 ImportAccountItem(
                     id = NanoId.generate(),
                     bankName = bankName,
-                    accountLast4 = if (accName.length <= 4 && accName.all { it.isDigit() }) accName else "",
+                    accountLast4 = resolvedLast4,
                     accountName = if (accName.isNotBlank()) accName else bankName,
                     balance = balance,
                     currency = currency,
@@ -336,8 +357,13 @@ class ExcelImportParser @Inject constructor(
         val subcatCol = headers["subcategory"] ?: 4
         val typeCol = headers["type"] ?: headers["transaction type"] ?: 5
         val amountCol = headers["amount"] ?: 6
+        val currencyCol = headers["currency"]
         val bankCol = headers["bank"] ?: headers["bank / account"] ?: 7
-        val noteCol = headers["note"] ?: headers["description"] ?: 8
+        val accCol = headers["account"] ?: headers["account name"] ?: headers["account number"] ?: headers["last 4"] ?: 8
+        val toBankCol = headers["to bank"] ?: headers["destination bank"]
+        val toAccCol = headers["to account"] ?: headers["destination account"]
+        val targetAmountCol = headers["target amount"]
+        val noteCol = headers["note"] ?: headers["description"] ?: if (headers.containsKey("account")) 9 else 8
 
         for (r in 1..sheet.lastRowNum) {
             val row = sheet.getRow(r) ?: continue
@@ -352,7 +378,12 @@ class ExcelImportParser @Inject constructor(
             val category = row.getCell(catCol).asString().trim().ifBlank { "Other" }
             val subcategory = row.getCell(subcatCol).asString().trim().takeIf { it.isNotBlank() }
             val typeStr = row.getCell(typeCol).asString().uppercase(Locale.ROOT).trim()
+            val currency = currencyCol?.let { row.getCell(it).asString().trim().uppercase(Locale.ROOT) }?.takeIf { it.isNotBlank() } ?: "INR"
             val bank = row.getCell(bankCol).asString().trim().takeIf { it.isNotBlank() }
+            val accountHint = row.getCell(accCol).asString().trim()
+            val toBank = toBankCol?.let { row.getCell(it).asString().trim() }?.takeIf { it.isNotBlank() }
+            val toAcc = toAccCol?.let { row.getCell(it).asString().trim() }?.takeIf { it.isNotBlank() }
+            val targetAmt = targetAmountCol?.let { row.getCell(it).asBigDecimal().takeIf { v -> v > BigDecimal.ZERO } }
             val note = row.getCell(noteCol).asString().trim().takeIf { it.isNotBlank() }
 
             val txnType = when {
@@ -374,13 +405,17 @@ class ExcelImportParser @Inject constructor(
                 ImportTransactionItem(
                     merchantName = finalMerchant,
                     amount = amount.abs(),
+                    targetAmount = targetAmt,
                     transactionType = txnType,
                     dateTime = dateTime,
                     categoryName = category,
                     subcategoryName = subcategory,
                     originalBankName = bank,
-                    originalAccountLast4 = "",
+                    originalAccountLast4 = accountHint,
                     mappedAccountId = null,
+                    toBankName = toBank,
+                    toAccountLast4 = toAcc,
+                    currency = currency,
                     description = note,
                     isSelected = true
                 )
@@ -391,23 +426,16 @@ class ExcelImportParser @Inject constructor(
     private fun parseDateTime(dateCell: Cell?, timeCell: Cell?): LocalDateTime {
         if (dateCell != null && dateCell.cellType == CellType.NUMERIC && DateUtil.isCellDateFormatted(dateCell)) {
             val date = dateCell.dateCellValue
-            return date.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            val ld = date.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            val timeStr = timeCell?.asString()?.trim().orEmpty()
+            return if (timeStr.isNotBlank()) {
+                ImportParserUtils.parseFlexibleDateTime(ld.toLocalDate().toString(), timeStr)
+            } else ld
         }
 
         val dateStr = dateCell?.asString()?.trim() ?: ""
         val timeStr = timeCell?.asString()?.trim() ?: "12:00:00"
-
-        return try {
-            if (dateStr.isNotBlank()) {
-                val cleanDate = dateStr.take(10)
-                val cleanTime = if (timeStr.length >= 5) timeStr.take(8) else "12:00:00"
-                LocalDateTime.parse("${cleanDate}T${cleanTime}")
-            } else {
-                LocalDateTime.now()
-            }
-        } catch (e: Exception) {
-            LocalDateTime.now()
-        }
+        return ImportParserUtils.parseFlexibleDateTime(dateStr, timeStr)
     }
 
     private fun Sheet.findSheet(vararg names: String): Sheet? = null // helper below

@@ -17,7 +17,7 @@ class LocalDateTimeTypeAdapter : JsonSerializer<LocalDateTime>, JsonDeserializer
         typeOfSrc: Type?,
         context: JsonSerializationContext?
     ): JsonElement {
-        return JsonPrimitive(src?.format(formatter))
+        return if (src == null) JsonNull.INSTANCE else JsonPrimitive(src.format(formatter))
     }
     
     override fun deserialize(
@@ -25,9 +25,10 @@ class LocalDateTimeTypeAdapter : JsonSerializer<LocalDateTime>, JsonDeserializer
         typeOfT: Type?,
         context: JsonDeserializationContext?
     ): LocalDateTime? {
-        return json?.asString?.let { 
-            LocalDateTime.parse(it, formatter)
-        }
+        if (json == null || json.isJsonNull) return null
+        val str = json.asString
+        if (str.isNullOrBlank()) return null
+        return LocalDateTime.parse(str, formatter)
     }
 }
 
@@ -40,7 +41,7 @@ class BigDecimalTypeAdapter : JsonSerializer<BigDecimal>, JsonDeserializer<BigDe
         typeOfSrc: Type?,
         context: JsonSerializationContext?
     ): JsonElement {
-        return JsonPrimitive(src?.toPlainString())
+        return if (src == null) JsonNull.INSTANCE else JsonPrimitive(src.toPlainString())
     }
     
     override fun deserialize(
@@ -48,7 +49,10 @@ class BigDecimalTypeAdapter : JsonSerializer<BigDecimal>, JsonDeserializer<BigDe
         typeOfT: Type?,
         context: JsonDeserializationContext?
     ): BigDecimal? {
-        return json?.asString?.let { BigDecimal(it) }
+        if (json == null || json.isJsonNull) return null
+        val str = json.asString
+        if (str.isNullOrBlank()) return null
+        return BigDecimal(str)
     }
 }
 

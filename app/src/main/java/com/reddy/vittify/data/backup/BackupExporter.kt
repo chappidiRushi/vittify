@@ -158,10 +158,13 @@ class BackupExporter @Inject constructor(
 
         val subcategories = if (config.includeProfileData) database.subcategoryDao().getAllSubcategories().first() else emptyList()
         val rules = if (config.includeAppPreferences) database.ruleDao().getAllRules().first() else emptyList()
+        val ruleIds = rules.map { it.id }.toSet()
         val exchangeRates = if (config.includeAppPreferences) database.exchangeRateDao().getAllRates().first() else emptyList()
-        val rawRuleApplications = if (config.includeTransactionalData) database.ruleApplicationDao().getRecentApplications(1000).first() else emptyList() // Limit to recent apps for backup size
-        val ruleApplications = rawRuleApplications.filter {
-            it.transactionId.toLongOrNull()?.let { id -> id in userTxnIds } ?: true
+        val rawRuleApplications = if (config.includeTransactionalData && ruleIds.isNotEmpty()) {
+            database.ruleApplicationDao().getRecentApplications(1000).first()
+        } else emptyList() // Limit to recent apps for backup size
+        val ruleApplications = rawRuleApplications.filter { app ->
+            app.ruleId in ruleIds && (app.transactionId.toLongOrNull()?.let { id -> id in userTxnIds } ?: false)
         }
         val webhookProfiles = if (config.includeAppPreferences) {
             database.webhookProfileDao().getAllProfiles().first().map { profile ->
@@ -199,12 +202,14 @@ class BackupExporter @Inject constructor(
             )
         } else null
         
-        // Resolve accountId on transactions if missing and matches an account balance
-        val accountByLast4 = accountBalances.associateBy { it.accountLast4 }
+        // Resolve accountId on transactions only when unambiguously identifiable (never collide shared last4s)
+        val accountsByLast4 = accountBalances
+            .filter { it.accountLast4.isNotBlank() }
+            .groupBy { it.accountLast4 }
         val resolvedTransactions = transactions.map { txn ->
             var updated = txn
-            val fromAcc = txn.fromAccount?.let { accountByLast4[it] }
-            val toAcc = txn.toAccount?.let { accountByLast4[it] }
+            val fromAcc = txn.fromAccount?.let { resolveAccountByLast4(accountsByLast4[it], txn.smsBody) }
+            val toAcc = txn.toAccount?.let { resolveAccountByLast4(accountsByLast4[it], txn.smsBody) }
             val matchedAccount = fromAcc ?: toAcc
 
             if (updated.accountId.isNullOrBlank() && matchedAccount != null) {
@@ -240,7 +245,7 @@ class BackupExporter @Inject constructor(
             metadata = BackupMetadata(
                 exportId = UUID.randomUUID().toString(),
                 appVersion = BuildConfig.VERSION_NAME,
-                databaseVersion = 61,
+                databaseVersion = database.openHelper.readableDatabase.version,
                 device = "${Build.MANUFACTURER} ${Build.MODEL}",
                 androidVersion = Build.VERSION.SDK_INT,
                 ownerId = currentDeviceId.ifBlank { null },
@@ -331,6 +336,14 @@ class BackupExporter @Inject constructor(
                         defaultCurrencyCode = defaultCurrencyCode,
                         customCurrencies = customCurrencies
                     )
+                } else null,
+                account = if (config.includeAppPreferences && config.privacy == ExportPrivacy.FULL) {
+                    val accountPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+                    val mainAcc = accountPrefs.getString("main_account", null)
+                    val hiddenAccs = accountPrefs.getStringSet("hidden_accounts", null)?.toSet()
+                    if (mainAcc != null || hiddenAccs != null) {
+                        AccountPreferences(mainAccount = mainAcc, hiddenAccounts = hiddenAccs)
+                    } else null
                 } else null
             )
         )
@@ -353,6 +366,35 @@ class BackupExporter @Inject constructor(
         return File(exportDir, fileName)
     }
 
+
+    private fun resolveAccountByLast4(
+        candidates: List<AccountBalanceEntity>?,
+        smsBody: String?
+    ): AccountBalanceEntity? {
+        if (candidates.isNullOrEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
+        if (smsBody.isNullOrBlank()) return null
+
+        val lowerSms = smsBody.lowercase()
+        val bankMatches = candidates.filter { acc ->
+            val bankToken = acc.bankName.trim().lowercase()
+            val shortToken = bankToken.removeSuffix(" bank").trim()
+            bankToken.isNotBlank() && (lowerSms.contains(bankToken) || (shortToken.length >= 3 && lowerSms.contains(shortToken)))
+        }
+        if (bankMatches.size == 1) return bankMatches.first()
+
+        val pool = bankMatches.ifEmpty { candidates }
+        val looksLikeCard = lowerSms.contains("credit card") || lowerSms.contains(" card ")
+        val looksLikeBank = lowerSms.contains("a/c") || lowerSms.contains("acct") || lowerSms.contains("account")
+        if (looksLikeCard && !looksLikeBank) {
+            val cards = pool.filter { it.isCreditCard }
+            if (cards.size == 1) return cards.first()
+        } else if (looksLikeBank && !looksLikeCard) {
+            val banks = pool.filter { !it.isCreditCard && !it.isWallet }
+            if (banks.size == 1) return banks.first()
+        }
+        return null
+    }
 
     private fun copyToZip(uriString: String, entryName: String, zipOut: ZipOutputStream) {
         try {
