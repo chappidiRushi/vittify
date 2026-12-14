@@ -103,6 +103,7 @@ class CompanionSessionManager @Inject constructor(
         clientIp: String,
         nowMs: Long = System.currentTimeMillis(),
     ): AuthChallengeResponse {
+        require(activePassword.isNotBlank()) { "Pairing password not configured." }
         pruneExpired(nowMs)
         val challengeId = UUID.randomUUID().toString()
         val salt = crypto.generateRandomBytes(CompanionCryptoEngine.SALT_BYTES)

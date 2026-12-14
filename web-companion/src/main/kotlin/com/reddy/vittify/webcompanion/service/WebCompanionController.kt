@@ -85,11 +85,11 @@ class WebCompanionController @Inject constructor(
         _serverState.value = WebCompanionServerState.Starting
         scope.launch {
             runCatching {
-                sessionManager.configurePassword(password)
                 lastActivityMs = System.currentTimeMillis()
                 server.start(lanInfo = lanInfo, port = port) {
                     lastActivityMs = System.currentTimeMillis()
                 }
+                sessionManager.configurePassword(password)
                 WebCompanionService.start(context, lanInfo.hostAddress, port)
                 startIdleWatcher(idleTimeoutMinutes)
                 _serverState.value = WebCompanionServerState.Running(
@@ -101,6 +101,7 @@ class WebCompanionController @Inject constructor(
                 )
             }.onFailure { err ->
                 server.stop()
+                sessionManager.clearAll()
                 WebCompanionService.stop(context)
                 _serverState.value = WebCompanionServerState.Error(
                     err.message ?: "Could not start on port $port. Try another port.",
@@ -128,6 +129,7 @@ class WebCompanionController @Inject constructor(
         idleWatchJob = null
         scope.launch {
             server.stop()
+            sessionManager.clearAll()
             WebCompanionService.stop(context)
             _serverState.value = WebCompanionServerState.Stopped
         }

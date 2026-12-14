@@ -152,10 +152,11 @@ class KtorCompanionServer @Inject constructor(
                             HttpStatusCode.BadRequest,
                             ApiErrorResponse("BAD_REQUEST", "Invalid challenge payload."),
                         )
-                    val remoteIp = call.request.origin.remoteAddress
+                    val remoteIp = call.request.origin.remoteAddress.removePrefix("::ffff:")
                     val challenge = runCatching {
                         sessionManager.createChallenge(req, remoteIp)
-                    }.getOrElse {
+                    }.getOrElse { err ->
+                        android.util.Log.e("KtorCompanionServer", "Auth challenge failed", err)
                         return@post call.respond(
                             HttpStatusCode.BadRequest,
                             ApiErrorResponse("INVALID_KEY", "Could not initialize secure handshake."),
@@ -171,7 +172,7 @@ class KtorCompanionServer @Inject constructor(
                             HttpStatusCode.BadRequest,
                             ApiErrorResponse("BAD_REQUEST", "Invalid verify payload."),
                         )
-                    val remoteIp = call.request.origin.remoteAddress
+                    val remoteIp = call.request.origin.remoteAddress.removePrefix("::ffff:")
                     when (val result = sessionManager.verifyChallenge(req, remoteIp)) {
                         is AuthResult.Success -> call.respond(result.response)
                         is AuthResult.RateLimited -> call.respond(
@@ -293,6 +294,5 @@ class KtorCompanionServer @Inject constructor(
         activeSockets.clear()
         runCatching { server?.stop(gracePeriodMillis = 250, timeoutMillis = 1_000) }
         server = null
-        sessionManager.clearAll()
     }
 }

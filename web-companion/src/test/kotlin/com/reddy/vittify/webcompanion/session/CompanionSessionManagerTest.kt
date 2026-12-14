@@ -106,4 +106,17 @@ class CompanionSessionManagerTest {
         )
         assertTrue(res6 is AuthResult.RateLimited)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `createChallenge rejects unconfigured or cleared password`() {
+        manager.clearAll()
+        val clientPair = crypto.generateEphemeralEcKeyPair()
+        manager.createChallenge(
+            AuthChallengeRequest(
+                clientEphemeralPubKey = crypto.encodePublicKeyBase64(clientPair.public),
+                clientNonce = Base64.getEncoder().encodeToString(crypto.generateRandomBytes(16)),
+            ),
+            clientIp = "192.168.1.10",
+        )
+    }
 }
