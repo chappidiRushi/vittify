@@ -74,8 +74,6 @@ bugs/
 /bugs_features/
 /new_bugs_features/
 /logo/
-showcase/node_modules/
-showcase/dist/
 *.tsbuildinfo
 
 # Gradle daemon JVM properties (local IDE specific)
