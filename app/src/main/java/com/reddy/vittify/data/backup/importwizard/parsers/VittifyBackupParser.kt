@@ -146,7 +146,11 @@ class VittifyBackupParser @Inject constructor(
             val mappedToAccount = txn.toAccountId?.takeIf { it.isNotBlank() }?.let { accountMap[it] }
             ImportTransactionItem(
                 id = txn.id,
-                merchantName = txn.merchantName,
+                merchantName = ImportParserUtils.resolveImportedMerchantName(
+                    rawMerchant = txn.merchantName,
+                    subcategory = txn.subcategory,
+                    category = txn.category
+                ),
                 amount = txn.amount,
                 transactionType = txn.transactionType,
                 dateTime = txn.dateTime,

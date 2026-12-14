@@ -44,8 +44,11 @@ class BalanceUpdateProcessor @Inject constructor(
         }
 
         // Detect whether a rule changed the account from what the parser originally extracted.
-        val ruleChangedAccount = (effectiveBankName != parsedTransaction.bankName ||
-                 effectiveAccountLast4 != parsedTransaction.accountLast4)
+        val ruleChangedAccount = !accountBalanceRepository.matchesParsedAccount(
+            account = account,
+            parsedBankName = parsedTransaction.bankName,
+            parsedAccountLast4 = parsedTransaction.accountLast4
+        )
 
         val isFromCard = parsedTransaction.isFromCard && !ruleChangedAccount
 

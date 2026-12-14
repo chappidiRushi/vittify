@@ -132,6 +132,7 @@ class BackupRestoreOtherScenariosBugHuntTest {
     @Inject lateinit var accountBalanceRepository: AccountBalanceRepository
     @Inject lateinit var transactionRepository: TransactionRepository
     @Inject lateinit var budgetRepository: BudgetRepository
+    @Inject lateinit var dataSanitizationRepository: com.reddy.vittify.data.repository.DataSanitizationRepository
     @Inject lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject lateinit var p2pPreferences: P2pSyncPreferencesRepository
     @Inject lateinit var p2pSyncEngine: P2pSyncEngine
@@ -322,6 +323,133 @@ class BackupRestoreOtherScenariosBugHuntTest {
             "Restored Partner Dinner ownerId='${partnerRow?.ownerId}' (expected 'partner-device', currentDeviceId='my-device')"
         )
         assertEquals("Partner transaction ownerId must be preserved across Vittify restore", "partner-device", partnerRow?.ownerId)
+    }
+
+    @Test
+    fun importWizardVittify_crossDeviceBackupRestore_remapsForeignOwnerIdToCurrentDevice() = runBlocking {
+        // Export from original device ("85ec0c77-5f4a-4000-8000-000000000001")
+        val sourceDeviceId = "85ec0c77-5f4a-4000-8000-000000000001"
+        p2pPreferences.setDeviceId(sourceDeviceId)
+        val accId = "acc-cross-device-1"
+        database.accountBalanceDao().insertBalance(
+            AccountBalanceEntity(
+                id = accId,
+                bankName = "ICICI Bank",
+                accountLast4 = "3259",
+                balance = BigDecimal("436278.65"),
+                currency = "INR",
+                timestamp = LocalDateTime.now(),
+                ownerId = sourceDeviceId
+            )
+        )
+        database.transactionDao().insertTransaction(
+            TransactionEntity(
+                amount = BigDecimal("500.00"),
+                merchantName = "Swiggy",
+                category = "Food & Drinks",
+                transactionType = TransactionType.EXPENSE,
+                dateTime = LocalDateTime.now(),
+                accountId = accId,
+                fromAccount = "3259",
+                uuid = UUID.randomUUID().toString(),
+                ownerId = sourceDeviceId
+            )
+        )
+        database.transactionDao().insertTransaction(
+            TransactionEntity(
+                amount = BigDecimal("120.00"),
+                merchantName = "Miscellaneous",
+                category = "Food & Drinks",
+                subcategory = "Tea & Coffee",
+                transactionType = TransactionType.EXPENSE,
+                dateTime = LocalDateTime.now().minusHours(1),
+                accountId = accId,
+                fromAccount = "3259",
+                uuid = UUID.randomUUID().toString(),
+                ownerId = sourceDeviceId
+            )
+        )
+        database.transactionDao().insertTransaction(
+            TransactionEntity(
+                amount = BigDecimal("80.00"),
+                merchantName = "",
+                category = "Transport",
+                subcategory = null,
+                transactionType = TransactionType.EXPENSE,
+                dateTime = LocalDateTime.now().minusHours(2),
+                accountId = accId,
+                fromAccount = "3259",
+                uuid = UUID.randomUUID().toString(),
+                ownerId = sourceDeviceId
+            )
+        )
+        database.cardDao().insertCard(
+            CardEntity(
+                cardLast4 = "3259",
+                cardType = CardType.DEBIT,
+                bankName = "ICICI Bank",
+                accountLast4 = "3259",
+                ownerId = sourceDeviceId
+            )
+        )
+        database.subscriptionDao().insertSubscription(
+            SubscriptionEntity(
+                merchantName = "YouTube Premium",
+                amount = BigDecimal("149.00"),
+                billingCycle = "MONTHLY",
+                nextPaymentDate = LocalDate.now().plusDays(10),
+                category = "Entertainment",
+                state = SubscriptionState.ACTIVE,
+                ownerId = sourceDeviceId
+            )
+        )
+        database.budgetDao().insertBudget(
+            BudgetEntity(
+                name = "Monthly Budget",
+                amount = BigDecimal("20000.00"),
+                budgetType = BudgetType.EXPENSE,
+                periodType = BudgetPeriod.MONTHLY,
+                trackType = BudgetTrackType.ALL_TRANSACTIONS,
+                startDate = LocalDateTime.now().withDayOfMonth(1),
+                endDate = LocalDateTime.now().withDayOfMonth(1).plusMonths(1).minusDays(1),
+                month = LocalDate.now().monthValue,
+                year = LocalDate.now().year,
+                ownerId = sourceDeviceId
+            )
+        )
+        val exportRes = backupExporter.exportBackup(BackupConfiguration()) as ExportResult.Success
+        val zipFile = File(context.cacheDir, "cross_device_restore.zip").apply {
+            exportRes.file.copyTo(this, overwrite = true)
+        }
+
+        // Simulate restoring on a fresh emulator with a different device ID
+        clearAllTables()
+        val emulatorDeviceId = "emulator-device-999"
+        p2pPreferences.setDeviceId(emulatorDeviceId)
+
+        val vm = createImportWizardViewModel()
+        withContext(Dispatchers.Main) {
+            vm.selectSource(ImportSource.VITTIFY)
+            vm.parseSelectedFile(Uri.fromFile(zipFile))
+        }
+        waitUntilWizardNotParsing(vm)
+        withContext(Dispatchers.Main) { vm.executeImport() }
+        waitUntilWizardFinishesImport(vm)
+
+        val audit = dataSanitizationRepository.runFullAudit(
+            myDeviceId = emulatorDeviceId,
+            partnerUserId = null,
+            pairedDeviceIds = emptySet(),
+            hiddenAccountKeys = emptySet()
+        )
+        assertEquals("Foreign ownership issues must be 0 after cross-device restore", 0, audit.ownership.totalForeignCount)
+        assertEquals("Total ownership issues must be 0 after cross-device restore", 0, audit.ownership.totalIssuesCount)
+
+        val restoredTxns = database.transactionDao().getAllTransactions().first()
+        val miscMerchantTxn = restoredTxns.firstOrNull { it.amount.compareTo(BigDecimal("120.00")) == 0 }
+        val blankMerchantTxn = restoredTxns.firstOrNull { it.amount.compareTo(BigDecimal("80.00")) == 0 }
+        assertEquals("Tea & Coffee", miscMerchantTxn?.merchantName)
+        assertEquals("Transport", blankMerchantTxn?.merchantName)
     }
 
     // ---------------------------------------------------------------------------------------------

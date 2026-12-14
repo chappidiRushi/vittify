@@ -192,17 +192,16 @@ fun OnBoardingScreen(
                         )
                     }
                 } else null,
-                trailingAction = if (uiState.currentStep == 3 || uiState.currentStep == 6) {
+                trailingAction = if (uiState.currentStep == 3 || uiState.currentStep == 4 || uiState.currentStep == 6) {
                     {
                         VittifyChip(
                             label = stringResource(R.string.skip),
                             variant = VittifyChipVariant.Action,
                             compact = true,
                             onClick = {
-                                if (uiState.currentStep == 3) {
-                                    onBoardingViewModel.nextStep()
-                                } else {
-                                    onBoardingViewModel.finishOnboarding()
+                                when (uiState.currentStep) {
+                                    3, 4 -> onBoardingViewModel.nextStep()
+                                    else -> onBoardingViewModel.finishOnboarding()
                                 }
                             }
                         )
@@ -327,7 +326,8 @@ fun OnBoardingScreen(
                     onLast4Change = onBoardingViewModel::updateManualAccountLast4,
                     onCreditLimitChange = onBoardingViewModel::updateManualAccountCreditLimit,
                     onColorChange = onBoardingViewModel::updateSelectedAccountColor,
-                    onSaveAndContinue = onBoardingViewModel::saveManualAccount
+                    onSaveAndContinue = onBoardingViewModel::saveManualAccount,
+                    onSkip = onBoardingViewModel::nextStep
                 )
 
                 5 -> ProfileSetupStep(

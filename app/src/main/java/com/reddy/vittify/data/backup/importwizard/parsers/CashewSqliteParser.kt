@@ -314,11 +314,11 @@ class CashewSqliteParser @Inject constructor(
                     val categoryName = categoryMap[raw.categoryFk]?.name ?: "Other"
                     val subCategoryName = raw.subCategoryFk?.let { categoryMap[it]?.name }
 
-                    val merchantName = if (!raw.name.isNullOrBlank()) {
-                        raw.name
-                    } else {
-                        subCategoryName?.takeIf { it.isNotBlank() } ?: categoryName.takeIf { it.isNotBlank() } ?: "Transaction"
-                    }
+                    val merchantName = ImportParserUtils.resolveImportedMerchantName(
+                        rawMerchant = raw.name,
+                        subcategory = subCategoryName,
+                        category = categoryName
+                    )
 
                     val dateTime = try {
                         Instant.ofEpochSecond(raw.dateEpochSec)

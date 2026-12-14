@@ -110,11 +110,11 @@ class CsvImportParser @Inject constructor(
                     }
                     val descStr = descCol?.let { row.getOrNull(it)?.trim() }?.takeIf { it.isNotBlank() }
 
-                    val merchant = if (rawMerchant.isNotBlank()) {
-                        rawMerchant
-                    } else {
-                        subcatStr?.takeIf { it.isNotBlank() } ?: catStr.ifBlank { "Transaction" }
-                    }
+                    val merchant = ImportParserUtils.resolveImportedMerchantName(
+                        rawMerchant = rawMerchant,
+                        subcategory = subcatStr,
+                        category = catStr
+                    )
 
                     val amount = try {
                         BigDecimal(amountStr).abs()
