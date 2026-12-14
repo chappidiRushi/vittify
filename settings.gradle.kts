@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 rootProject.name = "vittify-beta"
 include(":app")
 include(":parser-core")
+include(":web-companion")
