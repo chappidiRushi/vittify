@@ -86,7 +86,7 @@ class WebCompanionService : Service() {
                 "Web Companion",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "Shows when local Wi-Fi access is active for vittify.in/web"
+                description = "Shows when Vittify Web is active on local Wi-Fi"
             }
             manager.createNotificationChannel(channel)
         }

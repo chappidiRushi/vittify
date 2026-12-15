@@ -146,7 +146,7 @@ fun WebCompanionScreen(
                         )
                     }
                     Text(
-                        text = "Open vittify.in/web on your computer over the same Wi-Fi network. All requests are end-to-end encrypted.",
+                        text = "Open the address below in any browser on the same Wi-Fi network. No certificate warning—all payloads stay end-to-end encrypted.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -167,14 +167,14 @@ fun WebCompanionScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
 
+                                val browserUrl = "http://${state.hostIp}:${state.port}"
                                 CredentialCopyRow(
-                                    label = "Web Portal",
-                                    value = "https://vittify.in/web",
+                                    label = "Open in Browser",
+                                    value = browserUrl,
                                     icon = Icons.Rounded.Language,
-                                    monospace = false,
                                     onCopy = {
-                                        clipboard.setText(AnnotatedString("https://vittify.in/web"))
-                                        viewModel.notifyCopied("Portal URL")
+                                        clipboard.setText(AnnotatedString(browserUrl))
+                                        viewModel.notifyCopied("Browser URL")
                                     },
                                 )
 
@@ -341,8 +341,10 @@ fun WebCompanionScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         if (uiState.connectedClients.isEmpty()) {
+                            val running = uiState.serverState as? WebCompanionServerState.Running
+                            val hintUrl = running?.let { "http://${it.hostIp}:${it.port}" } ?: "the browser URL above"
                             Text(
-                                text = "Waiting for your browser to pair from vittify.in/web.",
+                                text = "Open $hintUrl in your browser and enter the pairing password.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

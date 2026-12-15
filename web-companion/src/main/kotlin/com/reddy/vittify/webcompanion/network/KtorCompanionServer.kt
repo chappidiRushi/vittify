@@ -1,29 +1,32 @@
 package com.reddy.vittify.webcompanion.network
 
+import android.content.Context
 import com.reddy.vittify.webcompanion.contract.WebCompanionGateway
-import com.reddy.vittify.webcompanion.crypto.SelfSignedCertGenerator
 import com.reddy.vittify.webcompanion.session.AuthResult
 import com.reddy.vittify.webcompanion.session.CompanionSessionManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.ktor.http.CacheControl
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
-import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.ApplicationCallPipeline
 import io.ktor.server.application.call
 import io.ktor.server.application.install
 import io.ktor.server.engine.EmbeddedServer
+import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
-import io.ktor.server.engine.sslConnector
 import io.ktor.server.netty.Netty
 import io.ktor.server.netty.NettyApplicationEngine
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.origin
+import io.ktor.server.request.path
 import io.ktor.server.request.receive
+import io.ktor.server.response.cacheControl
 import io.ktor.server.response.respond
-import io.ktor.server.response.respondText
+import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
@@ -34,17 +37,19 @@ import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.serialization.json.Json
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Embedded Ktor Netty TLS + WebSocket server bound strictly to the local Wi-Fi IPv4 interface.
- * Provides generic auth, encrypted envelope transport, and live session WebSocket channels.
+ * Embedded Ktor Netty HTTP + WebSocket server bound strictly to the local Wi-Fi IPv4 interface.
+ * Serves the bundled React web application directly from Android assets (`assets/web/`)
+ * and exchanges all sensitive session/financial payloads over AES-256-GCM envelopes.
  */
 @Singleton
 class KtorCompanionServer @Inject constructor(
-    private val certGenerator: SelfSignedCertGenerator,
+    @param:ApplicationContext private val context: Context,
     private val networkGuard: LanNetworkGuard,
     private val sessionManager: CompanionSessionManager,
     private val gateway: WebCompanionGateway,
@@ -65,17 +70,10 @@ class KtorCompanionServer @Inject constructor(
     ) {
         stop()
 
-        val tls = certGenerator.generateForLanIp(lanInfo.ipv4Address)
-
         val engine = embeddedServer(
             Netty,
             configure = {
-                sslConnector(
-                    keyStore = tls.keyStore,
-                    keyAlias = tls.alias,
-                    keyStorePassword = { tls.password },
-                    privateKeyPassword = { tls.password },
-                ) {
+                connector {
                     host = lanInfo.hostAddress
                     this.port = port
                 }
@@ -87,12 +85,10 @@ class KtorCompanionServer @Inject constructor(
 
             install(WebSockets)
 
+            // Keep dev-server CORS support for Vite local dev; production UI is same-origin.
             install(CORS) {
-                allowHost("vittify.in", schemes = listOf("https"))
-                allowHost("www.vittify.in", schemes = listOf("https"))
                 allowHost("localhost:5173", schemes = listOf("http", "https"))
                 allowHost("127.0.0.1:5173", schemes = listOf("http", "https"))
-                allowHost("localhost:4173", schemes = listOf("http", "https"))
                 allowMethod(HttpMethod.Options)
                 allowMethod(HttpMethod.Get)
                 allowMethod(HttpMethod.Post)
@@ -101,12 +97,9 @@ class KtorCompanionServer @Inject constructor(
                 allowHeader(HttpHeaders.ContentType)
                 allowHeader(HttpHeaders.Authorization)
                 allowHeader("X-Vittify-Session")
-                allowHeader("Access-Control-Request-Private-Network")
             }
 
-            // Support Chromium Private Network Access (HTTPS origin -> private LAN IP)
             intercept(ApplicationCallPipeline.Plugins) {
-                call.response.headers.append("Access-Control-Allow-Private-Network", "true")
                 val remoteIp = call.request.origin.remoteAddress
                 if (!networkGuard.isAllowedLanClient(remoteIp, lanInfo)) {
                     call.respond(
@@ -118,24 +111,6 @@ class KtorCompanionServer @Inject constructor(
             }
 
             routing {
-                get("/trust") {
-                    call.respondText(
-                        """
-                        <!doctype html>
-                        <html lang="en">
-                        <head><meta charset="utf-8"><title>Vittify Phone Trusted</title></head>
-                        <body style="font-family:system-ui;background:#0b0b0f;color:#f4f4f8;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;">
-                          <div style="max-width:440px;background:#12121a;padding:28px;border-radius:24px;">
-                            <h1 style="margin:0 0 12px;font-size:20px;">Phone certificate trusted</h1>
-                            <p style="margin:0;color:#b0b0c6;line-height:1.5;">You can close this tab and return to <strong>vittify.in/web</strong> to finish connecting.</p>
-                          </div>
-                        </body>
-                        </html>
-                        """.trimIndent(),
-                        ContentType.Text.Html,
-                    )
-                }
-
                 get("/api/v1/health") {
                     onActivity()
                     call.respond(
@@ -274,6 +249,47 @@ class KtorCompanionServer @Inject constructor(
                         activeSockets.remove(sid)
                     }
                 }
+
+                // Serve bundled Vite React SPA from assets/web/
+                get("{...}") {
+                    val requestPath = call.request.path().trimStart('/')
+                    if (requestPath.startsWith("api/")) {
+                        return@get call.respond(
+                            HttpStatusCode.NotFound,
+                            ApiErrorResponse("NOT_FOUND", "Endpoint not found."),
+                        )
+                    }
+
+                    val safePath = sanitizeAssetPath(requestPath)
+                    val assetPath = if (safePath.isNullOrEmpty()) "web/index.html" else "web/$safePath"
+                    val bytes = readAssetBytes(assetPath)
+                    if (bytes != null) {
+                        val contentType = contentTypeFor(assetPath)
+                        if (assetPath.startsWith("web/assets/")) {
+                            call.response.cacheControl(CacheControl.MaxAge(maxAgeSeconds = 31_536_000))
+                        } else {
+                            call.response.cacheControl(CacheControl.NoCache(null))
+                        }
+                        call.respondBytes(bytes, contentType)
+                        return@get
+                    }
+
+                    // SPA fallback for client routes (avoid falling back for missing asset files)
+                    if (!safePath.isNullOrEmpty() && safePath.substringAfterLast('/').contains('.')) {
+                        return@get call.respond(HttpStatusCode.NotFound)
+                    }
+
+                    val indexBytes = readAssetBytes("web/index.html")
+                    if (indexBytes != null) {
+                        call.response.cacheControl(CacheControl.NoCache(null))
+                        call.respondBytes(indexBytes, ContentType.Text.Html)
+                    } else {
+                        call.respond(
+                            HttpStatusCode.ServiceUnavailable,
+                            ApiErrorResponse("WEB_UI_MISSING", "Web companion UI assets are not bundled."),
+                        )
+                    }
+                }
             }
         }
 
@@ -294,5 +310,33 @@ class KtorCompanionServer @Inject constructor(
         activeSockets.clear()
         runCatching { server?.stop(gracePeriodMillis = 250, timeoutMillis = 1_000) }
         server = null
+    }
+
+    private fun sanitizeAssetPath(rawPath: String): String? {
+        if (rawPath.isBlank()) return ""
+        val segments = rawPath.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." || it.contains('\\') }) return null
+        return segments.joinToString("/")
+    }
+
+    private fun readAssetBytes(assetPath: String): ByteArray? = try {
+        context.assets.open(assetPath).use { it.readBytes() }
+    } catch (_: IOException) {
+        null
+    }
+
+    private fun contentTypeFor(path: String): ContentType = when (path.substringAfterLast('.', "").lowercase()) {
+        "html" -> ContentType.Text.Html
+        "js", "mjs" -> ContentType.Application.JavaScript
+        "css" -> ContentType.Text.CSS
+        "json" -> ContentType.Application.Json
+        "svg" -> ContentType.Image.SVG
+        "png" -> ContentType.Image.PNG
+        "jpg", "jpeg" -> ContentType.Image.JPEG
+        "webp" -> ContentType("image", "webp")
+        "woff" -> ContentType("font", "woff")
+        "woff2" -> ContentType("font", "woff2")
+        "ico" -> ContentType("image", "x-icon")
+        else -> ContentType.Application.OctetStream
     }
 }
