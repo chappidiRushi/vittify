@@ -139,6 +139,7 @@ object SettingsDeepLink {
             "rules" -> Rules
             "couple-tracker" -> CoupleTracker
             "p2p-sync" -> P2pDeviceSync
+            "web-companion" -> WebCompanion
             "webhooks" -> Webhooks
             "pdf-report" -> PdfReport
             "archived-transactions" -> ManageArchivedTransactions

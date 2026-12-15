@@ -38,6 +38,7 @@ import com.reddy.vittify.presentation.navigation.SyncSms
 import com.reddy.vittify.presentation.navigation.TermsOfService
 import com.reddy.vittify.presentation.navigation.TransactionSettings
 import com.reddy.vittify.presentation.navigation.UnrecognizedSms
+import com.reddy.vittify.presentation.navigation.WebCompanion
 import com.reddy.vittify.presentation.navigation.WebhookEditor
 import com.reddy.vittify.presentation.navigation.Webhooks
 import com.reddy.vittify.presentation.navigation.safeNavigate
@@ -70,6 +71,7 @@ import com.reddy.vittify.presentation.ui.features.settings.webhooks.WebhookEdito
 import com.reddy.vittify.presentation.ui.features.settings.webhooks.WebhooksScreen
 import com.reddy.vittify.presentation.ui.features.sync.SyncSmsScreen
 import com.reddy.vittify.presentation.ui.features.sync.p2p.P2pSyncScreen
+import com.reddy.vittify.webcompanion.ui.WebCompanionScreen
 
 fun NavGraphBuilder.settingsNavGraph(
     navController: NavHostController
@@ -91,6 +93,7 @@ fun NavGraphBuilder.settingsNavGraph(
             onNavigateToBudgets = { navController.safeNavigate(Budgets()) },
             onNavigateToDataPrivacy = { navController.safeNavigate(DataPrivacy()) },
             onNavigateToCloudBackup = { navController.safeNavigate(CloudBackup()) },
+            onNavigateToWebCompanion = { navController.safeNavigate(WebCompanion) },
             onNavigateToP2pSync = { navController.safeNavigate(P2pDeviceSync) },
             onNavigateToCoupleTracker = { navController.safeNavigate(CoupleTracker) },
             onNavigateToAbout = { navController.safeNavigate(About) },
@@ -217,6 +220,7 @@ fun NavGraphBuilder.settingsNavGraph(
 
     slideComposable<P2pDeviceSync> { P2pSyncScreen(onNavigateBack = { navController.safePopBackStack() }) }
     slideComposable<CoupleTracker> { CoupleTrackerScreen(onNavigateBack = { navController.safePopBackStack() }) }
+    slideComposable<WebCompanion> { WebCompanionScreen(onNavigateBack = { navController.safePopBackStack() }) }
 
     slideComposable<DeveloperOptions> {
         DeveloperScreen(
