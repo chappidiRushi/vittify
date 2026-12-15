@@ -1,9 +1,9 @@
 @import "tailwindcss";
+@import "./theme/fonts.css";
 
 @layer base {
   :root {
-    color-scheme: dark;
-
+    /* Active Theme Defaults: Catppuccin Macchiato Dark */
     --surface-canvas: #0B0B0F;
     --surface-low: #12121A;
     --surface-container: #181824;
@@ -13,120 +13,428 @@
     --text-primary: #F4F4F8;
     --text-secondary: #B0B0C6;
     --text-muted: #9898B0;
+    --text-on-accent: #0B0B0F;
 
-    --accent-coral: #FF7A7A;
-    --accent-mint: #34D399;
-    --accent-lavender: #B79EFF;
-    --accent-amber: #FBBF24;
-    --accent-teal: #2DD4BF;
+    --accent-primary: #B79EFF;
+    --accent-primary-hover: #C6B2FF;
+    --accent-secondary: #2DD4BF;
+    --border-hairline: rgba(255, 255, 255, 0.10);
+    --border-focus-ring: #B79EFF;
+    --divider-subtle: rgba(255, 255, 255, 0.10);
 
-    --divider-subtle: rgba(255, 255, 255, 0.1);
+    --financial-income: #34D399;
+    --financial-expense: #FF7A7A;
+    --financial-transfer: #B79EFF;
+    --financial-investment: #2DD4BF;
+    --financial-credit: #FBBF24;
 
-    --surface-ground: #0B0B0F;
-    --surface-section: #12121A;
-    --surface-card: #12121A;
-    --surface-overlay: #181824;
-    --surface-border: rgba(255, 255, 255, 0.1);
-    --text-color: #F4F4F8;
-    --text-color-secondary: #B0B0C6;
-    --primary-color: #B79EFF;
-    --primary-color-text: #0B0B0F;
-  }
+    --accent-lavender: var(--accent-primary);
+    --accent-mint: var(--financial-income);
+    --accent-coral: var(--financial-expense);
+    --accent-amber: var(--financial-credit);
+    --accent-teal: var(--financial-investment);
 
-  * {
-    box-sizing: border-box;
-    -webkit-font-smoothing: antialiased;
+    --font-sans: 'SN Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    /* Layout & Geometry Tokens */
+    --space-none: 0px;
+    --space-segmented-gap: 3px;
+    --space-micro: 4px;
+    --space-tight: 8px;
+    --space-compact: 12px;
+    --space-standard: 16px;
+    --space-comfortable: 20px;
+    --space-section: 24px;
+    --space-expressive: 28px;
+    --space-hero: 32px;
+    --space-huge: 48px;
+
+    --radius-xs: 4px;
+    --radius-small: 8px;
+    --radius-badge: 14px;
+    --radius-input: 16px;
+    --radius-button: 18px;
+    --radius-large: 24px;
+    --radius-platter: 28px;
+    --radius-sheet: 32px;
+    --radius-pill: 9999px;
+
+    --size-min-touch: 48px;
+    --size-btn-compact: 40px;
+    --size-btn-medium: 48px;
+    --size-input-height: 52px;
+    --size-badge: 44px;
+    --size-rail-collapsed: 76px;
+    --size-rail-expanded: 240px;
+
+    --shadow-subtle: 0 2px 6px rgba(0, 0, 0, 0.24);
+    --shadow-standard: 0 6px 18px rgba(0, 0, 0, 0.34);
+    --shadow-modal: 0 18px 44px -4px rgba(0, 0, 0, 0.56);
+    --glow-live-ws: 0 0 12px 1px rgba(52, 211, 153, 0.28);
+
+    --scrollbar-track: #12121A;
+    --scrollbar-thumb: #2D2D42;
+
+    color-scheme: dark light;
+    accent-color: var(--accent-primary);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   }
 
   body {
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: var(--font-sans);
     background-color: var(--surface-canvas);
     color: var(--text-primary);
     min-height: 100dvh;
     margin: 0;
+    -webkit-font-smoothing: antialiased;
   }
 
-  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 3px solid var(--accent-lavender);
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid var(--border-focus-ring);
     outline-offset: 3px;
   }
 }
 
-.vittify-input.p-inputtext {
-  min-height: 3rem;
-  border-radius: 16px;
-  border: 1px solid var(--divider-subtle);
-  background: var(--surface-high);
-  color: var(--text-primary);
-  padding: 0.75rem 1rem;
-  font-size: 0.9375rem;
-}
-.vittify-input.p-inputtext::placeholder {
-  color: var(--text-muted);
-}
-.vittify-input.p-inputtext:enabled:focus {
-  border-color: var(--accent-lavender);
-  box-shadow: none;
+/* Legacy scrollbar fallback for engines without scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
 }
 
-.p-password.p-inputwrapper {
-  display: flex;
-  width: 100%;
-}
-.p-password .p-input-icon-right,
-.p-password .p-icon-field {
-  width: 100%;
-}
-.p-password .p-password-input {
-  width: 100%;
-  padding-right: 2.75rem;
-}
-.p-password .p-input-icon {
-  color: var(--text-secondary);
+@layer components {
+  .v-squircle {
+    corner-shape: squircle;
+  }
+
+  /* Visually hidden utility (visible when focused, e.g. skip links) */
+  .v-visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  /* Figma Typography Scale */
+  .v-type-display {
+    font-family: var(--font-sans);
+    font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+    line-height: 1.16;
+    letter-spacing: -0.022em;
+    font-weight: 800;
+  }
+
+  .v-type-h1 {
+    font-family: var(--font-sans);
+    font-size: clamp(1.375rem, 2vw, 1.75rem);
+    line-height: 1.21;
+    letter-spacing: -0.018em;
+    font-weight: 800;
+  }
+
+  .v-type-h2 {
+    font-family: var(--font-sans);
+    font-size: 1.25rem;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    font-weight: 700;
+  }
+
+  .v-type-title-card {
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.375;
+    font-weight: 700;
+  }
+
+  .v-type-title-row {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.43;
+    font-weight: 600;
+  }
+
+  .v-type-body {
+    font-family: var(--font-sans);
+    font-size: 0.875rem;
+    line-height: 1.43;
+    font-weight: 400;
+  }
+
+  .v-type-compact {
+    font-family: var(--font-sans);
+    font-size: 0.8125rem;
+    line-height: 1.38;
+    font-weight: 400;
+  }
+
+  .v-type-pill {
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1.33;
+    letter-spacing: 0.016em;
+    font-weight: 600;
+  }
+
+  .v-type-caption {
+    font-family: var(--font-sans);
+    font-size: 0.6875rem;
+    line-height: 1.36;
+    letter-spacing: 0.025em;
+    font-weight: 500;
+  }
+
+  .v-type-money-hero {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(1.625rem, 2.5vw, 2rem);
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+    font-weight: 700;
+  }
+
+  .v-type-money-row {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9375rem;
+    line-height: 1.33;
+    letter-spacing: -0.012em;
+    font-weight: 700;
+  }
+
+  .v-type-keycap {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.27;
+    letter-spacing: 0.018em;
+    font-weight: 600;
+  }
+
+  /* Native <dialog> Modal Architecture */
+  dialog.v-dialog {
+    margin: auto;
+    max-height: min(90dvh, 760px);
+    max-width: min(92vw, var(--v-dialog-max-width, 540px));
+    width: 100%;
+    border: 1px solid var(--border-hairline);
+    border-radius: var(--radius-platter);
+    background-color: var(--surface-low);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-modal);
+    padding: 0;
+    overflow: hidden;
+  }
+
+  dialog.v-dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.v-dialog::backdrop {
+    background: rgba(5, 5, 10, 0.72);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  dialog.v-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Surface & PrimeReact Theme Bridge */
+  .vittify-input.p-inputtext {
+    min-height: var(--size-input-height);
+    border-radius: var(--radius-input);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-high);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    padding: 0.75rem 0.875rem;
+    font-size: max(1rem, 0.9375rem);
+  }
+
+  .vittify-input.p-inputtext::placeholder {
+    color: var(--text-muted);
+  }
+
+  .vittify-input.p-inputtext:enabled:focus {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 1px var(--accent-primary);
+  }
+
+  .vittify-input.p-inputtext[aria-invalid='true'] {
+    border-color: var(--financial-expense);
+    box-shadow: 0 0 0 1px var(--financial-expense);
+  }
+
+  .p-password.p-inputwrapper {
+    display: flex;
+    width: 100%;
+  }
+
+  .p-password .p-input-icon-right,
+  .p-password .p-icon-field {
+    width: 100%;
+  }
+
+  .p-password .p-password-input {
+    width: 100%;
+    padding-right: 3rem;
+  }
+
+  .p-password .p-input-icon {
+    color: var(--text-secondary);
+  }
+
+  .vittify-select.p-dropdown {
+    min-height: var(--size-input-height);
+    border-radius: var(--radius-input);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-high);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+  }
+
+  .vittify-select.p-dropdown:not(.p-disabled).p-focus {
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 1px var(--accent-primary);
+  }
+
+  .vittify-select.p-dropdown .p-dropdown-label {
+    color: var(--text-primary);
+    padding-inline: 0.875rem;
+    display: flex;
+    align-items: center;
+  }
+
+  .p-dropdown-panel {
+    border-radius: var(--radius-input);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-container);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-modal);
+  }
+
+  .p-dropdown-panel .p-dropdown-items .p-dropdown-item {
+    color: var(--text-primary);
+    border-radius: var(--radius-small);
+    margin: 0.125rem 0.375rem;
+  }
+
+  .p-dropdown-panel .p-dropdown-items .p-dropdown-item.p-highlight {
+    background: color-mix(in oklab, var(--accent-primary) 18%, transparent);
+    color: var(--accent-primary);
+  }
+
+  .p-dropdown-panel .p-dropdown-items .p-dropdown-item:not(.p-highlight):not(.p-disabled):hover {
+    background: var(--surface-high);
+    color: var(--text-primary);
+  }
+
+  /* PrimeReact DataTable bridge */
+  .vittify-datatable.p-datatable {
+    font-family: var(--font-sans);
+  }
+
+  .vittify-datatable .p-datatable-wrapper {
+    border-radius: var(--radius-large);
+    border: 1px solid var(--border-hairline);
+    background: var(--surface-low);
+    overflow: hidden;
+  }
+
+  .vittify-datatable .p-datatable-thead > tr > th {
+    background: var(--surface-container);
+    color: var(--text-muted);
+    border-color: var(--border-hairline);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.875rem 1rem;
+  }
+
+  .vittify-datatable .p-datatable-tbody > tr {
+    background: var(--surface-low);
+    color: var(--text-primary);
+  }
+
+  .vittify-datatable .p-datatable-tbody > tr > td {
+    border-color: var(--border-hairline);
+    padding: 0.875rem 1rem;
+  }
+
+  .vittify-datatable .p-datatable-tbody > tr:hover {
+    background: var(--surface-high);
+  }
+
+  .vittify-datatable .p-datatable-tbody > tr.p-highlight {
+    background: color-mix(in oklab, var(--accent-primary) 14%, var(--surface-high));
+  }
 }
 
-.vittify-tabview .p-tabview-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  border: 0;
-  background: transparent;
-  padding-bottom: 1rem;
-}
-.vittify-tabview .p-tabview-nav li .p-tabview-nav-link {
-  min-height: 2.75rem;
-  border-radius: 9999px;
-  border: 0;
-  background: var(--surface-container);
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 600;
-  padding: 0.5rem 1rem;
-}
-.vittify-tabview .p-tabview-nav li.p-highlight .p-tabview-nav-link {
-  background: var(--accent-lavender);
-  color: #0B0B0F;
-}
-.vittify-tabview .p-tabview-ink-bar {
-  display: none;
-}
-.vittify-tabview .p-tabview-panels {
-  border: 0;
-  background: transparent;
-  padding: 0;
-}
-
+/* Reduced-motion-safe GPU micro-interactions */
 @media (prefers-reduced-motion: no-preference) {
   .v-tactile {
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease,
+      border-color 150ms ease, opacity 150ms ease;
   }
-  .v-tactile:active {
+  .v-tactile:active:not(:disabled):not([aria-disabled='true']) {
     transform: scale(0.97);
+  }
+  .v-live-pulse {
+    animation: vittify-ws-pulse 900ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+  }
+  .v-skeleton-shimmer {
+    animation: vittify-shimmer 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes vittify-ws-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--financial-income) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+@keyframes vittify-shimmer {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.9;
   }
 }
 
 @media (forced-colors: active) {
-  .v-surface-card {
+  .v-surface-card,
+  dialog.v-dialog,
+  .vittify-datatable .p-datatable-wrapper {
     border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+  .v-status-pill,
+  .v-keycap {
+    border: 1px solid ButtonBorder;
+  }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid Highlight;
   }
 }

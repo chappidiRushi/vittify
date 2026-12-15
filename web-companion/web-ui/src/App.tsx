@@ -1,8 +1,18 @@
+import { useEffect, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PrimeReactProvider } from 'primereact/api'
-import { CompanionShell } from './components/CompanionShell'
-import { ConnectionForm } from './components/ConnectionForm'
+import { ToastProvider } from './components/overlays/ToastHost'
+import { AppShell } from './components/shell/AppShell'
+import { AccountsPage } from './pages/AccountsPage'
+import { BudgetsPage } from './pages/BudgetsPage'
+import { HomePage } from './pages/HomePage'
+import { PairingPage } from './pages/PairingPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { ShortcutsPage } from './pages/ShortcutsPage'
+import { TransactionsPage } from './pages/TransactionsPage'
 import { CompanionProvider, useCompanion } from './state/CompanionProvider'
+import type { AppRouteId } from './theme/settingsStore'
+import { ThemeProvider, useVittifyTheme } from './theme/ThemeProvider'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -13,28 +23,34 @@ const queryClient = new QueryClient({
   },
 })
 
-function CompanionWorkspace() {
+function CompanionRouter() {
   const { phase } = useCompanion()
-  return (
-    <div className="min-h-dvh flex flex-col bg-[var(--surface-canvas)] text-[var(--text-primary)]">
-      <header className="border-b border-[var(--divider-subtle)] bg-[var(--surface-canvas)]/90 px-4 py-3.5 sm:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-lavender)] text-sm font-black text-[#0B0B0F]">
-              V
-            </span>
-            <span className="text-base font-extrabold tracking-tight">Vittify Web</span>
-          </div>
-          <span className="rounded-full bg-[var(--surface-container)] px-3 py-1 text-xs font-semibold text-[var(--text-secondary)]">
-            Local Wi-Fi Companion
-          </span>
-        </div>
-      </header>
+  const { settings } = useVittifyTheme()
+  const [route, setRoute] = useState<AppRouteId>(settings.defaultRoute)
+  const prevPhaseRef = useRef(phase)
+  const defaultRouteRef = useRef(settings.defaultRoute)
+  defaultRouteRef.current = settings.defaultRoute
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-10 sm:px-6 lg:py-14">
-        {phase === 'connected' ? <CompanionShell /> : <ConnectionForm />}
-      </main>
-    </div>
+  useEffect(() => {
+    if (prevPhaseRef.current !== 'connected' && phase === 'connected') {
+      setRoute(defaultRouteRef.current)
+    }
+    prevPhaseRef.current = phase
+  }, [phase])
+
+  if (phase !== 'connected') {
+    return <PairingPage />
+  }
+
+  return (
+    <AppShell activeRoute={route} onNavigate={setRoute}>
+      {route === 'home' && <HomePage onNavigate={setRoute} />}
+      {route === 'transactions' && <TransactionsPage onNavigate={setRoute} />}
+      {route === 'accounts' && <AccountsPage onNavigate={setRoute} />}
+      {route === 'budgets' && <BudgetsPage onNavigate={setRoute} />}
+      {route === 'shortcuts' && <ShortcutsPage />}
+      {route === 'settings' && <SettingsPage />}
+    </AppShell>
   )
 }
 
@@ -42,9 +58,13 @@ export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <PrimeReactProvider value={{ ripple: true }}>
-        <CompanionProvider>
-          <CompanionWorkspace />
-        </CompanionProvider>
+        <ThemeProvider>
+          <ToastProvider>
+            <CompanionProvider>
+              <CompanionRouter />
+            </CompanionProvider>
+          </ToastProvider>
+        </ThemeProvider>
       </PrimeReactProvider>
     </QueryClientProvider>
   )

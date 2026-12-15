@@ -1,23 +1,19 @@
-# Vittify
+# Vittify Engineering & Design Guide
 
-Vittify is a minimalist, AI-powered Android expense tracker. It reads transaction SMS on-device, automatically categorizes them, and presents spending as a simple, delightful financial timeline. It now features optional Gemini AI integration for natural language queries.
+**Vittify** is a privacy-first, offline-first Android expense tracker. It parses bank SMS and push notifications on-device, supports receipt scanning and PDF/spreadsheet imports, offers optional bring-your-own-key Gemini AI and local NLP Quick Add, syncs privately across devices (Couple P2P Sync, Encrypted Cloud Backup, and an end-to-end encrypted Local Wi-Fi Web Companion), and presents personal finances in a calm, tactile **Material 3 Expressive** interface.
 
-The product should feel like:
-
-> **A tiny, smart financial companion that makes tracking money surprisingly delightful.**
-
-The design philosophy is **Material 3 Expressive** — tactile, tonal, playful, calm, highly scannable, accessible, and intentionally restrained.
+> **Product Essence:** A tiny, smart financial companion that makes tracking money surprisingly delightful.
 
 ---
 
-# 1. Product Principles
+# 1. Product Principles & Vittify UI Law
 
-Vittify follows these principles in priority order:
+Vittify follows these principles in strict priority order:
 
 1. **Clear first. Delightful second.**
 2. **Fast and lightweight.**
 3. **Financial information must be immediately understandable.**
-4. **Expressiveness should communicate hierarchy, interaction, or feedback — never decorative noise.**
+4. **Expressiveness communicates hierarchy, interaction, or feedback — never decorative noise.**
 5. **Consistency over novelty.**
 6. **Accessibility over aesthetics.**
 7. **Meaning over color.**
@@ -25,1668 +21,400 @@ Vittify follows these principles in priority order:
 9. **Tonal surfaces over borders.**
 10. **Prefer simple interactions over complicated workflows.**
 
-A useful rule:
-
-> If everything is expressive, nothing is expressive.
-
-Expressive components should therefore be surrounded by calm, quiet UI.
-
----
-
-# 2. Architecture & Engineering Standards
-
-## Architecture
-
-Use:
-
-* MVVM
-* Clean Architecture
-* UDF / Unidirectional Data Flow
-* Jetpack Compose
-* Material 3 Expressive
-* Hilt
-* Room
-* WorkManager
-* StateFlow
-
-Architecture:
-
-```text
-UI
- ↓
-ViewModel
- ↓
-Use Case
- ↓
-Repository
- ↓
-Data Source
-```
-
-### UI
-
-Responsible for:
-
-* Rendering immutable UI state
-* Collecting StateFlow
-* Emitting user intents
-* Navigation
-* Animations
-* Accessibility semantics
-
-UI must NOT contain:
-
-* Business logic
-* Database operations
-* SMS parsing
-* Financial calculations
-* Repository calls
-* Complex state transformations
-
-### Domain
-
-Contains:
-
-* Business rules
-* Use cases
-* Financial calculations
-* Categorization logic
-* Transaction classification
-* Validation rules
-
-Domain code must remain independent of Android UI.
-
-### Data
-
-Contains:
-
-* Room
-* DAOs
-* Entities
-* Repositories
-* SMS data sources
-* Preferences
-* Parser integration
-
----
-
-# 3. Parser Architecture
-
-All bank parsing belongs in:
-
-```text
-parser-core/src/main/kotlin/com/vittify/parser/core/bank/
-```
-
-Bank parsers:
-
-* Extend `BankParser`
-* Implement bank identification
-* Parse transaction SMS
-* Return `ParsedTransaction`
-* Register in `BankParserFactory`
-
-The main application maps parser models into Room entities.
-
-Follow:
-
-```text
-docs/parser-test-standards.md
-```
-
-Do not move bank parsing logic into UI or application modules.
-
----
-
-# 4. Coding Standards
-
-Use idiomatic Kotlin.
-
-Prefer:
-
-* Small composables
-* Immutable UI state
-* `StateFlow`
-* Sealed classes/interfaces for UI states where appropriate
-* Explicit state ownership
-* Reusable components
-* Named design tokens
-* Composition over duplication
-
-Avoid:
-
-* God composables
-* Deeply nested composables
-* Magic numbers
-* Hardcoded colors
-* Hardcoded typography
-* Hardcoded spacing
-* Business logic inside composables
-* Duplicate UI implementations
-* Unnecessary abstractions
-
-## Important
-
-Do not create arbitrary design values.
-
-Avoid:
-
-```kotlin
-padding(13.dp)
-RoundedCornerShape(21.dp)
-```
-
-Prefer:
-
-```kotlin
-VittifySpacing.standard
-VittifyShapes.hero
-```
-
-Every repeated design value should eventually become a token.
-
----
-
-# 6. Material 3 Expressive Design System
-
-## 6.1 General Philosophy
-
-Vittify uses Material 3 Expressive with:
-
-* Generous squircle geometry
-* Tonal surfaces
-* Spring physics
-* Tactile interactions
-* Expressive typography
-* Strong monetary hierarchy
-* Restrained semantic colors
-* Rich but purposeful haptics
-* Accessible touch targets
-
-The interface should feel physical without becoming cartoonish.
-
----
-
-# 7. Design Token Architecture
-
-The design system must have a centralized token layer.
-
-```text
-Foundation
-├── Color tokens
-├── Typography tokens
-├── Shape tokens
-├── Spacing tokens
-├── Elevation tokens
-├── Motion tokens
-├── Icon tokens
-└── Component tokens
-```
-
-Screens should consume these tokens rather than inventing their own values.
-
----
-
-# 8. Spacing System
-
-Use a consistent spacing scale.
-
-```text
-4dp   Micro
-8dp   Tight
-12dp  Compact
-16dp  Standard
-20dp  Comfortable
-24dp  Section
-28dp  Expressive
-32dp  Hero
-```
-
-Do not introduce one-off spacing values unless there is a documented design reason.
-
----
-
-# 9. Color Architecture
-
-Never use arbitrary hardcoded colors.
-
-Use Material 3 semantic color roles.
-
-## Tonal Surface Hierarchy
-
-### `surfaceContainerLowest`
-
-Use for:
-
-* Recessed wells
-* Deep canvas
-* AMOLED base
-* Very low emphasis backgrounds
-
-### `surfaceContainerLow`
-
-Use for:
-
-* Default screen background
-* Primary canvas
-
-### `surfaceContainer`
-
-Use for:
-
-* Cards
-* Modular widgets
-* Grouped platters
-* Main content islands
-
-### `surfaceContainerHigh`
-
-Use for:
-
-* Inputs
-* Search bars
-* Interactive surfaces
-* Highlighted states
-* Switch tracks
-
-### `surfaceContainerHighest`
-
-Use for:
-
-* Dialogs
-* Bottom sheets
-* Elevated pills
-* Strongly elevated interactive surfaces
-
----
-
-# 10. Dynamic & Curated Themes
-
-Support:
-
-* Dynamic Monet theming on Android 12+
-* Curated expressive themes
-
-Example curated themes:
-
-* Latte
-* Macchiato
-* Rosé Pine
-
-Theme customization must preserve semantic meaning and accessibility.
-
-Never allow customization to reduce important financial information below accessibility contrast requirements.
-
----
-
-# 11. Financial Semantic Colors
-
-Use semantic colors consistently.
-
-### Expenses / Outflow
-
-Soft coral / terracotta.
-
-### Income / Inflow
-
-Fresh emerald / mint.
-
-### Transfers
-
-Playful lavender / wisteria.
-
-### Investments / Savings
-
-Deep teal / cyan.
-
-### Warnings / Thresholds
-
-Warm amber / tangerine.
-
-### Important Rule
-
-Never communicate financial meaning through color alone.
-
-Always combine color with at least one of:
-
-* Sign
-* Icon
-* Direction
-* Text
-* Label
-
-Example:
-
-```text
-↓ ₹2,450
-```
-
-must remain understandable even without color.
-
----
-
-# 12. Typography
-
-Primary font:
-
-**SN Pro**
-
-Use:
-
-* Medium
-* Bold
-* ExtraBold
-
-Use system fallback where required.
-
-Typography must have a clear hierarchy.
-
-Avoid using too many font sizes on one screen.
-
----
-
-# 13. Financial Number Formatting
-
-Financial numbers are the most important visual information in Vittify.
-
-## Hero Balance
-
-Use:
-
-* Currency symbol: smaller and lighter
-* Major amount: large and bold
-* Decimal/paise: smaller and quieter
-
-Example:
-
-```text
-₹ 48,250.75
-```
-
-with:
-
-* `₹` → title-level
-* `48,250` → headline/display
-* `.75` → body-level
-
-## Transaction Amount
-
-Use directional indicators:
-
-```text
-↓ ₹200
-↑ ₹5,000
-```
-
-Debit:
-
-* Soft coral
-
-Credit:
-
-* Fresh mint
-
-Transfers:
-
-* Lavender
-
----
-
-# 14. Financial UX Rules
-
-Financial interfaces require extra clarity.
-
-Always:
-
-* Show the amount clearly.
-* Show the transaction direction.
-* Use localized currency formatting.
-* Preserve meaningful decimal precision.
-* Make the final amount unmistakable.
-* Keep account/source information visible where relevant.
-
-Never:
-
-* Hide important financial information behind gestures.
-* Use animation that makes a value difficult to read.
-* Use color as the only indicator of transaction type.
-* Use playful motion for serious security or financial warnings.
-* Obscure the account involved in an important action.
-
-For important confirmations, prioritize:
-
-```text
-Amount
-↓
-Account
-↓
-Action
-↓
-Confirmation
-```
-
----
-
-# 15. Shape System
-
-Vittify uses squircle geometry.
-
-## Tokens
-
-### Hero / Modular Widgets
-
-```text
-28dp
-```
-
-### Grouped Platters / Islands
-
-```text
-24dp–28dp
-```
-
-### Inputs / Nested Pickers
-
-```text
-16dp–18dp
-```
-
-### Buttons / Primary CTAs
-
-```text
-18dp
-```
-
-### Pills / Chips / Tags
-
-```text
-50dp / capsule
-```
-
-### Bottom Sheets
-
-```text
-32dp top corners
-```
-
-### Dialogs
-
-```text
-28dp
-```
-
----
-
-# 16. Grouped Squircle Platter Rule
-
-Related content MUST live inside a single seamless surface.
-
-Example:
-
-```text
-┌─────────────────────────────┐
-│ Today                       │
-│                             │
-│ Amazon             ↓ ₹2,450 │
-│ ─────────────────────────── │
-│ Swiggy               ↓ ₹540 │
-│ ─────────────────────────── │
-│ Salary           ↑ ₹85,000 │
-└─────────────────────────────┘
-```
-
-Do not create:
-
-```text
-Card
-Card
-Card
-Card
-```
-
-inside another card.
-
-Use:
-
-* One surface
-* Internal spacing
-* Subtle dividers
-* Typography hierarchy
-
-Individual rows should not have separate borders.
-
-Dividers:
-
-```kotlin
-outlineVariant.copy(alpha = 0.2f)
-```
-
----
-
-# 17. Surface Philosophy
-
-Follow:
-
-> One surface, one purpose.
-
-Avoid:
-
-```text
-Card
- └── Card
-      └── Card
-           └── Card
-```
-
-Prefer:
-
-```text
-Screen
- ↓
-Section platter
- ↓
-Interactive content
- ↓
-Content hierarchy
-```
-
-Use tonal differences and spacing instead of borders.
-
----
-
-# 18. Visual Density
-
-Every screen should have one dominant visual focus.
-
-Rules:
-
-* Maximum three major hierarchy levels within a section.
-* Avoid excessive cards.
-* Avoid excessive pills.
-* Do not make every element colorful.
-* Secondary metadata should visually recede.
-* Important financial numbers dominate.
-* Decorative elements must never compete with content.
-
----
-
-# 19. Buttons
-
-## Primary Button
-
-Characteristics:
-
-* 18dp squircle
-* 52–56dp height
-* `primary`
-* `onPrimary`
-* Strong tactile feedback
-
-Press:
-
-```text
-scale = 0.96f
-```
-
-with immediate light haptic.
-
-Release:
-
-* Spring back to normal scale.
-
-## Tonal Button
-
-Use:
-
-* `surfaceContainerHigh`
-* `secondaryContainer`
-
-## Destructive Button
-
-Use:
-
-* `errorContainer`
-* `onErrorContainer`
-
-Do not use destructive colors for ordinary actions.
-
----
-
-# 20. Interaction Hierarchy
-
-Every interaction belongs to one of three levels.
-
-## Primary
-
-Examples:
-
-* Add transaction
-* Save
-* Confirm
-* Main navigation
-
-These receive the strongest:
-
-* Visual emphasis
-* Motion
-* Haptics
-
-## Secondary
-
-Examples:
-
-* Edit
-* Filter
-* Sort
-* Account selection
-
-## Tertiary
-
-Examples:
-
-* More
-* Advanced settings
-* Less important actions
-
-Only primary interactions should receive the strongest expressive treatment.
-
----
-
-# 21. Component State System
-
-Every reusable component should account for:
-
-```text
-Default
-Pressed
-Focused
-Selected
-Disabled
-Loading
-Success
-Warning
-Error
-Empty
-Partial
-```
-
-Do not implement these states differently on every screen.
-
-Create reusable component state APIs.
-
-Example:
-
-```kotlin
-VittifyButton(
-    state = ButtonState.Loading
-)
-```
-
----
-
-# 22. Touch Targets
-
-Minimum interactive target:
-
-```text
-48dp × 48dp
-```
-
-Prefer:
-
-```text
-52dp–56dp
-```
-
-for important actions.
-
-Visual size and touch target size may differ.
-
-Small icons should still have an accessible touch area.
-
----
-
-# 23. Motion System
-
-Motion must feel physical but remain fast.
-
-## Snappy Spring
-
-Use for:
-
-* Buttons
-* Toggles
-* Tabs
-* Indicators
-
-```text
-Spring.DampingRatioMediumBouncy
-Spring.StiffnessMedium
-```
-
-## Bouncy Spring
-
-Use for:
-
-* Card expansion
-* Dialog presentation
-* Major expressive interactions
-
-```text
-Spring.DampingRatioLowBouncy
-Spring.StiffnessLow
-```
-
-## Smooth Spring
-
-Use for:
-
-* Sheet movement
-* Scroll settling
-* Layout transitions
-
-```text
-Spring.DampingRatioNoBouncy
-Spring.StiffnessLow
-```
-
----
-
-# 24. Motion Principles
-
-Follow:
-
-> Motion should explain causality.
-
-Motion should answer:
-
-* What changed?
-* Why did it change?
-* Where did it come from?
-* Where did it go?
-
-Rules:
-
-* Motion must be interruptible.
-* Motion must not block interaction.
-* Avoid unnecessary animation.
-* Do not animate unrelated components together.
-* Related elements should share a motion origin.
-* Prefer short perceived transitions.
-* Use spring physics for tactile interaction.
-* Use calmer transitions for informational changes.
-
----
-
-# 25. Motion Choreography
-
-Use this conceptual sequence:
-
-```text
-User action
-    ↓
-Immediate tactile feedback
-    ↓
-State change
-    ↓
-Visual transition
-    ↓
-Settling
-```
-
-Haptic feedback should happen at the moment of interaction, not after an animation finishes.
-
----
-
-# 26. Reduced Motion
-
-Respect system reduced-motion preferences.
-
-When reduced motion is enabled:
-
-* Remove bounce.
-* Reduce scale transformations.
-* Reduce morphing.
-* Reduce large translations.
-* Prefer subtle fades/crossfades.
-* Preserve state changes.
-* Never remove necessary feedback entirely.
-
----
-
-# 27. Haptics
-
-### Light
-
-Use for:
-
-* Button taps
-* Tab changes
-* Selection
-
-### Double tick
-
-Use for:
-
-* Successful save
-* Completed important action
-
-### Warning feedback
-
-Use for:
-
-* Delete
-* Threshold breach
-* Important warning
-
-Do not overuse haptics.
-
-Haptics should reinforce meaning, not become constant noise.
-
----
-
-# 28. Swipe Actions
-
-Transaction rows support:
-
-### Swipe Left
-
-Reveal:
-
-```text
-Delete
-```
-
-Use:
-
-* Soft coral
-* Tactile threshold haptic
-
-### Swipe Right
-
-Reveal:
-
-```text
-Duplicate / Edit
-```
-
-Use:
-
-* Emerald / primary
-* Tactile feedback
-
-Swipe actions must never be the only way to perform important actions.
-
----
-
-# 29. Loading States
-
-Prefer structural skeletons when the content layout is known.
-
-Example:
-
-```text
-Transaction platter
- ├── skeleton icon
- ├── skeleton merchant
- └── skeleton amount
-```
-
-Avoid generic:
-
-```text
-Loading...
-◌
-```
-
-for content that has a predictable structure.
-
-Use the expressive morphing loader for:
-
-* Whole-screen loading
-* Longer operations
-* Major transitions
-
-Do not use elaborate loaders for tiny operations.
-
----
-
-# 30. Success / Feedback
-
-Success should feel satisfying but brief.
-
-Example:
-
-```text
-Transaction saved
-```
-
-Use:
-
-* Small expressive motion
-* Haptic confirmation
-* Clear visual acknowledgment
-
-Do not use full-screen celebration for ordinary actions.
-
----
-
-# 31. Empty States
-
-Empty states should be useful and human.
-
-Avoid:
-
-```text
-No records found.
-```
-
-Prefer:
-
-```text
-No transactions yet
-
-Your spending story starts here.
-
-[ + Add transaction ]
-```
-
-Vittify's writing style should feel:
-
-* Calm
-* Friendly
-* Concise
-* Helpful
-* Human
-
-Avoid technical/database terminology.
-
----
-
-# 32. Product Voice
-
-Vittify speaks like:
-
-> A calm, helpful financial companion.
-
-Not:
-
-> A database.
-
-Prefer:
-
-```text
-Your spending story starts here.
-```
-
-over:
-
-```text
-No records found.
-```
-
-Prefer:
-
-```text
-You're all caught up.
-```
-
-over:
-
-```text
-No pending transactions.
-```
-
-Avoid:
-
-* Excessive exclamation marks
-* Fear-based language
-* Financial jargon where unnecessary
-* Technical error messages
-* Overly childish copy
-
----
-
-# 33. Accessibility
-
-Vittify targets:
-
-**WCAG AA principles and strong Android accessibility practices.**
-
-Requirements:
-
-* Minimum 48dp touch targets
-* Accessible labels
-* Correct TalkBack semantics
-* Dynamic font scaling
-* Strong contrast
-* No color-only communication
-* Logical focus order
-* Meaningful content descriptions
-* Decorative icons excluded from accessibility tree
-
-TalkBack order should follow the user's visual reading order.
-
----
-
-# 34. Navigation & Screen Scaffolding
-
-Support two navigation bar modes.
-
-### Normal
-
-Edge-to-edge navigation.
-
-### Floating Footer Nav
-
-Floating navigation footer.
-
-Floating elements must never collide with:
-
-* Navigation
-* FAB
-* Content
-* Bottom sheets
-* System gesture areas
-
----
-
-# 35. Top App Bar
-
-The Couple / View Mode toggle:
-
-```text
-Both
-Me
-Partner
-```
-
-belongs in the top app bar beside the avatar.
-
-Do not place it in the bottom navigation.
-
----
-
-# 36. Refresh
-
-Manual synchronization uses:
-
-**Pull-to-refresh**
-
-Do not add a permanent refresh button unless there is a strong contextual reason.
-
----
-
-# 37. Primary Action
-
-Use a prominent expressive FAB:
-
-```text
-+
-```
-
-Characteristics:
-
-* Squircle geometry
-* Strong semantic emphasis
-* Spring compression
-* Haptic feedback
-
-The FAB must not compete with the main content's hero element.
-
----
-
-# 38. Home Screen Architecture
-
-Home is driven by:
-
-```kotlin
-HomeWidget
-```
-
-Available widgets:
-
-```text
-QUICK_ADD
-NETWORTH_SUMMARY
-ACCOUNT_CAROUSEL
-UPCOMING_SUBSCRIPTIONS
-RECENT_TRANSACTIONS
-BUDGET_CAROUSEL
-TRANSACTION_HEATMAP
-SHORTCUTS
-```
-
-Every widget is a self-contained:
-
-```text
-28dp squircle platter
-```
-
----
-
-# 39. Quick Add
-
-Quick Add is intentionally simple.
-
-Collapsed:
-
-```text
-✨ Type a transaction in plain English...
-```
-
-When focused:
-
-* Expand with spring animation
-* Reveal additional controls progressively
-* Maintain strong monetary hierarchy
-* Keep the save action accessible
-
-Do not overwhelm the user with a large form immediately.
-
----
-
-# 40. Add Transaction Screen
-
-Hero amount:
-
-* Large
-* Dominant
-* Rolling number animation
-* 24dp squircle container
-
-Inputs:
-
-* Filled containers
-* `surfaceContainerHigh`
-* `surfaceContainerLow`
-* Leading icons where useful
-* Clear actions
-
-Save CTA:
-
-```text
-56dp
-```
-
-anchored appropriately near the bottom.
-
----
-
-# 41. Bottom Sheets
-
-Use:
-
-```text
-32dp
-```
-
-top corners.
-
-Include:
-
-```text
-32dp × 4dp
-```
-
-drag handle.
-
-When blur is supported/enabled:
-
-* Use `hazeEffect`
-* Keep content readable
-* Preserve contrast
-
-Use:
-
-* Sticky title
-* Expressive close pill
-* Clear primary action
-
----
-
-# 42. Dialogs
-
-Use:
-
-```text
-28dp squircle
-```
-
-with:
-
-* Semantic badge icon
-* Clear title
-* Concise explanation
-* Primary action
-* Secondary/cancel action
-
-Avoid unnecessary confirmation dialogs.
-
-Do not ask users to confirm routine, reversible actions.
-
----
-
-# 43. Iconography
-
-Use an expressive hybrid model.
-
-## Categories
-
-Use:
-
-* Warm 3D illustrations
-* Friendly colorful artwork
-* 44dp squircle badges
-* Soft tonal backgrounds
-
-Provide vector fallbacks for custom categories.
-
-## System / Navigation
-
-Use:
-
-* Material Symbols
-* Iconax vectors
-
-Icons should be optically consistent.
-
-Do not mix unrelated icon families inside the same component.
-
----
-
-# 44. Icon Rules
-
-* Same row → same optical icon size
-* Same component → same icon family
-* Do not use icons just to fill empty space
-* Prefer familiar system symbols
-* Icon + text spacing must be consistent
-* Decorative icons should not clutter accessibility output
-
----
-
-# 45. Screen Composition
-
-Every screen should communicate one visual sentence.
-
-## Home
-
-```text
-How am I doing?
-    ↓
-Net worth
-    ↓
-Accounts
-    ↓
-Recent activity
-    ↓
-What needs attention?
-```
-
-## Transactions
-
-```text
-What happened?
-    ↓
-Filters
-    ↓
-Timeline
-    ↓
-Transaction details
-```
-
-## Settings
-
-```text
-What can I control?
-    ↓
-Grouped preferences
-    ↓
-Appearance / account / privacy
-```
-
-A screen should not feel like a collection of unrelated components.
-
----
-
-# 46. Responsive / Adaptive Design
-
-Support:
-
-* Compact phones
-* Large phones
-* Foldables
-* Tablets
-* Expanded window sizes
-
-Conceptual layout:
-
-```text
-Compact
-    1 column
-
-Medium
-    1 column
-    wider content
-
-Expanded
-    Navigation rail
-    Multi-column dashboard
-```
-
-Components should expand their content area rather than simply increasing visual density.
-
-Do not stretch cards unnecessarily.
-
----
-
-# 47. UX Consistency Rules
-
-Every screen must answer:
-
-1. What is the user looking at?
-2. What is most important?
-3. What can the user do?
-4. What happened after they acted?
-
-A user should never need to guess where an important action is located.
-
-Use predictable placement for:
-
-* Back
-* Save
-* Close
-* Search
-* Filter
-* Add
-* Delete
-* Confirm
-
----
-
-# 48. One Primary CTA Rule
-
-A screen should normally have:
-
-```text
-ONE dominant primary action
-```
-
-Secondary actions should be visually subordinate.
-
-Do not create multiple competing filled buttons.
-
----
-
-# 49. Progressive Disclosure
-
-Do not show every option immediately.
-
-Prefer:
-
-```text
-Simple
- ↓
-Relevant detail
- ↓
-Advanced options
-```
-
-The default experience should remain lightweight.
-
-Advanced controls can appear:
-
-* In bottom sheets
-* Expandable sections
-* Secondary menus
-* Contextual actions
-
----
-
-# 50. Gestures
-
-Gestures should enhance the UI, not hide it.
-
-Never make an important operation gesture-only.
-
-Every important gesture action should have an accessible alternative.
-
-Examples:
-
-* Swipe → visible menu alternative
-* Pull-to-refresh → understandable loading state
-* Long press → contextual action menu
-
----
-
-# 51. Error UX
-
-Errors should be:
-
-* Clear
-* Calm
-* Actionable
-* Human
-
-Prefer:
-
-```text
-We couldn't read this message yet.
-
-Try scanning again.
-```
-
-over:
-
-```text
-ParserException: SMS_PARSE_FAILED
-```
-
-Do not expose implementation details to users.
-
-Developer diagnostics belong in logs.
-
----
-
-# 52. Security & Sensitive Information
-
-Financial and security-related states should use calmer motion.
-
-Do not use playful celebration for:
-
-* Suspicious activity
-* Security warnings
-* Failed authentication
-* Sensitive financial errors
-
-Important warnings should prioritize clarity over delight.
-
----
-
-# 53. Design Anti-Patterns
-
-DO NOT:
-
-* Nest squircle cards unnecessarily.
-* Use borders to separate ordinary content.
-* Use more than one dominant CTA.
-* Use semantic colors decoratively.
-* Animate every state change.
-* Use bounce for serious/security/error states.
-* Put controls in unexpected locations.
-* Hide important financial information behind gestures.
-* Require users to remember information between screens.
-* Use icon-only controls when the meaning is unclear.
-* Create one-off spacing values.
-* Create one-off typography values.
-* Duplicate components that should be shared.
-* Put business logic inside composables.
-* Use generic spinners when structural skeletons are possible.
-* Use destructive colors for normal actions.
-* Overuse pills and chips.
-* Put cards inside cards without a strong hierarchy reason.
-* Make every screen colorful.
-* Make every interaction bouncy.
-* Add decoration that competes with financial information.
-* Make users confirm routine reversible actions unnecessarily.
-* Sacrifice accessibility for visual styling.
-
----
-
-# 54. Expressiveness Rules
-
-Expressiveness should be concentrated in:
-
-* Hero balances
-* Quick Add
-* Primary CTA
-* Important state transitions
-* Empty states
-* Success feedback
-* Category illustrations
-* Navigation transitions
-
-Expressiveness should be restrained in:
-
-* Transaction rows
-* Metadata
-* Settings
-* Secondary controls
-* Technical information
-
----
-
-# 55. Vittify UI Law
-
-This is the highest-level design rule.
-
-> ## Clear first. Delightful second.
+> **The Vittify UI Law:**
+> - **Hierarchy over decoration.**
+> - **Meaning over color.**
+> - **Motion over static ornament.**
+> - **Tonal surfaces over borders.**
+> - **Consistency over novelty.**
+> - **Accessibility over aesthetics.**
 >
-> Every interaction should be immediately understandable before it becomes expressive.
->
-> **Hierarchy over decoration.**
-> **Meaning over color.**
-> **Motion over static ornament.**
-> **Tonal surfaces over borders.**
-> **Consistency over novelty.**
-> **Accessibility over aesthetics.**
-
-When the design specification does not explicitly define something, use this principle to make the decision.
+> *If everything is expressive, nothing is expressive. Expressive components must be surrounded by calm, quiet UI.*
 
 ---
 
-# 56. Definition of Done
+# 2. Tech Stack & Multi-Module Architecture
 
-A feature is not complete until:
+## Build & Platform Baseline
+- **Package / Namespace:** `com.reddy.vittify` (debug builds append `.debug` suffix and display `"Vittify Beta"`)
+- **SDK Levels:** `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`
+- **Language & Toolchain:** Kotlin `2.3.0`, JVM target `11`, AGP `8.12.1`, KSP `2.3.0`
+- **UI:** Jetpack Compose (BOM `2026.03.01`), Material 3 Expressive (`androidx.compose.material3` `1.5.0-alpha12`), Navigation Compose `2.9.6` (type-safe `@Serializable` routes), Coil 3 (`3.3.0`), Compose Charts, Reorderable
+- **DI & Persistence:** Hilt `2.58` (`@HiltAndroidApp`, `@HiltViewModel`, `@HiltWorker`), Room `2.8.4` (exported schemas in `app/schemas/`), DataStore Preferences `1.2.0`, `androidx.security:security-crypto`
+- **Concurrency & Background:** Kotlin Coroutines, `StateFlow`, WorkManager `2.11.0` (custom `HiltWorkerFactory` via `Configuration.Provider`, default `WorkManagerInitializer` disabled in Manifest)
+- **Networking & Documents:** Ktor Client (`3.3.3`, Android engine + Kotlinx Serialization), Ktor Server (`Netty` + WebSockets in `:web-companion`), Gson, OpenCSV, Apache POI, PDFBox Android, Google Play Services ML Kit Document Scanner / Code Scanner / Nearby Connections, Stream WebRTC
+- **Flavors:** `standard` (default; includes Play In-App Updates & In-App Reviews) and legacy `fdroid` no-op manager sources (`app/src/fdroid/`).
 
-### Architecture
-
-* Business logic is outside composables.
-* State flows through ViewModel → UI.
-* Domain logic remains testable.
-* Data access remains in the data layer.
-
-### UI
-
-* Existing design tokens are used.
-* No arbitrary colors.
-* No arbitrary spacing.
-* No unnecessary borders.
-* Correct squircle geometry.
-* Correct surface hierarchy.
-* Correct typography hierarchy.
-* Correct component states.
-
-### UX
-
-* Primary action is obvious.
-* Loading state is intentional.
-* Empty state is useful.
-* Errors are actionable.
-* Important information is immediately visible.
-* Gestures have accessible alternatives.
-
-### Motion
-
-* Motion explains the state change.
-* Animation does not block interaction.
-* Haptics are meaningful.
-* Reduced-motion behavior is supported.
-
-### Accessibility
-
-* Touch targets are at least 48dp.
-* TalkBack order is logical.
-* Content descriptions are meaningful.
-* Decorative elements are excluded where appropriate.
-* Color is never the sole communication mechanism.
-* Dynamic text scaling works correctly.
-* Contrast remains accessible.
-
-### Financial UX
-
-* Amount is unmistakable.
-* Transaction direction is clear.
-* Currency formatting is correct.
-* Semantic colors are used consistently.
-* Serious financial/security states are calm and clear.
-
-### Engineering
-
-* No duplicated components.
-* No unnecessary abstractions.
-* No business logic in UI.
-* automatic debug Gradle builds.
-* automatic ADB installation.
-
----
-
-# 57. Developer Workflow Rules
-
-When implementing UI:
-
-1. Inspect existing components first.
-2. Reuse existing design tokens.
-3. Reuse existing components.
-4. Only create a new component when there is a real reusable concept.
-5. Keep composables focused.
-6. Keep business logic outside composables.
-7. Preserve existing architecture.
-8. Make the smallest reasonable change.
-9. Check accessibility.
-10. Check loading, empty, error, and disabled states.
-11. Check reduced motion.
-13. build debug apk once changes are done.
-14.  after building  install the debug apk in all the devices.
----
-
-# 58. Final Design Standard
-
-Every new Vittify screen or component should feel like it belongs to the same product without requiring the developer to invent new styling.
-
-Before implementing a new component, ask:
+## Gradle Modules (`settings.gradle.kts`)
 
 ```text
-Does an existing component already solve this?
-        ↓
-Can existing tokens express it?
-        ↓
-Can the interaction be simpler?
-        ↓
-Is the hierarchy obvious?
-        ↓
-Is the financial meaning clear?
-        ↓
-Is the interaction accessible?
-        ↓
-Does motion explain what happened?
-        ↓
-Is the expressiveness purposeful?
+vittify/
+├── :app              # Android application (UI, domain, data, workers, widgets, receivers, DI)
+├── :parser-core      # Pure Kotlin JVM SMS parsing library (zero Android framework dependencies)
+└── :web-companion    # Android library hosting E2EE Ktor HTTP/WS server + bundled React SPA
+    └── web-ui/       # React 19 + TypeScript + Vite + Tailwind + PrimeReact + @noble/* crypto
 ```
 
-If the answer is yes to all of the above, the component is ready to implement.
+### `:app` Package Map (`app/src/main/java/com/reddy/vittify/`)
 
-**Vittify should feel calm at rest, expressive in interaction, and exceptionally clear when money is involved.**
+```text
+com.reddy.vittify/
+├── MainActivity.kt               # Single-activity host, intent/shortcut/deep-link entry
+├── VittifyApplication.kt         # Hilt, WorkManager config, Coil ImageLoader, :crash check, IO startup
+├── VittifyApp.kt                 # Root Compose tree, ThemeViewModel, AppLock, navigation effects
+├── core/                         # Shared constants & CompiledPatterns
+├── di/                           # ApplicationModule, DatabaseModule, RuleModule, WebCompanionModule
+├── domain/                       # Pure business logic (independent of Android UI)
+│   ├── catalogue/                # CategoryItemCatalogue
+│   ├── model/                    # BalanceCalculator, rule/ (TransactionRule, RuleCondition, RuleAction)
+│   ├── repository/               # RuleRepository interface
+│   ├── security/                 # BiometricAuthManager
+│   ├── service/                  # RuleEngine, RuleTemplateService, TransactionBalanceService
+│   └── usecase/                  # AddTransactionUseCase, AddSubscriptionUseCase, etc.
+├── data/                         # Repositories, Room, preferences, parsing, sync, AI, cloud, webhooks
+│   ├── ai/                       # AiProvider, GeminiAiProvider, AiPreferencesRepository, AiModels
+│   ├── backup/                   # BackupExporter, BackupImporter, importwizard/ (Cashew SQLite, CSV, Excel)
+│   ├── cloud/                    # CloudBackupManager, CloudSyncEngine, GoogleDrive/WebDav providers, encryption
+│   ├── currency/                 # CurrencyConversionService, ExchangeRateProvider
+│   ├── database/                 # VittifyDatabase (v65), DAOs, Entities, Converters, Migrations
+│   ├── export/                   # CsvExporter
+│   ├── generator/                # RandomDataGeneratorService (dev/testing presets)
+│   ├── manager/                  # SmsScanManager, SmsScanner, SmsTransactionProcessor, TransactionDeduplication,
+│   │                             # BalanceUpdateProcessor, TransactionNotificationManager, NotificationScheduler
+│   ├── mapper/                   # ParsedTransactionMapper (:parser-core -> Room entities)
+│   ├── nlp/                      # NlpTransactionParser, NlpDateParser, ReceiptTransactionParser
+│   ├── parser/pdf/               # PdfStatementParser (PDFBox)
+│   ├── preferences/              # UserPreferencesRepository, ThemeStyle, AccentColor, AppFont, HomeWidget, NavigationBarStyle
+│   ├── repository/               # Transaction, AccountBalance, Card, Budget, Category, Subcategory, Subscription, etc.
+│   ├── service/                  # AttachmentService
+│   ├── sync/                     # Couple P2P Sync (P2pSyncEngine, SyncMergeEngine, SyncChangeTracker, Nearby/WebRTC, QR)
+│   ├── update/                   # AppUpdateService
+│   ├── webcompanion/             # AppWebCompanionGateway (implements :web-companion contract)
+│   └── webhook/                  # WebhookDeliveryService, WebhookSyncManager, WebhookSyncScheduler
+├── initializer/                  # WorkManagerInitializer
+├── presentation/                 # All UI, ViewModels, navigation, design tokens, and components
+│   ├── accounts/                 # Shared CurrencyViewModel
+│   ├── common/                   # core/ (FinancialTone, MoneyDisplay, UiText/UiError, VittifyMathEvaluator),
+│   │                             # icons/ (BrandIcons, CategoryMapping, VittifyIconCatalog), mappers/, Filters
+│   ├── effects/                  # Overscroll fling behavior
+│   ├── navigation/               # VittifyDestinations, VittifyTransitions, VittifyAppShell, VittifyNavHost,
+│   │                             # SettingsDeepLink, SafeNavigation, graphs/
+│   └── ui/
+│       ├── components/           # Canonical reusable UI library (buttons, inputs, financial, foundation,
+│       │                         # overlays, feedback, charts)
+│       ├── features/             # Feature-sliced screens (*Screen.kt, *State.kt, *ViewModel.kt, *Mappers.kt)
+│       ├── icons/                # Iconax & custom vector assets
+│       ├── screens/crash/        # CrashActivity (runs in isolated :crash process)
+│       ├── theme/                # Theme.kt, Color.kt, Type.kt, Haptics.kt, VittifyModifiers.kt
+│       │   └── tokens/           # VittifyDesignSystem, VittifyTheme, Colors, Spacing, Shapes, Sizes, Motion, Alpha/Elevation, WindowSize
+│       └── util/                 # ToastManager
+├── receiver/                     # SmsBroadcastReceiver, BankNotificationListenerService, NotificationActionReceiver,
+│                                 # BootReceiver, ReminderReceiver, CoupleSyncAlarmReceiver, WebhookSyncAlarmReceiver
+├── service/                      # Quick Settings tiles (AddTransactionTileService, AddSubscriptionTileService, AddTransferTileService)
+├── utils/                        # CurrencyFormatter, PiiRedactor, CrashHandler, IconResolutionUtils, NanoId, etc.
+├── widget/                       # FinancialOverviewWidgetProvider, QuickAddWidgetProvider (+ Activity), ScanReceiptWidgetProvider
+└── worker/                       # OptimizedSmsReaderWorker, SmsReaderWorker, BankNotificationRetryWorker,
+                                  # ArchiveAutoDeleteWorker, WebhookSyncWorker
+```
 
-before implementing any UI images, generate the UI image get feedback and then do the changes
+---
+
+# 3. Clean Architecture & Unidirectional Data Flow (UDF)
+
+Vittify enforces strict layer separation with Room + DataStore as the Single Source of Truth (SSOT):
+
+```text
+UI (Composables)  ──[ User Intents / Events ]──▶  ViewModel (@HiltViewModel)
+       ▲                                                    │
+       │  StateFlow<UiState>                                ▼
+       │  (collectAsStateWithLifecycle)              Domain (UseCases / Services)
+       │                                                    │
+       └──────────────  Flow<Domain/Entity>  ◀────  Data (Repositories / Room / DataStore)
+```
+
+### UI Layer Rules (`presentation/`)
+- Render immutable UI state (`@Immutable` state classes, `ImmutableList` / `ImmutableSet` from `kotlinx.collections.immutable`).
+- Collect state exclusively via `collectAsStateWithLifecycle()`.
+- Use `UiText` and `UiError` (`presentation/common/core/UiText.kt`) so ViewModels **never** hold `Context` or call `Toast` directly.
+- Map database entities into slim, stable UI models (`TransactionRowUiModel`, `MoneyDisplay`, etc.) in ViewModels/mappers before reaching Composables.
+- **NEVER** put business logic, Room/DAO queries, repository calls, SMS parsing, or financial math inside Composables.
+
+### Domain Layer Rules (`domain/`)
+- Keep domain logic pure Kotlin and completely decoupled from Jetpack Compose and Android Views.
+- Centralize balance arithmetic in `BalanceCalculator` / `TransactionBalanceService` and rule matching in `RuleEngine`.
+- Keep use cases single-purpose, injected via Hilt, and unit-testable with fakes/mocks.
+
+### Data Layer Rules (`data/`)
+- Repositories own all mutations to Room DAOs, DataStore, and remote/P2P/cloud endpoints.
+- Map `:parser-core` `ParsedTransaction` models to Room entities exclusively through `ParsedTransactionMapper` — never leak parser models into UI.
+- Record mutations in `SyncChangeTracker` where Couple P2P Sync applies.
+- ViewModels expose flows using `.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialValue)`.
+
+---
+
+# 4. Domain Subsystems & Module Contracts
+
+## 4.1 SMS & Bank Parsing (`:parser-core`)
+- **Location:** `parser-core/src/main/kotlin/com/reddy/parser/core/bank/` (168+ bank parsers).
+- **Contract:** Every parser extends `BankParser`, implements bank identification (`canHandle(sender)`), extracts `ParsedTransaction` (`amount`, `TransactionType`, `currency`, `merchant`, `accountLast4`, `balance`, `MandateInfo`, etc.), and is registered in `BankParserFactory`.
+- **Priority Ordering:** `BankParserFactory` evaluates parsers in list order — place narrower DLT/sender-specific parsers above greedy or broad bank parsers (see comments in `BankParserFactory.kt`).
+- **Isolation:** Never move bank-specific SMS regex or parsing logic into `:app` UI or ViewModels.
+- **Standards:** Follow [docs/parser-test-standards.md](docs/parser-test-standards.md) and [docs/CONTRIBUTING_BANK_PARSERS.md](docs/CONTRIBUTING_BANK_PARSERS.md) (JUnit 5 + `ParserTestUtils`, branding assets in `BrandIcons.kt`, and `docs/BANK_SUPPORT.md`).
+
+## 4.2 Real-Time Ingestion, Notifications & Overlay Popups
+- `SmsBroadcastReceiver` (`SMS_RECEIVED`) and `BankNotificationListenerService` (`NotificationListenerService`) capture incoming bank alerts, schedule background processing (`OptimizedSmsReaderWorker`, `BankNotificationRetryWorker`), and deduplicate via `TransactionDeduplication`.
+- `TransactionPopupActivity` provides a transparent review overlay (`Theme.Vittify.Transparent`, `singleTop`, `excludeFromRecents`) when enabled, and `QuickCategoryPickerActivity` enables fast categorization directly from notifications.
+
+## 4.3 AI, NLP & Document Import
+- **Gemini AI (`data/ai/`):** `GeminiAiProvider` calls the Gemini REST API via Ktor Client only when the user explicitly configures an API key and enables AI features (BYOK, opt-in).
+- **On-Device NLP (`data/nlp/`):** `NlpTransactionParser` and `NlpDateParser` power plain-English Quick Add parsing offline, with optional AI fallback.
+- **Receipts & Statements:** `ReceiptTransactionParser` works with ML Kit Document Scanner; `PdfStatementParser` uses PDFBox; `importwizard/` supports Vittify JSON backups, Cashew SQLite databases, CSV, and Excel (`.xlsx`).
+
+## 4.4 Couple P2P Sync, Cloud Backup & Webhooks
+- **Couple Sync (`data/sync/`):** End-to-end encrypted sync (`P2pCryptoEngine`) over Google Nearby Connections (`NearbyP2pTransport`) and WebRTC (`WebRtcP2pTransport`), paired via QR (`QrCodeGenerator` / `QrCodeScanner`), merged deterministically by `SyncMergeEngine`. View filtering uses `ViewMode` (`PERSONAL`, `COMBINED`, `PARTNER`) via `CoupleFilterExtensions`.
+- **Cloud Backup (`data/cloud/`):** `CloudBackupManager` & `CloudSyncEngine` back up encrypted snapshots (`BackupEncryptionEngine`) to Google Drive or WebDAV (`CloudStorageProvider`).
+- **Webhooks (`data/webhook/`):** User-configured outbound sync profiles delivered by `WebhookDeliveryService` and scheduled via `WebhookSyncWorker` / `WebhookSyncScheduler`.
+
+## 4.5 Local Wi-Fi Web Companion (`:web-companion`)
+- **Boundary:** `:web-companion` is decoupled from `:app` via the `WebCompanionGateway` interface (`contract/WebCompanionGateway.kt`) and `CompanionDtos`, implemented in `:app` by `AppWebCompanionGateway` and bound in `WebCompanionModule`. Never import `:app` repositories directly into `:web-companion`.
+- **Transport & Lifecycle:** `KtorCompanionServer` runs an embedded Ktor Netty HTTP + WebSocket server bound strictly to the active local Wi-Fi IPv4 interface (`LanNetworkGuard`), kept alive by the `WebCompanionService` foreground service.
+- **Security:** `CompanionCryptoEngine` enforces ephemeral ECDH (`secp256r1` / P-256) key exchange for Forward Secrecy, PBKDF2-HMAC-SHA256 (`100_000` iterations) pairing passphrase derivation, HKDF-SHA256 key separation, and AES-256-GCM envelopes with monotonic sequence AAD.
+- **Web UI (`web-companion/web-ui/`):** React 19 + TypeScript + Vite + Tailwind + PrimeReact + `@tanstack/react-query` + `@noble/*` crypto. Vite builds production static assets directly into `web-companion/src/main/assets/web/` so the phone serves the SPA same-origin over HTTP.
+
+---
+
+# 5. Database & Migration Standards (Room)
+
+- **Database:** `VittifyDatabase` (currently `version = 65`, 19 entities, `exportSchema = true`).
+- **Schema History:** All exported JSON schemas live in `app/schemas/com.reddy.vittify.data.database.VittifyDatabase/` and **must** be committed to version control.
+- **Mandatory Migration Policy:**
+  - Every schema change must increment the database version and provide either a Room `AutoMigration` (with `AutoMigrationSpec` for renames/deletes) or a manual `Migration(x, y)` registered in `DatabaseModule`.
+  - **Never** enable destructive migration fallbacks in production builds.
+  - Validate migrations with instrumented migration tests (`DatabaseMigrationAndSqliteBugHuntTest` / Room `MigrationTestHelper`) against exported schemas.
+  - Keep `DatabaseCallback` integrity/seeding queries idempotent and executed off the main thread.
+
+---
+
+# 6. Privacy, Security & Runtime Stability
+
+## Privacy & Data Protection
+- **Zero Telemetry / Zero Ad Tracking:** `com.google.android.gms.permission.AD_ID` is explicitly removed in `AndroidManifest.xml`; `android:allowBackup="false"` is enforced.
+- **PII Redaction:** Always sanitize strings with `PiiRedactor.redact(...)` / `PiiRedactor.redactSuffix(...)` before writing logs or crash diagnostics. Never log raw SMS messages, UPI IDs, account numbers, API keys, or transaction amounts.
+- **Credential Storage:** Store pairing secrets, cloud credentials, and sensitive tokens in `EncryptedSharedPreferences` / Android Keystore-backed stores (`CloudCredentialStore`, `P2pSyncPreferencesRepository`).
+- **App Lock:** Support biometric/device-credential lock via `BiometricAuthManager` and `AppLockLifecycleObserver` in `VittifyApplication`.
+
+## Process, ANR & Graphics Safety
+- **Startup ANR Prevention:** `VittifyApplication.onCreate()` must never block the main thread. Heavy setup (`PDFBoxResourceLoader.init`, `webhookSyncScheduler`, `coupleSyncScheduler`, `archiveAutoDeleteScheduler`) runs asynchronously on `Dispatchers.IO`.
+- **Isolated Crash Process:** `CrashHandler` routes uncaught main-thread and `applicationScope` coroutine exceptions to `CrashActivity`, which runs in an isolated `:crash` process (`VittifyApplication` returns early when `processName.endsWith(":crash")` to prevent Room/WorkManager lock conflicts and crash loops).
+- **Coil Hardware Bitmap Guard:** `VittifyApplication` implements `SingletonImageLoader.Factory` with `.allowHardware(false)` because software canvases (receipt capture, offscreen graphics layers, dialogs) crash when drawing `HARDWARE` bitmaps. Do not override this with hardware bitmaps on shared loaders.
+
+---
+
+# 7. Material 3 Expressive Design System & Tokens
+
+## 7.1 Centralized Token Access (`VittifyTheme`)
+All UI styling flows from `VittifyTheme` (`presentation/ui/theme/tokens/VittifyDesignSystem.kt`), backed by `LocalVittifyDesignSystem` and `LocalVittifyWindowSize` inside `MaterialExpressiveTheme`:
+
+- `VittifyTheme.colors` — `VittifySemanticColors` (`income`, `expense`, `transfer`, `investment`, `credit`, `success`, `warning`, `info`, and `badgeBlue..badgeNeutral` via `VittifyBadgeTone`), resolved for the active in-app light/dark theme.
+- `VittifyTheme.spacing` — `VittifySpacingTokens`
+- `VittifyTheme.shapes` — `VittifyShapeTokens`
+- `VittifyTheme.sizes` — `VittifySizeTokens`
+- `VittifyTheme.motion` — `VittifyMotionTokens`
+- `VittifyTheme.alpha` — `VittifyAlphaTokens`
+- `VittifyTheme.elevation` — `VittifyElevationTokens`
+- `VittifyTheme.windowWidthClass` — `VittifyWindowWidthClass` (`COMPACT`, `MEDIUM`, `EXPANDED`)
+- Helpers: `VittifyTheme.platterColor()`, `VittifyTheme.elevatedPlatterColor()`, `VittifyTheme.dividerColor()`, `VittifyTheme.platterBorder()`
+
+### Strict Token Rules
+- **NEVER** hardcode `Color(0x...)`, `.dp`, `.sp`, or `RoundedCornerShape(...)` in feature screens or components.
+- **NEVER** call `isSystemInDarkTheme()` inside components or feature screens (the user may override light/dark in-app; always read `VittifyTheme.colors.isDark` or `VittifyTheme.colors.*`).
+- **NEVER** create one-off spacing or typography styles — extend token files if a genuinely new reusable token is needed.
+
+## 7.2 Spacing Scale (`VittifySpacingTokens`)
+
+| Token | Value | Use |
+| :--- | :--- | :--- |
+| `none` | `0.dp` | Zero padding / collapsed borders |
+| `hairline` | `1.5.dp` | Ultra-tight visual separation |
+| `segmentedGap` | `3.dp` | Gap between rows in `VittifyGroupedList` |
+| `micro` | `4.dp` | Tightest inline icon/badge gaps |
+| `tight` | `8.dp` | Chip gaps, label-to-value gaps |
+| `compact` | `12.dp` | Row internal spacing, dense lists |
+| `standard` | `16.dp` | Default screen horizontal margin & card padding |
+| `comfortable` | `20.dp` | Spacious platter padding |
+| `section` | `24.dp` | Vertical separation between sections |
+| `expressive` | `28.dp` | Hero container breathing room |
+| `hero` | `32.dp` | Large hero / empty state insets |
+| `huge` | `48.dp` | Major vertical spacers |
+
+Use `scaledMicro..scaledHuge` (or `spacing.scaled(base)`) for user-adjustable `paddingScale` layouts where appropriate.
+
+## 7.3 Shape System (`VittifyShapeTokens`)
+All squircle radii scale automatically with user `cornerRadiusScale`:
+- `micro` (`3.dp`), `xs` (`4.dp`), `small` (`8.dp`), `badge` (`14.dp`)
+- `input` (`16.dp`) — Inputs, search bars, nested pickers
+- `button` (`18.dp`) — Primary/secondary CTA buttons
+- `large` (`24.dp`) — Hero amount containers, medium platters
+- `hero` / `platter` / `dialog` (`28.dp`) — Home widgets, summary platters, dialogs
+- `bottomSheet` (`32.dp` top corners, `0.dp` bottom) — Modal bottom sheets
+- `extraLarge` (`32.dp`), `pill` (`CircleShape`) — Chips, pills, tags
+- Segmented list shapes (`forListPosition(ListItemPosition)`): `listTop` / `listBottom` (`24.dp` outer, `4.dp` inner), `listMiddle` (`4.dp`), `listSingle` (`24.dp`), plus `splitLeft` / `splitRight` for split-pill action pairs.
+
+## 7.4 Surface, Shadow & Canvas Architecture
+- **No Frosted Glass / No Haze Blur:** Offscreen `hazeEffect` blur passes were intentionally removed for smooth frame pacing and crisp contrast. Use solid tonal `MaterialTheme.colorScheme` surfaces and `VittifyTheme.platterColor()` (which applies single-pass `surfaceOpacity` only when `PlayfulBackgroundCanvas` is enabled).
+- **Refined Canvas Surfaces (`Theme.kt`):** `applyRefinedCanvasSurfaces` provides airy porcelain-mist light canvases with crisp white cards, unified dark charcoal surfaces, Rosé Pine / Dawn curated surfaces, and optional pure-black AMOLED mode (`isAmoledMode`).
+- **Unified Surface Primitive (`VittifySurface` / `Modifier.vittifySurface`):** Every card, platter, and container should render via `VittifySurface` or `VittifyPlatter`, which unifies:
+  1. Equal 4-sided exterior-only drop shadow (`Modifier.vittifyDropShadow` + `DropShadowPainter`) in `VittifyShadowTier.Subtle`, `Standard`, or `Elevated`, governed by `shadowScale`.
+  2. Tonal surface fill.
+  3. Clean hairline border (`hairlineThickness = 0.5.dp`, or user-configured `platterBorder()`).
+- **Tonal Surface Hierarchy:**
+  - `surfaceContainerLowest` — Recessed wells, AMOLED base, deep canvas
+  - `surfaceContainerLow` — Default screen / modal sheet background
+  - `surfaceContainer` — Platter / card islands, Home widgets
+  - `surfaceContainerHigh` — Inputs, search bars, highlighted controls, switch tracks
+  - `surfaceContainerHighest` — Dialogs, elevated pills, shimmer bases
+
+## 7.5 Dynamic & Curated Themes & Fonts
+- **Themes (`ThemeStyle` & `AccentColor`):**
+  - `ThemeStyle.DYNAMIC`: Android 12+ wallpaper Dynamic Color, or custom `dynamicSeedColor` palette generation.
+  - `ThemeStyle.DEFAULT`: Curated Catppuccin **Latte** (light) / **Macchiato** (dark) and **Rosé Pine** / **Rosé Pine Dawn** (`PINE_*` accents).
+  - Supports `isAmoledMode` and `PlayfulBackgroundCanvas`.
+- **Typography (`AppFont` & `Type.kt`):** Supports `SN_PRO` (`SNProFontFamily` — Regular, Medium, SemiBold, Bold, ExtraBold, etc.), `SYSTEM`, `SANS_SERIF`, `SERIF`, `MONOSPACE`, `CURSIVE`, and `CUSTOM` font files. Always use `MaterialTheme.typography.*` roles and keep hierarchy disciplined (avoid mixing many font sizes on one screen).
+
+## 7.6 Financial Semantic Colors & Number Formatting
+- **Semantic Roles (`FinancialTone`):**
+  - `INCOME` — Fresh emerald / mint (`VittifyTheme.colors.income`)
+  - `EXPENSE` — Soft coral / crimson (`VittifyTheme.colors.expense`)
+  - `TRANSFER` — Playful lavender / purple (`VittifyTheme.colors.transfer`)
+  - `INVESTMENT` — Deep teal / cyan (`VittifyTheme.colors.investment`)
+  - `CREDIT` — Warm amber / orange (`VittifyTheme.colors.credit`)
+  - `NEUTRAL` — Surface-appropriate `onSurface` fallback
+- **Never Rely on Color Alone:** Always pair semantic color with a directional glyph (`↑`, `↓`, `⇄`, `↗`), sign, icon, or label.
+- **Single Source of Truth (`MoneyFormatter` → `MoneyDisplay` → `VittifyMoneyText`):**
+  - Formats currency symbol (lighter weight), major digits (bold/headline), and minor/decimal digits (smaller, `alpha.mutedText`), handles privacy masking (`isMasked`), and generates TalkBack `accessibilityLabel` (e.g., `"Expense ₹2,450"`).
+  - For Hero Balances, pair `VittifySummaryCard` with `MoneyDisplay`. For amount entry, use `VittifyHeroAmountInput` + `VittifyMathEvaluator`.
+
+---
+
+# 8. Canonical Component Library & UX Standards
+
+**Always inspect `presentation/ui/components/` before creating any new UI element.** Reuse or extend existing components rather than duplicating styling.
+
+## 8.1 Component Catalog (`presentation/ui/components/`)
+
+| Category | Canonical Components | Key Patterns |
+| :--- | :--- | :--- |
+| **Foundation** | `VittifyScreenScaffold`, `VittifyTopAppBar`, `VittifyBottomBar`, `VittifyNavigationRail`, `VittifySurface`, `VittifyPlatter`, `VittifyGroupedList`, `VittifySectionHeader`, `VittifyHorizontalDivider`, `VittifyCarousel`, `VittifyReorderableList` | Unified top bar (`VittifyTopBarMode`), pull-to-refresh, `LocalBottomNavPadding`, `640.dp` max content width on large screens, `ListItemPosition` (`Top`/`Middle`/`Bottom`/`Single`) |
+| **Buttons & Controls** | `VittifyButton`, `VittifyFab`, `VittifyFabStack`, `VittifyIconButton`, `VittifyChip`, `VittifySegmentedSwitcher`, `VittifyCheckbox`, `VittifySwitch`, `VittifyRadioButton`, `VittifySlider` | `VittifyButtonVariant` (`Primary`, `Tonal`, `Secondary`, `Outlined`, `Text`, `Destructive`), `VittifyButtonState` (`Default`, `Disabled`, `Loading`, `Success`), `48.dp` min touch target, `56.dp` primary height |
+| **Financial** | `VittifyMoneyText`, `VittifySummaryCard`, `VittifyTransactionRow`, `VittifySwipeableRow`, `VittifyAccountBudgetCards`, `VittifyCategoryBadge`, `VittifyBadgeStack`, `VittifyListItem`, `VittifyProfileAvatar` | Bidirectional swipe (Left = Delete / 3s delayed Archive; Right = Duplicate/Edit) **always** paired with an accessible overflow menu (`VittifyDropdownMenu`) |
+| **Inputs** | `VittifyHeroAmountInput`, `VittifyTextField`, `VittifyPickerField`, `VittifySearchBar`, `VittifyColorPicker` | Filled `surfaceContainerHigh`/`surfaceContainerLow` inputs, `16.dp` squircle, inline calculator evaluation (`VittifyCalculatorState`) |
+| **Overlays** | `VittifyModalBottomSheet`, `VittifySpringDragHandle`, `VittifyDialog`, `VittifyActionSheet`, `VittifySelectionBottomSheet`, `VittifyDropdownMenu`, `VittifyNumberPadSheet`, `VittifyPickers` | Bottom sheets: `32.dp` top corners, opaque `surfaceContainerLow`, `32dp × 4dp` spring drag handle, sticky title/footer. Dialogs: `28.dp` squircle, `VittifyDialogTone` (`Info`, `Warning`, `Destructive`), split-pill actions |
+| **Feedback & Charts** | `VittifyLoadingIndicator`, `VittifySkeleton` (`rememberVittifyShimmerBrush`), `VittifyStateView`, `VittifyInlineBanner`, `VittifySnackbarHost`, `VittifyToastHost`, `VittifyCharts`, `VittifyProgressBar` | Structural skeletons for known list/card layouts; M3 Expressive morphing `LoadingIndicator` for full-screen loads; `VittifyStateView` (`Empty`, `Error`, `PermissionRequired`) |
+
+## 8.2 Grouped Platters vs. Segmented Lists
+- **Avoid nested cards (`Card` inside `Card` inside `Card`).** Follow *"One surface, one purpose."*
+- For unified summary/form blocks, place rows inside a single `VittifyPlatter` separated by `VittifyHorizontalDivider` (`VittifyTheme.dividerColor()` = `outlineVariant` at `alpha.divider`).
+- For repeating timeline/settings items, use `VittifyGroupedList` with `ListItemPosition` (`listTop`, `listMiddle`, `listBottom`, `listSingle`) separated by `spacing.segmentedGap` (`3.dp`).
+
+## 8.3 Navigation, App Shell & Adaptive Layouts
+- **Type-Safe Routes:** Define all destinations as `@Serializable` objects/data classes in `VittifyDestinations.kt` and organize graphs under `presentation/navigation/graphs/`.
+- **Navigation Modes (`NavigationBarStyle`):** Support both `FLOATING` (floating toolbar footer) and `NORMAL` (edge-to-edge bottom bar) on `COMPACT` screens, automatically switching to `VittifyNavigationRail` on `EXPANDED` (`>= 840.dp`) layouts (`usesNavigationRail()`). Always consume `LocalBottomNavPadding` in `VittifyScreenScaffold` so floating bars and FABs never collide with content or system gesture insets.
+- **Couple View Switcher (`ViewMode`):** Belongs in the top app bar beside the profile avatar (`VittifyAppShell` / `AppShellCoupleState`) — never in the bottom navigation bar.
+- **Deep Links & Settings Highlighting:** Settings destinations support `targetOptionId` via `SettingsDeepLink` and `Modifier.settingOptionHighlight` (scrolls into view and pulses primary border).
+- **Responsive Breakpoints (`VittifyWindowWidthClass`):**
+  - `COMPACT` (`< 600.dp`): Single column.
+  - `MEDIUM` (`600–839.dp`): Single column constrained to `sizes.maxContentWidth` (`640.dp`).
+  - `EXPANDED` (`>= 840.dp`): `VittifyNavigationRail` + multi-column dashboard layout. Never stretch cards edge-to-edge.
+
+## 8.4 Home Screen & Quick Add
+- **Home Widgets (`HomeWidget`):** `QUICK_ADD`, `NETWORTH_SUMMARY`, `FINANCIAL_OVERVIEW`, `ACCOUNT_CAROUSEL`, `UPCOMING_SUBSCRIPTIONS`, `RECENT_TRANSACTIONS`, `BUDGET_CAROUSEL`, `TRANSACTION_HEATMAP`, `SHORTCUTS`. Each widget is a self-contained `28.dp` squircle platter.
+- **Quick Add (`QuickAddCard`):** Progressive disclosure — calm collapsed prompt (`"✨ Type a transaction in plain English..."`) that spring-expands on focus to show parsed preview chips and accessible save/edit actions.
+- **Refresh:** Manual sync uses pull-to-refresh (`VittifyScreenScaffold` `onRefresh`); avoid permanent refresh toolbar buttons.
+- **One Primary CTA Rule:** Every screen should have one dominant primary action (`VittifyFab` or primary `VittifyButton`), with secondary actions visually subordinate.
+
+## 8.5 Motion, Haptics & Reduced Motion
+- **Springs (`VittifyTheme.motion`):**
+  - **Snappy** (`DampingRatioMediumBouncy`, `StiffnessMedium`): Buttons, toggles, tabs, indicators, `vittifyPressScale` (`0.96f`).
+  - **Bouncy** (`DampingRatioLowBouncy`, `StiffnessLow`): Card expansion, FAB/dialog transitions.
+  - **Smooth** (`DampingRatioNoBouncy`, `StiffnessLow`): Bottom sheets, layout settling.
+- **Reduced Motion:** `VittifyMotionTokens` automatically checks `Settings.Global.ANIMATOR_DURATION_SCALE == 0f` (`rememberSystemReducedMotion()`), swapping springs to `tween` and disabling `vittifyPressScale` (`1f`) while preserving clear state transitions.
+- **Haptics (`rememberAppHapticFeedback()`):** Trigger immediately on user interaction, never after animation completion:
+  - `click()` / `toggle()` / `selection()` — Light tick for taps, tabs, chips.
+  - `longClick()` — Long-press menus / drag reorder.
+  - `success()` — `HapticFeedbackConstants.CONFIRM` for saved transactions and completed actions.
+  - `warning()` — `HapticFeedbackConstants.REJECT` for delete, threshold breach, or serious errors.
+
+## 8.6 Accessibility, Iconography & Product Voice
+- **Accessibility (WCAG AA):**
+  - Minimum `48.dp × 48.dp` touch target (`sizes.minTouchTarget`); `52.dp–56.dp` for primary CTAs.
+  - Logical TalkBack reading order, explicit `semantics { contentDescription = ... }` on icon-only controls, `contentDescription = null` on decorative icons, dynamic font scaling support, and zero color-only indicators.
+- **Iconography:**
+  - Categories/merchants: 3D illustrations (`R.drawable.type_*`) and brand logos (`BrandIcons` / `R.drawable.ic_brand_*`) inside `44.dp` squircle `VittifyCategoryBadge` with `VittifyBadgeTone` containers and vector fallbacks (`CategoryMapping`, `VittifyIconCatalog`).
+  - System/navigation: Consistent `Icons.Rounded.*` / `Iconax` vectors — never mix unrelated icon families inside the same component or row.
+- **Product Voice:** Calm, concise, helpful, and human — never robotic database errors or fear-based warnings.
+  - Prefer `"Your spending story starts here."` over `"No records found."`
+  - Prefer `"We couldn't read this message yet. Try scanning again."` over `"ParserException: SMS_PARSE_FAILED"`.
+  - Keep security/financial error states calm (no bouncy/playful animations for failed auth, suspicious state, or destructive confirmations).
+
+## 8.7 Design Anti-Patterns (Never Do)
+- Nesting squircle cards unnecessarily or using borders to separate ordinary rows inside a platter.
+- Using `AlertDialog` directly instead of `VittifyDialog`, or raw `ModalBottomSheet` instead of `VittifyModalBottomSheet`.
+- Hardcoding `.dp`, `.sp`, `Color(...)`, or `RoundedCornerShape(...)` instead of `VittifyTheme.*`.
+- Calling `isSystemInDarkTheme()` inside components or screens.
+- Adding `hazeEffect` or offscreen blur passes.
+- Making destructive or important actions gesture-only (swipe without overflow menu fallback).
+- Using generic spinners for known list/card structures where `VittifySkeleton` applies.
+- Blocking the main thread on startup or loading `HARDWARE` bitmaps on software-drawn surfaces.
+
+---
+
+# 9. Compose & Kotlin Performance Standards
+
+- **Stability:** Annotate UI state models with `@Immutable`; use `ImmutableList` / `ImmutableSet` from `kotlinx.collections.immutable` instead of standard `List`/`Set` in Compose parameters.
+- **Modifier Efficiency:** Implement reusable custom draw/animation modifiers using `Modifier.Node` + `ModifierNodeElement` (see `vittifyPressScale` in `VittifyModifiers.kt`) rather than `Modifier.composed`.
+- **Recomposition Hygiene:** Derive computed values in ViewModels or `remember(...)` with exact keys; keep state hoisted and scopes narrow (e.g., `AppShellCoupleState` isolates top-bar recomposition from Home dashboard state).
+- **Small Composables:** Split large screens into focused, cohesive files (`*Screen.kt`, `*State.kt`, `*ViewModel.kt`, `*Sheets.kt`, `*Components.kt`).
+
+---
+
+# 10. Testing & Verification Standards
+
+## Test Suites Across the Repo
+
+| Suite | Location | Command / Tooling |
+| :--- | :--- | :--- |
+| **Parser Unit Tests** | `parser-core/src/test/kotlin/com/reddy/parser/core/bank/` | `./gradlew :parser-core:test` (JUnit 5 + `ParserTestUtils`) |
+| **App Unit Tests** | `app/src/test/java/com/reddy/vittify/` | `./gradlew :app:testStandardDebugUnitTest` (JUnit 4, Coroutines Test, Room Testing, Ktor Mock) |
+| **Web Companion JVM Tests** | `web-companion/src/test/kotlin/` | `./gradlew :web-companion:test` |
+| **Web UI Tests & Build** | `web-companion/web-ui/` | `npm test` (Vitest) & `npm run build` (bundles into `web-companion/src/main/assets/web/`) |
+| **Emulator & Bug-Hunt Suites** | `app/src/androidTest/java/com/reddy/vittify/bughunt/` | `./gradlew :app:connectedStandardDebugAndroidTest` (`VittifyTestRunner`, `HiltTestActivity`, `BugHuntTestHarness`, UIAutomator, Room migration & flow tests) |
+
+---
+
+# 11. Developer & Agent Workflow Rules
+
+1. **Inspect before inventing:** Check `presentation/ui/components/` and `presentation/ui/theme/tokens/` before creating new components or tokens.
+2. **Respect module boundaries:** Bank parsers go in `:parser-core`; Web Companion server/SPA goes in `:web-companion` behind `WebCompanionGateway`; business logic stays out of Composables.
+3. **Preview major UI changes:** Before implementing new UI screens or significant visual redesigns, generate/present a visual UI mockup for feedback first, then apply the code changes.
+4. **Verify states & accessibility:** Check `Loading`, `Empty`, `Error`, `Disabled`, `Success`, reduced motion, dynamic font scaling, and `48.dp` touch targets.
+5. **Tests & Debug APK:** After code changes, ask the user if they want to run the relevant tests and if they want to build (and install) the debug APK (`./gradlew :app:assembleStandardDebug`).
+
+---
+
+# 12. Definition of Done Checklist
+
+- [ ] **Architecture:** UDF preserved (`UI` → `ViewModel` → `UseCase/Service` → `Repository` → `Room/DataStore`); no business logic or `Context`/`Toast` in ViewModels/Composables.
+- [ ] **Database:** Any Room schema change increments version, exports schema JSON to `app/schemas/`, and includes a tested `AutoMigration` or manual `Migration`.
+- [ ] **Privacy & Stability:** No PII in logs (`PiiRedactor` used), no main-thread blocking at startup, Coil hardware bitmaps disabled globally.
+- [ ] **Design System:** Uses `VittifyTheme.*`, `VittifySurface`/`VittifyPlatter`/`VittifyGroupedList`, `VittifyButton`, `VittifyMoneyText`, `VittifyDialog`, `VittifyModalBottomSheet`, and `VittifyScreenScaffold` — zero hardcoded colors/spacing/shapes or blur passes.
+- [ ] **UX & Accessibility:** Clear primary CTA, directional + semantic financial display, `48.dp`+ touch targets, TalkBack labels, accessible menu fallbacks for swipe gestures, calm human copy, and reduced-motion compliance.
+- [ ] **Verification:** Relevant unit/integration tests and debug APK build confirmed with the user.
+
+---
+
+# 13. Chat & Interaction Rules
+
+- **Minimal Replies Only:** In chat, reply only with the text strictly necessary (even a single word is fine). Keep every response crisp and short.
+- **Done Without Unsolicited Explanations:** When changes are completed, reply only with `Done.` — provide explanations **only** if the user explicitly asks for an explanation.
+- **Clarify Before Coding:** Ask as many follow-up questions as needed to get a complete, unambiguous picture of the requirements. Only make code changes once you are 100% certain of what needs to be done.
+- **Ask Before Tests & Debug Build:** After finishing changes, ask the user if they want to run tests and if they want to build the debug APK.
