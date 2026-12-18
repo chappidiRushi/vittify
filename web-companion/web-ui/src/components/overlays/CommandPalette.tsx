@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
+  BarChart3,
   CreditCard,
   Eye,
   EyeOff,
@@ -98,6 +99,16 @@ export function CommandPalette({
         onSelect: () => onNavigate({ route: 'home' }),
       },
       {
+        id: 'nav-analytics',
+        group: 'NAVIGATION',
+        title: 'Financial Insights & Breakdown',
+        subtitle: 'Spending, income, category donut, cashflow & merchants',
+        icon: BarChart3,
+        keycap: 'G I',
+        keywords: 'analytics insights breakdown net worth categories charts graphs',
+        onSelect: () => onNavigate({ route: 'analytics' }),
+      },
+      {
         id: 'nav-transactions',
         group: 'NAVIGATION',
         title: 'Transactions Ledger',
@@ -153,10 +164,10 @@ export function CommandPalette({
       {
         id: 'act-quick-add',
         group: 'ACTIONS',
-        title: 'Quick Add Transaction',
+        title: 'Add Transaction',
         subtitle: 'Open New Transaction modal with NLP auto-fill',
         icon: Receipt,
-        keycap: 'N',
+        keycap: 'Alt+N',
         onSelect: onQuickAdd,
       },
       {

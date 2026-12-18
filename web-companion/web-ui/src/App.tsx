@@ -11,6 +11,7 @@ import {
 } from './navigation/router'
 import { AccountDetailPage } from './pages/AccountDetailPage'
 import { AccountsPage } from './pages/AccountsPage'
+import { AnalyticsPage } from './pages/AnalyticsPage'
 import { BudgetsPage } from './pages/BudgetsPage'
 import { HomePage } from './pages/HomePage'
 import { PairingPage } from './pages/PairingPage'
@@ -57,7 +58,7 @@ function CompanionRouter() {
     if (window.history.length > 1) {
       window.history.back()
     } else {
-      navigate({ route: 'accounts' }, true)
+      navigate({ route: 'home' }, true)
     }
   }, [navigate])
 
@@ -110,9 +111,13 @@ function CompanionRouter() {
       {destination.route === 'home' && (
         <HomePage onNavigate={(dest) => navigate(dest)} />
       )}
+      {destination.route === 'analytics' && (
+        <AnalyticsPage onBack={goBack} onNavigate={(dest) => navigate(dest)} />
+      )}
       {destination.route === 'transactions' && (
         <TransactionsPage
           initialEditTxId={destination.editTxId}
+          initialCategory={destination.category}
           onConsumeEditParam={() => navigate({ route: 'transactions' }, true)}
         />
       )}

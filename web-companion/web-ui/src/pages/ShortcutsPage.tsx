@@ -49,6 +49,9 @@ export function ShortcutsPage({ onNavigate }: ShortcutsPageProps) {
       case 'QUICK_ADD':
         setQuickAddOpen(true)
         break
+      case 'ANALYTICS':
+        onNavigate({ route: 'analytics' })
+        break
       case 'TRANSACTIONS':
         onNavigate({ route: 'transactions' })
         break

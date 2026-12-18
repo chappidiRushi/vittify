@@ -453,6 +453,61 @@
   .v-skeleton-shimmer {
     animation: vittify-shimmer 1.6s ease-in-out infinite;
   }
+  .v-animate-enter {
+    animation: vittify-fade-slide-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .v-animate-bar {
+    transform-origin: bottom;
+    animation: vittify-bar-grow 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .v-animate-bar-x {
+    transform-origin: left;
+    animation: vittify-bar-grow-x 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .v-animate-stroke {
+    stroke-dasharray: 1200;
+    stroke-dashoffset: 1200;
+    animation: vittify-draw-line 750ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
+@keyframes vittify-fade-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes vittify-bar-grow {
+  from {
+    transform: scaleY(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes vittify-bar-grow-x {
+  from {
+    transform: scaleX(0);
+    opacity: 0.5;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes vittify-draw-line {
+  to {
+    stroke-dashoffset: 0;
+  }
 }
 
 @keyframes vittify-ws-pulse {

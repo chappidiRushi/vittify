@@ -39,6 +39,31 @@ export function useTransactionsQuery(filters: ListTransactionsRequest) {
   })
 }
 
+/**
+ * Fetches full transaction history across 500-item pages for accurate Analytics breakdowns.
+ */
+export function useAllTransactionsQuery(enabled = true) {
+  const { api, phase } = useCompanion()
+  return useQuery({
+    queryKey: ['companion', 'transactions', 'all'],
+    queryFn: async () => {
+      const pageSize = 500
+      const first = await api.listTransactions({ limit: pageSize, offset: 0 })
+      const all = [...first.items]
+      let offset = pageSize
+      while (offset < first.totalCount) {
+        const next = await api.listTransactions({ limit: pageSize, offset })
+        if (next.items.length === 0) break
+        all.push(...next.items)
+        offset += pageSize
+      }
+      return { items: all, totalCount: first.totalCount }
+    },
+    enabled: phase === 'connected' && enabled,
+    staleTime: 60_000,
+  })
+}
+
 export function useCategoriesQuery() {
   const { api, phase } = useCompanion()
   return useQuery({

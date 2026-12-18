@@ -27,6 +27,7 @@ const FONT_OPTIONS: Array<{ label: string; value: FontPairingId }> = [
 
 const ROUTE_OPTIONS: Array<{ label: string; value: AppRouteId }> = [
   { label: 'Home Dashboard', value: 'home' },
+  { label: 'Financial Insights', value: 'analytics' },
   { label: 'Transactions Ledger', value: 'transactions' },
   { label: 'Accounts & Cards', value: 'accounts' },
   { label: 'Budgets & Plans', value: 'budgets' },

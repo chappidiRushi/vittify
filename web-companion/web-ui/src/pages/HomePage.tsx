@@ -138,6 +138,9 @@ export function HomePage({ onNavigate }: HomePageProps) {
       case 'QUICK_ADD':
         setQuickAddOpen(true)
         break
+      case 'ANALYTICS':
+        onNavigate({ route: 'analytics' })
+        break
       case 'TRANSACTIONS':
         onNavigate({ route: 'transactions' })
         break
@@ -252,17 +255,35 @@ export function HomePage({ onNavigate }: HomePageProps) {
           elevation="subtle"
           radius="platter"
           padding="comfortable"
+          interactive
           livePulse={wsStatus === 'live'}
-          className="space-y-4 lg:col-span-7"
+          role="button"
+          tabIndex={0}
+          aria-label="Net Worth overview. Open detailed Financial Insights & Category Breakdown"
+          onClick={() => onNavigate({ route: 'analytics' })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              onNavigate({ route: 'analytics' })
+            }
+          }}
+          className="space-y-4 lg:col-span-7 hover:border-[color-mix(in_oklab,var(--accent-primary)_42%,var(--border-hairline))]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="v-type-keycap uppercase tracking-wider text-[var(--text-muted)]">
               NET WORTH · {overview?.deviceName ?? 'ALL ACCOUNTS'}
             </span>
-            <StatusPill
-              label={`${overview?.monthSavingsRatePct ?? 0}% saved this month`}
-              tone="mint"
-            />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <StatusPill
+                label={`${overview?.monthSavingsRatePct ?? 0}% saved this month`}
+                tone="mint"
+              />
+              <StatusPill
+                icon={ArrowRight}
+                label="Insights"
+                tone="lavender"
+              />
+            </div>
           </div>
 
           {!overview && isRefreshingOverview ? (

@@ -40,7 +40,20 @@ export function AppShell({ destination, onNavigate, children }: AppShellProps) {
 
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false)
-  const [quickAddOpen, setQuickAddOpen] = useState(false)
+  const [quickAddOpen, setQuickAddOpen] = useState(() => {
+    return new URLSearchParams(window.location.search).get('action') === 'add'
+  })
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('action') === 'add') {
+      setQuickAddOpen(true)
+      params.delete('action')
+      const qs = params.toString()
+      const cleanUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`
+      window.history.replaceState(null, '', cleanUrl)
+    }
+  }, [destination])
 
   const handleQuickAdd = useCallback(() => {
     setQuickAddOpen(true)
@@ -68,6 +81,7 @@ export function AppShell({ destination, onNavigate, children }: AppShellProps) {
   useEffect(() => {
     const titles: Record<AppDestination['route'], string> = {
       home: 'Home | Vittify Web',
+      analytics: 'Financial Insights | Vittify Web',
       transactions: 'Transactions | Vittify Web',
       accounts: 'Accounts & Cards | Vittify Web',
       'account-detail': 'Account Details | Vittify Web',

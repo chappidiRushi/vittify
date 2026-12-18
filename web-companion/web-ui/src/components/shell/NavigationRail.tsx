@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Home,
   Landmark,
   PanelLeftClose,
@@ -24,6 +25,7 @@ export interface NavItemConfig {
 
 export const APP_NAV_ITEMS: NavItemConfig[] = [
   { id: 'home', label: 'Home', shortLabel: 'Home', chord: 'G H', icon: Home },
+  { id: 'analytics', label: 'Insights', shortLabel: 'Insights', chord: 'G I', icon: BarChart3 },
   { id: 'transactions', label: 'Transactions', shortLabel: 'Ledger', chord: 'G T', icon: Receipt },
   { id: 'accounts', label: 'Accounts & Cards', shortLabel: 'Accounts', chord: 'G A', icon: Landmark },
   { id: 'budgets', label: 'Budgets & Plans', shortLabel: 'Budgets', chord: 'G B', icon: PieChart },

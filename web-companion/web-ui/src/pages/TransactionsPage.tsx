@@ -35,6 +35,7 @@ const TYPE_CHIPS: Array<{ id: string; label: string }> = [
 
 interface TransactionsPageProps {
   initialEditTxId?: number
+  initialCategory?: string
   onConsumeEditParam?: () => void
 }
 
@@ -42,14 +43,24 @@ interface TransactionsPageProps {
  * Full M3 Expressive Transactions Card-List Ledger with page-level Select All,
  * BulkActionBar, edit-on-click / select-in-selection-mode, CSV export, and Undo soft-delete restore.
  */
-export function TransactionsPage({ initialEditTxId, onConsumeEditParam }: TransactionsPageProps) {
+export function TransactionsPage({
+  initialEditTxId,
+  initialCategory,
+  onConsumeEditParam,
+}: TransactionsPageProps) {
   const { settings } = useVittifyTheme()
   const { showToast } = useToast()
 
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [accountFilter, setAccountFilter] = useState('ALL')
-  const [categoryFilter, setCategoryFilter] = useState('ALL')
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory || 'ALL')
+
+  useEffect(() => {
+    if (initialCategory) {
+      setCategoryFilter(initialCategory)
+    }
+  }, [initialCategory])
 
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editorTx, setEditorTx] = useState<CompanionTransactionDto | null>(null)

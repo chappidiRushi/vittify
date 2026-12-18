@@ -13,6 +13,7 @@ export interface GlobalShortcutHandlers {
 
 const G_CHORD_ROUTES: Record<string, AppRouteId> = {
   h: 'home',
+  i: 'analytics',
   t: 'transactions',
   a: 'accounts',
   b: 'budgets',
@@ -30,8 +31,8 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 /**
  * Registers global keyboard shortcuts matching the Figma design system:
- * Ctrl/Cmd+K (Command Palette), Shift+? (Cheatsheet), N (Quick Add), M (Mask),
- * G+H/T/A/B/S/, navigation chords, and Escape.
+ * Ctrl/Cmd+K (Command Palette), Alt+N / N (Add Transaction), Shift+? (Cheatsheet),
+ * M (Mask), G+H/I/T/A/B/S/, navigation chords, and Escape.
  */
 export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
   const gPendingUntil = useRef<number>(0)
@@ -44,11 +45,22 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
 
       const key = e.key
       const lower = key.toLowerCase()
+      const hasOpenDialog = Boolean(document.querySelector('dialog[open]'))
 
       if ((e.ctrlKey || e.metaKey) && lower === 'k') {
         e.preventDefault()
         gPendingUntil.current = 0
         latest.current.onOpenCommandPalette?.()
+        return
+      }
+
+      // True global Add Transaction shortcut: Alt+N works anywhere (even inside inputs)
+      if (e.altKey && !e.ctrlKey && !e.metaKey && lower === 'n') {
+        if (!hasOpenDialog) {
+          e.preventDefault()
+          gPendingUntil.current = 0
+          latest.current.onQuickAdd?.()
+        }
         return
       }
 
@@ -58,7 +70,7 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
         return
       }
 
-      if (isEditableElement(e.target) || e.ctrlKey || e.metaKey || e.altKey) {
+      if (isEditableElement(e.target) || hasOpenDialog || e.ctrlKey || e.metaKey || e.altKey) {
         return
       }
 

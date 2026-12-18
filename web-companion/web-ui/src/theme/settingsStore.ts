@@ -1,6 +1,13 @@
 import type { DensityPresetId, FontPairingId, ThemeId } from './tokens'
 
-export type AppRouteId = 'home' | 'transactions' | 'accounts' | 'budgets' | 'shortcuts' | 'settings'
+export type AppRouteId =
+  | 'home'
+  | 'analytics'
+  | 'transactions'
+  | 'accounts'
+  | 'budgets'
+  | 'shortcuts'
+  | 'settings'
 
 /**
  * Splits settings into Phone-Inherited/Synced state vs Web-Only preferences,
@@ -59,6 +66,7 @@ const VALID_FONTS = new Set<FontPairingId>([
 const VALID_DENSITIES = new Set<DensityPresetId>(['compact', 'comfortable', 'spacious'])
 const VALID_ROUTES = new Set<AppRouteId>([
   'home',
+  'analytics',
   'transactions',
   'accounts',
   'budgets',

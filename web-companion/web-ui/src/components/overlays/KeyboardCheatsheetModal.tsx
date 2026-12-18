@@ -8,8 +8,8 @@ interface ShortcutEntry {
 }
 
 const GLOBAL_ACTIONS: ShortcutEntry[] = [
+  { label: 'Global Add Transaction (Anywhere)', keys: 'Alt+N / N' },
   { label: 'Global Search Palette', keys: 'Ctrl+K' },
-  { label: 'Quick Add Transaction', keys: 'N' },
   { label: 'Toggle Privacy Mask', keys: 'M' },
   { label: 'Open Keyboard Cheatsheet', keys: 'Shift+?' },
   { label: 'Dismiss Modal / Selection', keys: 'Esc' },
@@ -17,6 +17,7 @@ const GLOBAL_ACTIONS: ShortcutEntry[] = [
 
 const NAV_CHORDS: ShortcutEntry[] = [
   { label: 'Go to Home Dashboard', keys: 'G H' },
+  { label: 'Go to Financial Insights', keys: 'G I' },
   { label: 'Go to Transactions', keys: 'G T' },
   { label: 'Go to Accounts & Cards', keys: 'G A' },
   { label: 'Go to Budgets & Plans', keys: 'G B' },

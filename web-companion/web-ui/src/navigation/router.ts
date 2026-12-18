@@ -2,7 +2,8 @@ import type { AppRouteId } from '../theme/settingsStore'
 
 export type AppDestination =
   | { route: 'home' }
-  | { route: 'transactions'; editTxId?: number }
+  | { route: 'analytics' }
+  | { route: 'transactions'; editTxId?: number; category?: string }
   | { route: 'accounts' }
   | { route: 'account-detail'; targetType: 'account' | 'card'; targetId: string }
   | { route: 'budgets' }
@@ -10,7 +11,7 @@ export type AppDestination =
   | { route: 'settings' }
 
 /**
- * Returns top-level sidebar tab ID matching a destination (so Accounts & Cards stays highlighted on detail pages).
+ * Returns top-level sidebar tab ID matching a destination.
  */
 export function resolveActiveNavRoute(dest: AppDestination): AppRouteId {
   if (dest.route === 'account-detail') return 'accounts'
@@ -19,6 +20,8 @@ export function resolveActiveNavRoute(dest: AppDestination): AppRouteId {
 
 export function destinationForRoute(route: AppRouteId): AppDestination {
   switch (route) {
+    case 'analytics':
+      return { route: 'analytics' }
     case 'transactions':
       return { route: 'transactions' }
     case 'accounts':
@@ -39,8 +42,15 @@ export function buildUrlForDestination(dest: AppDestination): string {
   switch (dest.route) {
     case 'home':
       return '/'
-    case 'transactions':
-      return dest.editTxId ? `/transactions?edit=${dest.editTxId}` : '/transactions'
+    case 'analytics':
+      return '/analytics'
+    case 'transactions': {
+      const params = new URLSearchParams()
+      if (dest.editTxId) params.set('edit', String(dest.editTxId))
+      if (dest.category) params.set('category', dest.category)
+      const qs = params.toString()
+      return qs ? `/transactions?${qs}` : '/transactions'
+    }
     case 'accounts':
       return '/accounts'
     case 'account-detail':
@@ -64,12 +74,17 @@ export function parseLocationToDestination(
   if (clean === '/' || clean === '/home') {
     return { route: 'home' }
   }
+  if (clean === '/analytics' || clean === '/insights') {
+    return { route: 'analytics' }
+  }
   if (clean === '/transactions') {
     const params = new URLSearchParams(search)
     const editRaw = Number(params.get('edit'))
+    const catRaw = params.get('category')?.trim() || undefined
     return {
       route: 'transactions',
       editTxId: Number.isFinite(editRaw) && editRaw > 0 ? editRaw : undefined,
+      category: catRaw,
     }
   }
   if (clean === '/accounts') {

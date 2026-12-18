@@ -111,11 +111,12 @@ export function TopHeaderBar({
           variant="primary"
           size="compact"
           icon={Plus}
-          trailingKeycap="N"
+          trailingKeycap="Alt+N"
+          title="Add Transaction globally from anywhere (N or Alt+N)"
           onClick={onQuickAdd}
           className="hidden min-h-11 sm:inline-flex"
         >
-          Quick Add
+          Add Transaction
         </VittifyButton>
 
         <button

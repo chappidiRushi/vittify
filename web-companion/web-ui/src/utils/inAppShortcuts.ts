@@ -1,4 +1,5 @@
 import {
+  BarChart3,
   Eye,
   FolderOpen,
   Keyboard,
@@ -14,6 +15,7 @@ import {
 import type { BadgeTone } from '../theme/tokens'
 
 export type InAppShortcutId =
+  | 'ANALYTICS'
   | 'TRANSACTIONS'
   | 'ACCOUNTS'
   | 'BUDGETS'
@@ -36,11 +38,19 @@ export interface InAppShortcutDef {
 export const IN_APP_SHORTCUTS: InAppShortcutDef[] = [
   {
     id: 'QUICK_ADD',
-    title: 'Quick Add',
+    title: 'Add Transaction',
     description: 'Log an expense, income, or transfer via NLP',
     icon: Plus,
     tone: 'green',
-    chord: 'N',
+    chord: 'Alt+N',
+  },
+  {
+    id: 'ANALYTICS',
+    title: 'Insights',
+    description: 'Detailed spending, income & category charts',
+    icon: BarChart3,
+    tone: 'blue',
+    chord: 'G I',
   },
   {
     id: 'TRANSACTIONS',
@@ -110,12 +120,12 @@ const STORAGE_KEY = 'vittify.web.inAppShortcuts.v1'
 
 export const DEFAULT_IN_APP_SHORTCUT_IDS: InAppShortcutId[] = [
   'QUICK_ADD',
+  'ANALYTICS',
   'TRANSACTIONS',
   'ACCOUNTS',
   'BUDGETS',
   'CATEGORIES',
   'PRIVACY_MASK',
-  'APPEARANCE',
   'KEY_GUIDE',
 ]
 
