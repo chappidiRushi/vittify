@@ -233,15 +233,17 @@ fun AccountAuditScreen(
             }
 
             item(key = "actions_header") {
+                val hasDiscrepancy = uiState.discrepancy.abs() >= BigDecimal("0.01")
                 VittifySectionHeader(
-                    title = if (!uiState.isHealthy || uiState.duplicateSuspects.isNotEmpty()) "Fix Actions" else "Actions"
+                    title = if (hasDiscrepancy || uiState.duplicateSuspects.isNotEmpty()) "Fix Actions" else "Actions"
                 )
             }
 
             item(key = "actions_card") {
+                val hasDiscrepancy = uiState.discrepancy.abs() >= BigDecimal("0.01")
                 VittifyPlatter {
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
-                        if (!uiState.isHealthy) {
+                        if (hasDiscrepancy) {
                             VittifyButton(
                                 text = "Add Balance Adjustment (${CurrencyFormatter.formatCurrency(uiState.discrepancy.abs(), uiState.currency)})",
                                 onClick = { viewModel.fixDiscrepancyWithCorrection() },
@@ -254,7 +256,7 @@ fun AccountAuditScreen(
                             text = "Recalculate Account Balances",
                             onClick = { viewModel.recalculateBalances() },
                             leadingIcon = Icons.Rounded.Refresh,
-                            variant = if (!uiState.isHealthy) VittifyButtonVariant.Tonal else VittifyButtonVariant.Primary,
+                            variant = if (hasDiscrepancy) VittifyButtonVariant.Tonal else VittifyButtonVariant.Primary,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -674,7 +676,7 @@ private fun AuditStatementLedger(
                                 modifier = Modifier
                                     .width(sizes.maxContentWidth)
                                     .padding(start = sizes.iconXl, bottom = spacing.micro),
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(spacing.micro)
                             ) {
                                 androidx.compose.material3.Icon(
@@ -685,12 +687,19 @@ private fun AuditStatementLedger(
                                 )
                                 val smsBal = row.balanceAfterSnapshot?.let { CurrencyFormatter.formatCurrency(it, currency) } ?: ""
                                 val calcBal = CurrencyFormatter.formatCurrency(row.balance, currency)
-                                Text(
-                                    text = "Looks like some transactions are missing before this transaction (Calculated: $calcBal vs Bank: $smsBal)",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.credit
-                                )
+                                Column {
+                                    Text(
+                                        text = "Looks like some transactions are missing before this transaction",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.credit
+                                    )
+                                    Text(
+                                        text = "Calculated: $calcBal · Bank balance after: $smsBal",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                         if (idx < ledgerRows.lastIndex) {
