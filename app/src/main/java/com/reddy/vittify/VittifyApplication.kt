@@ -45,6 +45,9 @@ class VittifyApplication : Application(), Configuration.Provider, SingletonImage
     @Inject
     lateinit var archiveAutoDeleteScheduler: com.reddy.vittify.worker.ArchiveAutoDeleteScheduler
 
+    @Inject
+    lateinit var accountBalanceRepository: com.reddy.vittify.data.repository.AccountBalanceRepository
+
     // Route any unhandled coroutine exception to the CrashHandler so the crash screen
     // appears even when the crash originates inside a coroutine (which normally bypasses
     // Thread.UncaughtExceptionHandler).
@@ -106,6 +109,11 @@ class VittifyApplication : Application(), Configuration.Provider, SingletonImage
                 archiveAutoDeleteScheduler.schedulePeriodicCleanup()
             } catch (e: Exception) {
                 Log.e("VittifyApplication", "Error scheduling archive cleanup", e)
+            }
+            try {
+                accountBalanceRepository.ensureInitialBalanceTransactionsForAllAccounts()
+            } catch (e: Exception) {
+                Log.e("VittifyApplication", "Error ensuring initial balance transactions", e)
             }
         }
     }

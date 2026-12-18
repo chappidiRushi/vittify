@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
@@ -178,6 +179,7 @@ fun SettingsScreen(
     onNavigateToBudgets: () -> Unit = {},
     onNavigateToDataPrivacy: () -> Unit = {},
     onNavigateToCloudBackup: () -> Unit = {},
+    onNavigateToWebCompanion: () -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onNavigateToP2pSync: () -> Unit = {},
     onNavigateToCoupleTracker: () -> Unit = {},
     onNavigateToAbout: () -> Unit = {},
@@ -208,7 +210,7 @@ fun SettingsScreen(
             "profile", "appearance", "language", "currency", "notifications",
             "accounts", "categories", "budgets", "rules", "transaction_settings",
             "sms", "couple_tracker", "webhooks",
-            "pdf_report", "cloud_backup", "archived_transactions",
+            "pdf_report", "cloud_backup", "web_companion", "archived_transactions",
             "data_privacy", "ai", "customization", "about", "developer"
         ).associateWith { BringIntoViewRequester() }
     }
@@ -218,7 +220,7 @@ fun SettingsScreen(
             when (id) {
                 "profile", "appearance", "language", "currency", "notifications" -> isPersonalizationExpanded = true
                 "accounts", "budgets", "categories", "rules", "transaction_settings", "sms", "couple_tracker", "webhooks" -> isFinancesExpanded = true
-                "pdf_report", "cloud_backup", "archived_transactions" -> isDataSyncExpanded = true
+                "pdf_report", "cloud_backup", "web_companion", "archived_transactions" -> isDataSyncExpanded = true
                 "data_privacy", "ai", "customization", "about", "developer" -> isSystemSecurityExpanded = true
             }
             delay(300)
@@ -404,6 +406,15 @@ fun SettingsScreen(
             tone = VittifyBadgeTone.CYAN,
             badgeShape = VittifyBadgeShape.Clover,
             onClick = onNavigateToCloudBackup
+        ),
+        SettingsHubRowModel(
+            id = "web_companion",
+            title = stringResource(R.string.web_companion),
+            subtitle = stringResource(R.string.web_companion_subtitle),
+            icon = Icons.Rounded.Laptop,
+            tone = VittifyBadgeTone.PURPLE,
+            badgeShape = VittifyBadgeShape.Squircle,
+            onClick = onNavigateToWebCompanion
         ),
         SettingsHubRowModel(
             id = "archived_transactions",

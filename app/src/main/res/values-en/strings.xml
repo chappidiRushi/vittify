@@ -891,6 +891,7 @@
     <string name="token_info">Chat Token Info</string>
     <string name="token_info_desc">Show technical information in chat</string>
     <string name="type_balance_update">Balance Update</string>
+    <string name="type_initial_balance">Initial Balance</string>
     <string name="new_chat">New Chat</string>
     <string name="chat_history">Chat History</string>
     <string name="appearance_title">Appearance</string>

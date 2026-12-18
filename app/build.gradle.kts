@@ -209,7 +209,8 @@ android {
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
                 "META-INF/*.txt",
-                "META-INF/INDEX.LIST"
+                "META-INF/INDEX.LIST",
+                "META-INF/io.netty.versions.properties"
             )
         }
     }
@@ -236,6 +237,7 @@ dependencies {
 
     // Local modules
     implementation(project(":parser-core"))
+    implementation(project(":web-companion"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

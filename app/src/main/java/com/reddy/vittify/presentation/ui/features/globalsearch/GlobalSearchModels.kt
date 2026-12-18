@@ -95,7 +95,8 @@ data class GlobalSearchTransactionUiItem(
                 com.reddy.vittify.data.database.entity.TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
                 com.reddy.vittify.data.database.entity.TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
                 com.reddy.vittify.data.database.entity.TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
-                com.reddy.vittify.data.database.entity.TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
+                com.reddy.vittify.data.database.entity.TransactionType.BALANCE_UPDATE,
+                com.reddy.vittify.data.database.entity.TransactionType.INITIAL_BALANCE -> VittifyBadgeTone.BLUE
             }
             return GlobalSearchTransactionUiItem(
                 id = transaction.id,

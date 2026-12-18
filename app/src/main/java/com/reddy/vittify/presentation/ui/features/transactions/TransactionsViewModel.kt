@@ -707,7 +707,7 @@ class TransactionsViewModel @Inject constructor(
         }
         return if (dateRange != null) {
             transactionRepository.getTransactionsBetweenDates(dateRange.first, dateRange.second)
-                .map { list -> list.filter { it.transactionType != TransactionType.BALANCE_UPDATE } }
+                .map { list -> list.filter { !it.transactionType.isBalanceMarker() } }
                 .distinctUntilChanged()
         } else {
             transactionRepository.getAllTransactions().distinctUntilChanged()

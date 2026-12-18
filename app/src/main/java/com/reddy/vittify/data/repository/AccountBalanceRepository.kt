@@ -3,12 +3,14 @@ package com.reddy.vittify.data.repository
 import android.content.Context
 import com.reddy.vittify.data.database.dao.AccountBalanceDao
 import com.reddy.vittify.data.database.dao.CardDao
+import com.reddy.vittify.data.database.dao.TransactionDao
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.parser.core.ParsedTransaction
 import com.reddy.vittify.data.database.entity.CardEntity
 import com.reddy.vittify.data.database.entity.CardType
+import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.utils.IconResolutionUtils
 import com.reddy.vittify.utils.NanoId
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -17,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import java.math.BigDecimal
 import java.time.LocalDateTime
 import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -26,7 +29,8 @@ class AccountBalanceRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val cardDao: CardDao? = null,
     private val syncChangeTracker: dagger.Lazy<com.reddy.vittify.data.sync.SyncChangeTracker>? = null,
-    private val p2pPreferences: dagger.Lazy<com.reddy.vittify.data.sync.P2pSyncPreferencesRepository>? = null
+    private val p2pPreferences: dagger.Lazy<com.reddy.vittify.data.sync.P2pSyncPreferencesRepository>? = null,
+    private val transactionDao: dagger.Lazy<TransactionDao>? = null
 ) {
     suspend fun insertBalance(balance: AccountBalanceEntity): String {
         val owner = if (balance.ownerId.isBlank()) {
@@ -38,9 +42,84 @@ class AccountBalanceRepository @Inject constructor(
         } else {
             baseEntity
         }
+        val isNewAccount = accountBalanceDao.getAccountById(balanceWithIconName.id) == null
         accountBalanceDao.insertAccount(balanceWithIconName)
+        if (isNewAccount) {
+            ensureInitialBalanceForAccount(balanceWithIconName)
+        }
         syncChangeTracker?.get()?.trackAccount(balanceWithIconName, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT)
         return balanceWithIconName.id
+    }
+
+    /**
+     * Ensures [account] has an explicit INITIAL_BALANCE transaction in the ledger.
+     * Existing accounts without one are backfilled with (account.balance - netFlow)
+     * so current balances stay unchanged.
+     */
+    suspend fun ensureInitialBalanceForAccount(account: AccountBalanceEntity) {
+        val dao = transactionDao?.get() ?: return
+        val byId = dao.getTransactionsByAccountId(account.id, account.accountLast4).first()
+        val byAcc = dao.getTransactionsByAccount(account.bankName, account.accountLast4).first()
+        val activeTxns = (byId + byAcc).distinctBy { it.id }.filter { !it.isDeleted }
+        if (activeTxns.any { it.transactionType == TransactionType.INITIAL_BALANCE }) {
+            return
+        }
+
+        val netFlow = activeTxns
+            .filter { !it.transactionType.isBalanceMarker() }
+            .fold(BigDecimal.ZERO) { acc, tx ->
+                val dir = if (tx.transactionType == TransactionType.TRANSFER) {
+                    BalanceCalculator.resolveTransferDirection(
+                        accountId = account.id,
+                        bankName = account.bankName,
+                        accountLast4 = account.accountLast4,
+                        accountName = account.accountName,
+                        transaction = tx
+                    )
+                } else {
+                    BalanceCalculator.TransferDirection.NONE
+                }
+                val eff = BalanceCalculator.getEffectiveAmount(tx, dir)
+                acc + BalanceCalculator.balanceEffect(eff, tx.transactionType, account.isCreditCard, dir)
+            }
+
+        val initialAmount = account.balance - netFlow
+        val earliestDate = activeTxns.minOfOrNull { it.dateTime }?.minusSeconds(1) ?: account.createdAt
+        val now = LocalDateTime.now()
+        val owner = account.ownerId.ifBlank { p2pPreferences?.get()?.getDeviceId() ?: "" }
+
+        val initialEntity = TransactionEntity(
+            amount = initialAmount,
+            merchantName = "Initial Balance",
+            category = "Initial Balance",
+            transactionType = TransactionType.INITIAL_BALANCE,
+            dateTime = earliestDate,
+            description = "Opening balance for ${account.bankName} ••${account.accountLast4}",
+            balanceAfter = null,
+            uuid = UUID.randomUUID().toString(),
+            fromAccount = account.accountLast4,
+            accountId = account.id,
+            fromAccountId = account.id,
+            currency = account.currency,
+            createdAt = now,
+            updatedAt = now,
+            ownerId = owner
+        )
+        val insertedId = dao.insertTransaction(initialEntity)
+        if (insertedId != -1L) {
+            syncChangeTracker?.get()?.trackTransaction(
+                initialEntity.copy(id = insertedId),
+                com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT
+            )
+        }
+    }
+
+    /** Backfills mandatory INITIAL_BALANCE transactions for all existing accounts missing one. */
+    suspend fun ensureInitialBalanceTransactionsForAllAccounts() {
+        val accounts = accountBalanceDao.getAllLatestBalances().first()
+        for (acc in accounts) {
+            ensureInitialBalanceForAccount(acc)
+        }
     }
     
     suspend fun getAccountById(id: String): AccountBalanceEntity? {
@@ -418,20 +497,19 @@ class AccountBalanceRepository @Inject constructor(
         toAccount: String? = null
     ): String {
         val latest = getLatestBalance(bankName, accountLast4)
-        val newBalance = explicitBalance ?: latest?.balance ?: BigDecimal.ZERO
+        if (latest != null) {
+            return latest.id
+        }
         val balanceEntity = AccountBalanceEntity(
-            id = latest?.id ?: NanoId.generate(),
+            id = NanoId.generate(),
             bankName = bankName,
             accountLast4 = accountLast4,
-            balance = newBalance,
+            balance = BigDecimal.ZERO,
             timestamp = timestamp,
-            creditLimit = creditLimit ?: latest?.creditLimit,
-            isCreditCard = isCreditCard || (latest?.isCreditCard ?: false),
+            creditLimit = creditLimit,
+            isCreditCard = isCreditCard,
             currency = currency,
-            iconResId = latest?.iconResId ?: 0,
-            iconName = latest?.iconName ?: "",
-            isWallet = latest?.isWallet ?: false,
-            color = latest?.color ?: "#33B5E5"
+            color = "#33B5E5"
         )
         return insertBalance(balanceEntity)
     }

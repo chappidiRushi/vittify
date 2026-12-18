@@ -27,6 +27,7 @@ import com.reddy.vittify.data.manager.TransactionDeduplication
 import com.reddy.vittify.data.manager.DedupResult
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
+import com.reddy.vittify.domain.service.TransactionBalanceService
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.database.entity.UnrecognizedSmsEntity
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
@@ -60,7 +61,8 @@ class SmsReaderWorker @AssistedInject constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val unrecognizedSmsRepository: UnrecognizedSmsRepository,
     private val ruleRepository: RuleRepository,
-    private val ruleEngine: RuleEngine
+    private val ruleEngine: RuleEngine,
+    private val transactionBalanceService: TransactionBalanceService
 ) : CoroutineWorker(appContext, workerParams) {
     
     companion object {
@@ -436,16 +438,6 @@ class SmsReaderWorker @AssistedInject constructor(
                                               null
                                           } else {
                                               Log.d(TAG, "Found existing card")
-                                              cardRepository.updateCardBalance(
-                                                  cardId = card.id,
-                                                  balance = parsedTransaction.balance,
-                                                  source = sanitizedSmsSource.take(200),
-                                                  date = LocalDateTime.ofInstant(
-                                                      Instant.ofEpochMilli(parsedTransaction.timestamp),
-                                                      ZoneId.systemDefault()
-                                                  )
-                                              )
-                                          
                                               // For cards, check if we should create balance entry
                                               when {
                                                   card.cardType == com.reddy.vittify.data.database.entity.CardType.CREDIT -> {
@@ -485,7 +477,7 @@ class SmsReaderWorker @AssistedInject constructor(
                                              accountLast4 = targetAccountLast4,
                                              amount = parsedTransaction.amount,
                                              transactionType = parsedTransaction.type.toEntityType(),
-                                             explicitBalance = parsedTransaction.balance,
+                                             explicitBalance = null,
                                              timestamp = finalEntity.dateTime,
                                              transactionId = if (rowId != -1L) rowId else null,
                                              creditLimit = parsedTransaction.creditLimit,
@@ -494,15 +486,22 @@ class SmsReaderWorker @AssistedInject constructor(
                                              currency = parsedTransaction.currency
                                          )
 
-                                         if (rowId != -1L && finalEntityForInsert.accountId.isNullOrBlank()) {
-                                             transactionRepository.getTransactionById(rowId)?.let { currentTxn ->
-                                                 transactionRepository.updateTransaction(
-                                                     currentTxn.copy(
-                                                         accountId = newAccountId,
-                                                         fromAccountId = currentTxn.fromAccountId ?: newAccountId
-                                                     )
-                                                 )
+                                         val entityWithAccount = if (rowId != -1L && finalEntityForInsert.accountId.isNullOrBlank()) {
+                                             val updatedTxn = transactionRepository.getTransactionById(rowId)?.let { currentTxn ->
+                                                 currentTxn.copy(
+                                                     accountId = newAccountId,
+                                                     fromAccountId = currentTxn.fromAccountId ?: newAccountId
+                                                 ).also { transactionRepository.updateTransaction(it) }
                                              }
+                                             updatedTxn ?: finalEntityForInsert.copy(accountId = newAccountId, fromAccountId = newAccountId)
+                                         } else {
+                                             finalEntityForInsert
+                                         }
+                                         if (rowId != -1L) {
+                                             transactionBalanceService.applyTransaction(
+                                                 transaction = entityWithAccount,
+                                                 transactionId = rowId
+                                             )
                                          }
                                          
                                          if (BuildConfig.DEBUG) {

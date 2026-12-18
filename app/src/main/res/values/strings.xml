@@ -857,6 +857,7 @@
     <string name="type_income">Income</string>
     <string name="type_expense">Expense</string>
     <string name="type_balance_update">Balance Update</string>
+    <string name="type_initial_balance">Initial Balance</string>
 
     <!-- Estimated amounts -->
     <string name="estimated_amount_format">est. %1$s</string>
@@ -1725,4 +1726,6 @@
     <string name="transaction_popup_from_account">From Account</string>
     <string name="transaction_popup_to_account">To Account</string>
     <string name="transaction_popup_select_type">Transaction Type</string>
+    <string name="web_companion">Web Companion</string>
+    <string name="web_companion_subtitle">Manage accounts &amp; transactions on local Wi-Fi</string>
 </resources>

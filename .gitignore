@@ -75,6 +75,7 @@ bugs/
 /new_bugs_features/
 /logo/
 *.tsbuildinfo
+web-companion/web-ui/node_modules/
 
 # Gradle daemon JVM properties (local IDE specific)
 gradle/gradle-daemon-jvm.properties

@@ -368,6 +368,7 @@ data class Transactions(
 @Serializable object ImportWizard
 @Serializable object P2pDeviceSync
 @Serializable object CoupleTracker
+@Serializable object WebCompanion
 
 @Serializable data class NotificationSettings(val targetOptionId: String? = null)
 @Serializable object Webhooks
@@ -431,6 +432,7 @@ val SETTINGS_ROUTES = setOf(
     CloudBackup::class.qualifiedName,
     P2pDeviceSync::class.qualifiedName,
     CoupleTracker::class.qualifiedName,
+    WebCompanion::class.qualifiedName,
     About::class.qualifiedName,
     Licenses::class.qualifiedName,
     Webhooks::class.qualifiedName,

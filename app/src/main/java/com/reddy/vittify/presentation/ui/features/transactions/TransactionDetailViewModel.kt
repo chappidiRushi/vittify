@@ -362,7 +362,8 @@ class TransactionDetailViewModel @Inject constructor(
             TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
             TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
             TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
-            TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
+            TransactionType.BALANCE_UPDATE,
+            TransactionType.INITIAL_BALANCE -> VittifyBadgeTone.BLUE
         }
 
         val hourInt = if (transaction.dateTime.hour % 12 == 0) 12 else transaction.dateTime.hour % 12
@@ -397,9 +398,7 @@ class TransactionDetailViewModel @Inject constructor(
             convertedMoney = convertedAmount?.takeIf {
                 transaction.currency.isNotEmpty() && !transaction.currency.equals(primaryCurrency, ignoreCase = true)
             }?.let { MoneyFormatter.format(it, primaryCurrency, FinancialTone.NEUTRAL) },
-            balanceAfterMoney = transaction.balanceAfter?.let {
-                MoneyFormatter.format(it, transaction.currency, FinancialTone.NEUTRAL)
-            },
+            balanceAfterMoney = null,
             formattedDate = transaction.dateTime.format(RECEIPT_DATE_FORMATTER),
             formattedHour = "%02d".format(hourInt),
             formattedMinute = "%02d".format(transaction.dateTime.minute),
@@ -763,6 +762,7 @@ class TransactionDetailViewModel @Inject constructor(
             }
             TransactionType.INVESTMENT -> "Investment"
             TransactionType.BALANCE_UPDATE -> "Miscellaneous"
+            TransactionType.INITIAL_BALANCE -> "Initial Balance"
         }
         updateCategory(newCategory)
     }
