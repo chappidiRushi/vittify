@@ -140,6 +140,7 @@ fun TransactionDetailScreen(
     LaunchedEffect(uiState.errorMessage) {
         val msg = uiState.errorMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
+        transactionDetailViewModel.clearErrorMessage()
     }
 
     LaunchedEffect(uiState.deleteSuccess) {

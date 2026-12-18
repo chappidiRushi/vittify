@@ -54,6 +54,7 @@ import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.TransactionItemEntity
 import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.rememberDecimalInputState
 import com.reddy.vittify.presentation.ui.components.CategorySelectionSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
@@ -252,6 +253,7 @@ internal fun AddDateTimePickerRow(
             placeholder = dateLabel,
             leadingIcon = Icons.Rounded.CalendarMonth,
             isRequired = true,
+            compact = formattedTime != null && onTimeClick != null,
             onClick = onDateClick,
             modifier = Modifier.weight(1f)
         )
@@ -262,6 +264,7 @@ internal fun AddDateTimePickerRow(
                 value = formattedTime,
                 placeholder = formattedTime,
                 leadingIcon = Icons.Rounded.Schedule,
+                compact = true,
                 onClick = onTimeClick,
                 modifier = Modifier.weight(1f)
             )
@@ -573,6 +576,7 @@ internal fun AddSplitItemsSection(
 
         items.forEachIndexed { index, item ->
             AddSplitItemRow(
+                index = index,
                 item = item,
                 onUpdate = { onUpdateItem(index, it) },
                 onRemove = { onRemoveItem(index) },
@@ -584,6 +588,7 @@ internal fun AddSplitItemsSection(
 
 @Composable
 private fun AddSplitItemRow(
+    index: Int,
     item: TransactionItemEntity,
     onUpdate: (TransactionItemEntity) -> Unit,
     onRemove: () -> Unit,
@@ -592,6 +597,10 @@ private fun AddSplitItemRow(
     val spacing = VittifyTheme.spacing
     val shapes = VittifyTheme.shapes
     val focusManager = LocalFocusManager.current
+    val (amountText, onAmountInputChanged) = rememberDecimalInputState(
+        amount = item.amount,
+        key = index
+    )
     val categoryDisplay = if (!item.subcategory.isNullOrBlank()) {
         "${item.category} > ${item.subcategory}"
     } else {
@@ -632,10 +641,9 @@ private fun AddSplitItemRow(
                 horizontalArrangement = Arrangement.spacedBy(spacing.tight)
             ) {
                 VittifyTextField(
-                    value = if (item.amount == BigDecimal.ZERO) "" else item.amount.stripTrailingZeros().toPlainString(),
+                    value = amountText,
                     onValueChange = { text ->
-                        val amount = text.toBigDecimalOrNull() ?: BigDecimal.ZERO
-                        onUpdate(item.copy(amount = amount))
+                        onUpdate(item.copy(amount = onAmountInputChanged(text)))
                     },
                     placeholder = stringResource(R.string.amount),
                     showClearButton = false,

@@ -11,6 +11,7 @@ import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyListState
 import com.reddy.vittify.utils.CurrencyFormatter
@@ -222,6 +223,9 @@ class AccountDetailViewModel @Inject constructor(
                 val effectiveCurrency = currencyRepository.effectiveBaseCurrencyCode.first()
                 val currentBalance = latestBalanceEntity?.balance ?: BigDecimal.ZERO
                 val accountCurrency = latestBalanceEntity?.currency ?: "INR"
+                val isCreditCard = latestBalanceEntity?.isCreditCard == true
+                val accountId = latestBalanceEntity?.id
+                val fullAccountName = latestBalanceEntity?.accountName
 
                 val validTransactions = transactions.filter { !it.isDeleted }
                 val txByDate = validTransactions.groupBy { it.dateTime.toLocalDate() }
@@ -240,17 +244,25 @@ class AccountDetailViewModel @Inject constructor(
                     var dayNetChange = BigDecimal.ZERO
 
                     for (tx in dayTransactions) {
-                        val isTransferIn = tx.transactionType == TransactionType.TRANSFER && tx.toAccount == accountLast4
-                        val isTransferOut = tx.transactionType == TransactionType.TRANSFER && tx.fromAccount == accountLast4
-
-                        when {
-                            tx.transactionType == TransactionType.INCOME || tx.transactionType == TransactionType.CREDIT || isTransferIn -> {
-                                dayNetChange = dayNetChange.add(tx.amount)
-                            }
-                            tx.transactionType == TransactionType.EXPENSE || tx.transactionType == TransactionType.INVESTMENT || isTransferOut -> {
-                                dayNetChange = dayNetChange.subtract(tx.amount)
-                            }
+                        val direction = if (tx.transactionType == TransactionType.TRANSFER) {
+                            BalanceCalculator.resolveTransferDirection(
+                                transaction = tx,
+                                accountId = accountId,
+                                accountLast4 = accountLast4,
+                                bankName = bankName,
+                                accountName = fullAccountName
+                            )
+                        } else {
+                            BalanceCalculator.TransferDirection.NONE
                         }
+                        val effectiveAmount = BalanceCalculator.getEffectiveAmount(tx, direction)
+                        val delta = BalanceCalculator.balanceEffect(
+                            amount = effectiveAmount,
+                            transactionType = tx.transactionType,
+                            isCreditCard = isCreditCard,
+                            direction = direction
+                        )
+                        dayNetChange = dayNetChange.add(delta)
                     }
 
                     runningBalance = runningBalance.subtract(dayNetChange)

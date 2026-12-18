@@ -111,6 +111,7 @@ internal fun TransactionDetailReceiptCard(
     }
     val sourceLast4 = selectedAccount?.accountLast4 ?: transaction.fromAccount
     val targetLabel = targetAccount?.bankName ?: transaction.toAccount
+    val targetLast4 = targetAccount?.accountLast4 ?: transaction.toAccount
 
     val sourceIconSpec = remember(selectedAccount, context) {
         selectedAccount?.let {
@@ -375,7 +376,10 @@ internal fun TransactionDetailReceiptCard(
                         modifier = Modifier.size(sizes.iconMd)
                     )
                     AccountChipLink(
-                        label = targetLabel ?: stringResource(R.string.to_destination),
+                        label = listOfNotNull(
+                            targetLabel,
+                            targetLast4?.takeIf { it != targetLabel }?.let { "••$it" }
+                        ).joinToString(" ").ifBlank { stringResource(R.string.to_destination) },
                         iconSpec = targetIconSpec,
                         onClick = onTargetAccountClick,
                         modifier = Modifier.weight(1f)

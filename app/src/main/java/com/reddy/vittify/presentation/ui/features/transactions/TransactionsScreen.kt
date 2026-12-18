@@ -157,25 +157,33 @@ fun TransactionsScreen(
         DateRangeUtils.formatDateRange(customDateRange)
     }
 
-    LaunchedEffect(Unit) {
-        transactionsViewModel.applyInitialFilters(
-            initialCategory,
-            initialMerchant,
-            initialPeriod,
-            initialCurrency,
-            initialType
-        )
-        transactionsViewModel.startLoading()
-    }
+    val routeKey = listOf(
+        initialCategory,
+        initialMerchant,
+        initialPeriod,
+        initialCurrency,
+        initialType
+    ).joinToString("|")
+    val hasRouteFilters = initialCategory != null ||
+        initialMerchant != null ||
+        initialPeriod != null ||
+        initialCurrency != null ||
+        initialType != null
+    var lastAppliedRouteKey by rememberSaveable { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(initialCategory, initialMerchant, initialPeriod, initialCurrency, initialType) {
-        if (
-            initialCategory != null ||
-            initialMerchant != null ||
-            initialPeriod != null ||
-            initialCurrency != null ||
-            initialType != null
-        ) {
+    LaunchedEffect(routeKey) {
+        transactionsViewModel.startLoading()
+        if (lastAppliedRouteKey == null) {
+            lastAppliedRouteKey = routeKey
+            transactionsViewModel.applyInitialFilters(
+                initialCategory,
+                initialMerchant,
+                initialPeriod,
+                initialCurrency,
+                initialType
+            )
+        } else if (hasRouteFilters && lastAppliedRouteKey != routeKey) {
+            lastAppliedRouteKey = routeKey
             transactionsViewModel.applyNavigationFilters(
                 initialCategory,
                 initialMerchant,
@@ -435,6 +443,7 @@ fun TransactionsScreen(
                     stringResource(R.string.sync_sms_to_see_transactions)
                 }
 
+                val isDateGrouped = sortOption == SortOption.DATE_NEWEST || sortOption == SortOption.DATE_OLDEST
                 VittifySelectableList(
                     groups = uiState.listGroups,
                     state = listState,
@@ -442,7 +451,8 @@ fun TransactionsScreen(
                     modifier = Modifier.weight(1f),
                     isLoading = uiState.isLoading,
                     isScrollable = true,
-                    collapsibleGroups = true,
+                    collapsibleGroups = isDateGrouped,
+                    showGroupHeaders = isDateGrouped,
                     alwaysShowToolbar = false,
                     customActions = customListActions,
                     onCustomAction = { action, _ ->

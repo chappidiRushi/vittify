@@ -52,7 +52,8 @@ fun VittifyPickerField(
     onClear: (() -> Unit)? = null,
     enabled: Boolean = true,
     isRequired: Boolean = false,
-    errorText: String? = null
+    errorText: String? = null,
+    compact: Boolean = false
 ) {
     val shapes = VittifyTheme.shapes
     val sizes = VittifyTheme.sizes
@@ -108,9 +109,12 @@ fun VittifyPickerField(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = spacing.standard, vertical = spacing.compact),
+                    .padding(
+                        horizontal = if (compact) spacing.compact else spacing.standard,
+                        vertical = spacing.compact
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) spacing.tight else spacing.compact)
             ) {
                 if (leadingContent != null) {
                     Box(contentAlignment = Alignment.Center) { leadingContent() }
@@ -140,7 +144,7 @@ fun VittifyPickerField(
                     )
                     Text(
                         text = if (!value.isNullOrBlank()) value else placeholder,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
                         fontWeight = if (!value.isNullOrBlank()) FontWeight.Medium else FontWeight.Normal,
                         color = if (!value.isNullOrBlank()) {
                             MaterialTheme.colorScheme.onSurface
@@ -159,7 +163,7 @@ fun VittifyPickerField(
                         variant = VittifyIconButtonVariant.Standard,
                         onClick = onClear
                     )
-                } else {
+                } else if (!compact) {
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,

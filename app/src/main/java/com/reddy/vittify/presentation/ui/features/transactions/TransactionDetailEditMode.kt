@@ -44,6 +44,7 @@ import com.reddy.vittify.data.database.entity.TransactionItemEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.service.AttachmentService
 import com.reddy.vittify.presentation.common.core.FinancialTone
+import com.reddy.vittify.presentation.common.core.rememberDecimalInputState
 import com.reddy.vittify.presentation.ui.components.AttachmentSection
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
@@ -306,15 +307,21 @@ internal fun TransactionDetailEditContent(
                     )
                 }
 
+                val isSplit = uiState.editableItems.size > 1
                 VittifyPickerField(
                     label = stringResource(R.string.category),
-                    value = listOfNotNull(
-                        transaction.category.ifBlank { null },
-                        transaction.subcategory?.takeIf { it.isNotBlank() }
-                    ).joinToString(" • "),
+                    value = if (isSplit) {
+                        stringResource(R.string.split_transaction)
+                    } else {
+                        listOfNotNull(
+                            transaction.category.ifBlank { null },
+                            transaction.subcategory?.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                    },
                     placeholder = stringResource(R.string.category),
                     leadingIcon = Iconax.Category2,
                     isRequired = true,
+                    enabled = !isSplit,
                     leadingContent = uiState.categoryIconSpec?.let { spec ->
                         {
                             VittifyCategoryBadge(
@@ -610,6 +617,10 @@ private fun EditableSplitItemRow(
     onSelectCategory: (Int) -> Unit
 ) {
     val spacing = VittifyTheme.spacing
+    val (amountText, onAmountInputChanged) = rememberDecimalInputState(
+        amount = item.amount,
+        key = index
+    )
     VittifyPlatter {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
             Row(
@@ -625,10 +636,9 @@ private fun EditableSplitItemRow(
                     modifier = Modifier.weight(1.4f)
                 )
                 VittifyTextField(
-                    value = if (item.amount.compareTo(java.math.BigDecimal.ZERO) == 0) "" else item.amount.toPlainString(),
+                    value = amountText,
                     onValueChange = { str ->
-                        val amt = str.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO
-                        onUpdateItem(index, item.copy(amount = amt))
+                        onUpdateItem(index, item.copy(amount = onAmountInputChanged(str)))
                     },
                     label = stringResource(R.string.amount),
                     placeholder = "0",

@@ -67,6 +67,7 @@ fun SharedTransitionScope.AddScreen(
     addViewModel: AddViewModel = hiltViewModel(),
     onNavigateBack: () -> Unit = {},
     animatedVisibilityScope: AnimatedVisibilityScope,
+    entryId: String? = null,
     initialTab: Int = 0,
     subscriptionId: Long? = null,
     transactionType: String? = null,
@@ -102,13 +103,15 @@ fun SharedTransitionScope.AddScreen(
     val hasNlpData = nlpAmount != null ||
         nlpMerchant != null ||
         nlpType != null ||
+        nlpBankName != null ||
+        nlpNotes != null ||
         nlpCategory != null ||
         nlpSubcategory != null ||
         nlpDate != null
 
-    var hasTriggeredAutoScan by rememberSaveable(autoScanReceipt) { mutableStateOf(false) }
-    LaunchedEffect(autoScanReceipt) {
-        if (autoScanReceipt && !hasTriggeredAutoScan) {
+    var hasTriggeredAutoScan by rememberSaveable(entryId, autoScanReceipt) { mutableStateOf(false) }
+    LaunchedEffect(entryId, autoScanReceipt) {
+        if (entryId != null && autoScanReceipt && !hasTriggeredAutoScan) {
             hasTriggeredAutoScan = true
             addViewModel.onScanReceiptClicked {
                 launchReceiptScanner()
@@ -116,24 +119,23 @@ fun SharedTransitionScope.AddScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            addViewModel.prepareForEntry()
-        }
-    }
-
     LaunchedEffect(
+        entryId,
         subscriptionId,
         transactionType,
         nlpAmount,
         nlpMerchant,
         nlpType,
+        nlpBankName,
+        nlpNotes,
         nlpCategory,
         nlpSubcategory,
         nlpDate
     ) {
-        if (subscriptionId == null && transactionType == null && !hasNlpData) {
-            addViewModel.resetAllStates()
+        // Skip re-initialization on exit transitions (entryId == null) and same-entry recreations
+        // (configuration changes / returning from Settings) so unsaved edits stay intact.
+        if (entryId == null || !addViewModel.consumeEntryInitialization(entryId)) {
+            return@LaunchedEffect
         }
 
         if (subscriptionId != null) {

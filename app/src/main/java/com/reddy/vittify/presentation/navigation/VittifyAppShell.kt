@@ -349,6 +349,9 @@ fun VittifyAppShell(
                         exit = fadeOut(),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        val addEntryId = remember(navBackStackEntry?.id, isAddTransactionScreen) {
+                            if (isAddTransactionScreen) navBackStackEntry?.id else null
+                        }
                         val addTransaction = remember(navBackStackEntry?.id, isAddTransactionScreen) {
                             if (isAddTransactionScreen) {
                                 try {
@@ -364,6 +367,7 @@ fun VittifyAppShell(
                         AddScreen(
                             onNavigateBack = { navController.safePopBackStack() },
                             animatedVisibilityScope = this@AnimatedVisibility,
+                            entryId = addEntryId,
                             initialTab = addTransaction.initialTab,
                             subscriptionId = addTransaction.subscriptionId,
                             transactionType = addTransaction.type,

@@ -290,6 +290,8 @@ constructor(
         }
     }
 
+    private var lastInitializedEntryId: String? = null
+
     fun resetAllStates() {
         transferRateJob?.cancel()
         _transactionUiState.value = TransactionUiState(isInitializing = true)
@@ -297,6 +299,18 @@ constructor(
         _transactionAttachments.value = emptyList()
         _subscriptionAttachments.value = emptyList()
         initializeData()
+    }
+
+    /**
+     * Marks [entryId] as initialized and resets prior form state once per navigation entry.
+     * Returns `true` only on first presentation of that entry, preserving edits across rotation
+     * and child-destination round trips (e.g., Transaction Settings).
+     */
+    fun consumeEntryInitialization(entryId: String): Boolean {
+        if (lastInitializedEntryId == entryId) return false
+        lastInitializedEntryId = entryId
+        resetAllStates()
+        return true
     }
 
     fun prepareForEntry() {
@@ -489,6 +503,7 @@ constructor(
                     })
                 }
 
+                _transactionUiState.update { it.copy(isLoading = false) }
                 onSuccess()
             } catch (e: Exception) {
                 _transactionUiState.update { currentState ->
@@ -497,6 +512,8 @@ constructor(
                         error = e.message ?: context.getString(R.string.err_save_transaction)
                     )
                 }
+            } finally {
+                _transactionUiState.update { it.copy(isLoading = false) }
             }
         }
     }
