@@ -39,6 +39,33 @@ data class AuthVerifyResponse(
     val expiresInSeconds: Long,
 )
 
+@Serializable
+data class QrAuthInitRequest(
+    val clientEphemeralPubKey: String,
+    val clientNonce: String,
+)
+
+@Serializable
+data class QrAuthInitResponse(
+    val qrId: String,
+    val serverEphemeralPubKey: String,
+    val serverNonce: String,
+    val expiresInSeconds: Long,
+)
+
+@Serializable
+data class QrAuthStatusResponse(
+    val status: String,
+    val expiresInSeconds: Long,
+)
+
+@Serializable
+data class QrAuthClaimRequest(
+    val qrId: String,
+    val clientProof: String,
+    val clientLabel: String = "Browser",
+)
+
 /**
  * AES-256-GCM encrypted envelope carrying authenticated payloads after login.
  */

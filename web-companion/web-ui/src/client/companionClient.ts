@@ -1,6 +1,7 @@
 import {
   buildTranscript,
   computeProof,
+  computeQrFingerprintBase64Url,
   decryptEnvelope,
   deriveHandshakeKeys,
   derivePsk,
@@ -11,6 +12,7 @@ import {
   generateEphemeralEcKeyPair,
   randomBytes,
   toBase64,
+  toBase64Url,
   verifyServerProof,
 } from '../crypto/cryptoClient'
 import type {
@@ -21,6 +23,9 @@ import type {
   ConnectionCredentials,
   EncryptedEnvelope,
   HealthResponse,
+  QrAuthInitResponse,
+  QrAuthStatusResponse,
+  QrPairingSession,
   WsFramePayload,
   WsStatus,
 } from '../types/companion'
@@ -220,7 +225,6 @@ export class CompanionTransportClient {
 
   async connect(credentials: ConnectionCredentials): Promise<CompanionOverviewDto> {
     const baseUrl = credentials.baseUrl.trim().replace(/\/$/, '')
-    const wsBaseUrl = toWsBaseUrl(baseUrl)
     const rememberMe = Boolean(credentials.rememberMe)
     saveRememberMePreference(rememberMe)
 
@@ -261,6 +265,108 @@ export class CompanionTransportClient {
       clientLabel: label,
     })
 
+    return this.activateAuthenticatedSession({
+      baseUrl,
+      deviceName: health.deviceName,
+      keys,
+      transcript,
+      verifyRes,
+      rememberMe,
+    })
+  }
+
+  async initQrPairing(rawBaseUrl: string): Promise<QrPairingSession> {
+    const baseUrl = rawBaseUrl.trim().replace(/\/$/, '')
+    const health = await this.checkHealth(baseUrl)
+
+    const clientPair = generateEphemeralEcKeyPair()
+    const clientPubB64 = encodeSpkiPublicKeyBase64(clientPair.publicKeySpki)
+    const clientNonce = randomBytes(16)
+    const clientNonceB64 = toBase64(clientNonce)
+    const qrSecret = randomBytes(32)
+
+    const initRes = await this.postJson<QrAuthInitResponse>(`${baseUrl}/api/v1/auth/qr/init`, {
+      clientEphemeralPubKey: clientPubB64,
+      clientNonce: clientNonceB64,
+    })
+
+    const fp = computeQrFingerprintBase64Url(
+      initRes.qrId,
+      clientNonceB64,
+      initRes.serverNonce,
+      clientPubB64,
+      initRes.serverEphemeralPubKey,
+    )
+    const qrPayload = `vittify://web-pair?v=1&id=${encodeURIComponent(initRes.qrId)}&k=${toBase64Url(qrSecret)}&fp=${fp}`
+
+    return {
+      qrId: initRes.qrId,
+      qrPayload,
+      expiresInSeconds: initRes.expiresInSeconds,
+      completeClaim: async (rememberMe: boolean) => {
+        saveRememberMePreference(rememberMe)
+        const sharedSecret = deriveSharedSecret(clientPair.privateKey, initRes.serverEphemeralPubKey)
+        const serverNonce = fromBase64(initRes.serverNonce)
+        const keys = deriveHandshakeKeys(sharedSecret, qrSecret, clientNonce, serverNonce)
+
+        const transcript = buildTranscript(
+          initRes.qrId,
+          clientNonceB64,
+          initRes.serverNonce,
+          clientPubB64,
+          initRes.serverEphemeralPubKey,
+        )
+        const clientProof = computeProof(keys.authKey, 'client', transcript)
+        const verifyRes = await this.postJson<AuthVerifyResponse>(`${baseUrl}/api/v1/auth/qr/claim`, {
+          qrId: initRes.qrId,
+          clientProof,
+          clientLabel: detectBrowserLabel(),
+        })
+
+        return this.activateAuthenticatedSession({
+          baseUrl,
+          deviceName: health.deviceName,
+          keys,
+          transcript,
+          verifyRes,
+          rememberMe,
+        })
+      },
+    }
+  }
+
+  async getQrStatus(rawBaseUrl: string, qrId: string): Promise<QrAuthStatusResponse> {
+    const baseUrl = rawBaseUrl.trim().replace(/\/$/, '')
+    let response: Response
+    try {
+      response = await fetch(`${baseUrl}/api/v1/auth/qr/status?qrId=${encodeURIComponent(qrId)}`, {
+        method: 'GET',
+      })
+    } catch {
+      throw new CompanionClientError(
+        'UNREACHABLE',
+        'Network error reaching your phone. Verify both devices are on the same Wi-Fi.',
+      )
+    }
+    if (!response.ok) {
+      const err = (await response.json().catch(() => null)) as ApiErrorResponse | null
+      throw new CompanionClientError(
+        err?.code ?? 'HTTP_ERROR',
+        err?.message ?? `Request failed (${response.status}).`,
+      )
+    }
+    return (await response.json()) as QrAuthStatusResponse
+  }
+
+  private async activateAuthenticatedSession(params: {
+    baseUrl: string
+    deviceName: string
+    keys: { sessionKey: Uint8Array; authKey: Uint8Array }
+    transcript: Uint8Array
+    verifyRes: AuthVerifyResponse
+    rememberMe: boolean
+  }): Promise<CompanionOverviewDto> {
+    const { baseUrl, deviceName, keys, transcript, verifyRes, rememberMe } = params
     const serverValid = verifyServerProof(keys.authKey, transcript, verifyRes.serverProof)
     if (!serverValid) {
       throw new CompanionClientError(
@@ -272,10 +378,10 @@ export class CompanionTransportClient {
     this.txChain = Promise.resolve()
     this.session = {
       baseUrl,
-      wsBaseUrl,
+      wsBaseUrl: toWsBaseUrl(baseUrl),
       sessionId: verifyRes.sessionId,
       sessionKey: keys.sessionKey,
-      deviceName: health.deviceName,
+      deviceName,
       txSeq: 0,
       highestRxSeq: 0,
       seenRxSeqs: new Set<number>(),

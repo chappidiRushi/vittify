@@ -1,11 +1,14 @@
 package com.reddy.vittify.webcompanion.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.webcompanion.contract.WebCompanionQrScanner
 import com.reddy.vittify.webcompanion.service.WebCompanionConfigStore
 import com.reddy.vittify.webcompanion.service.WebCompanionController
 import com.reddy.vittify.webcompanion.service.WebCompanionServerState
 import com.reddy.vittify.webcompanion.session.ConnectedClientInfo
+import com.reddy.vittify.webcompanion.session.QrApprovalResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +35,7 @@ data class WebCompanionUiState(
 class WebCompanionViewModel @Inject constructor(
     private val controller: WebCompanionController,
     private val configStore: WebCompanionConfigStore,
+    private val qrScanner: WebCompanionQrScanner,
 ) : ViewModel() {
 
     private val portInput = MutableStateFlow(configStore.getPort().toString())
@@ -108,6 +112,28 @@ class WebCompanionViewModel @Inject constructor(
     fun revokeClient(sessionId: String) {
         controller.revokeClient(sessionId)
         snackbarMessage.value = "Browser session disconnected."
+    }
+
+    fun scanQrToApprove(context: Context) {
+        qrScanner.scan(
+            context = context,
+            onSuccess = { rawPayload ->
+                when (val result = controller.approveQrPairing(rawPayload)) {
+                    is QrApprovalResult.Approved -> {
+                        snackbarMessage.value = "Browser approved! Signing in..."
+                    }
+                    is QrApprovalResult.Rejected -> {
+                        snackbarMessage.value = result.reason
+                    }
+                }
+            },
+            onFailure = { err ->
+                snackbarMessage.value = err.message ?: "QR scanner unavailable on this device."
+            },
+            onCancel = {
+                // User cancelled scanner; no message needed
+            },
+        )
     }
 
     fun notifyCopied(label: String) {

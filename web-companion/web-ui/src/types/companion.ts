@@ -30,6 +30,25 @@ export interface AuthVerifyResponse {
   expiresInSeconds: number
 }
 
+export interface QrAuthInitResponse {
+  qrId: string
+  serverEphemeralPubKey: string
+  serverNonce: string
+  expiresInSeconds: number
+}
+
+export interface QrAuthStatusResponse {
+  status: 'PENDING' | 'APPROVED' | 'EXPIRED' | string
+  expiresInSeconds: number
+}
+
+export interface QrPairingSession {
+  qrId: string
+  qrPayload: string
+  expiresInSeconds: number
+  completeClaim: (rememberMe: boolean) => Promise<CompanionOverviewDto>
+}
+
 export interface EncryptedEnvelope {
   sid: string
   seq: number

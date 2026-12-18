@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildTranscript,
   computeProof,
+  computeQrFingerprintBase64Url,
   decryptEnvelope,
   deriveHandshakeKeys,
   derivePsk,
@@ -11,6 +12,7 @@ import {
   generateEphemeralEcKeyPair,
   randomBytes,
   toBase64,
+  toBase64Url,
   verifyServerProof,
 } from './cryptoClient'
 
@@ -60,5 +62,19 @@ describe('cryptoClient (@noble pure-JS E2EE)', () => {
     const key = randomBytes(32)
     const env = encryptEnvelope('sid-1', 1, 'c2s', 'hello', key)
     expect(() => decryptEnvelope({ ...env, seq: 2 }, 'c2s', key)).toThrow()
+  })
+
+  it('computes deterministic base64url QR fingerprint and QR handshake keys', () => {
+    const fp1 = computeQrFingerprintBase64Url('qr-1', 'cn', 'sn', 'cpub', 'spub')
+    const fp2 = computeQrFingerprintBase64Url('qr-1', 'cn', 'sn', 'cpub', 'spub')
+    const fpTampered = computeQrFingerprintBase64Url('qr-1', 'cn', 'sn', 'evil', 'spub')
+    expect(fp1).toBe(fp2)
+    expect(fp1).not.toBe(fpTampered)
+    expect(fp1.length).toBe(22)
+    expect(fp1).not.toMatch(/[+/=]/)
+
+    const qrSecret = randomBytes(32)
+    const b64u = toBase64Url(qrSecret)
+    expect(b64u).not.toMatch(/[+/=]/)
   })
 })
