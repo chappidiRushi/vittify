@@ -166,20 +166,51 @@ class KtorCompanionServer @Inject constructor(
                             ApiErrorResponse("BAD_REQUEST", "Invalid verify payload."),
                         )
                     val remoteIp = call.request.origin.remoteAddress.removePrefix("::ffff:")
-                    when (val result = sessionManager.verifyChallenge(req, remoteIp)) {
-                        is AuthResult.Success -> call.respond(result.response)
-                        is AuthResult.RateLimited -> call.respond(
-                            HttpStatusCode.TooManyRequests,
-                            ApiErrorResponse(
-                                "RATE_LIMITED",
-                                "Too many attempts. Try again in ${result.retryAfterSeconds}s.",
-                            ),
+                    call.respondAuthResult(sessionManager.verifyChallenge(req, remoteIp))
+                }
+
+                post("/api/v1/auth/qr/init") {
+                    onActivity()
+                    val req = runCatching { call.receive<QrAuthInitRequest>() }.getOrNull()
+                        ?: return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiErrorResponse("BAD_REQUEST", "Invalid QR init payload."),
                         )
-                        is AuthResult.Rejected -> call.respond(
-                            HttpStatusCode.Unauthorized,
-                            ApiErrorResponse("AUTH_FAILED", result.reason),
+                    val remoteIp = call.request.origin.remoteAddress.removePrefix("::ffff:")
+                    val initRes = runCatching {
+                        sessionManager.createQrChallenge(req, remoteIp)
+                    }.getOrElse { err ->
+                        android.util.Log.e("KtorCompanionServer", "QR auth init failed", err)
+                        return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiErrorResponse("INVALID_KEY", "Could not initialize QR pairing."),
                         )
                     }
+                    call.respond(initRes)
+                }
+
+                get("/api/v1/auth/qr/status") {
+                    onActivity()
+                    val qrId = call.request.queryParameters["qrId"]?.trim()
+                    if (qrId.isNullOrEmpty()) {
+                        return@get call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiErrorResponse("BAD_REQUEST", "Missing qrId query parameter."),
+                        )
+                    }
+                    val remoteIp = call.request.origin.remoteAddress.removePrefix("::ffff:")
+                    call.respond(sessionManager.getQrStatus(qrId, remoteIp))
+                }
+
+                post("/api/v1/auth/qr/claim") {
+                    onActivity()
+                    val req = runCatching { call.receive<QrAuthClaimRequest>() }.getOrNull()
+                        ?: return@post call.respond(
+                            HttpStatusCode.BadRequest,
+                            ApiErrorResponse("BAD_REQUEST", "Invalid QR claim payload."),
+                        )
+                    val remoteIp = call.request.origin.remoteAddress.removePrefix("::ffff:")
+                    call.respondAuthResult(sessionManager.claimQrChallenge(req, remoteIp))
                 }
 
                 // Session, Search & Settings
@@ -451,6 +482,23 @@ class KtorCompanionServer @Inject constructor(
 
         engine.start(wait = false)
         server = engine
+    }
+
+    private suspend fun io.ktor.server.application.ApplicationCall.respondAuthResult(result: AuthResult) {
+        when (result) {
+            is AuthResult.Success -> respond(result.response)
+            is AuthResult.RateLimited -> respond(
+                HttpStatusCode.TooManyRequests,
+                ApiErrorResponse(
+                    "RATE_LIMITED",
+                    "Too many attempts. Try again in ${result.retryAfterSeconds}s.",
+                ),
+            )
+            is AuthResult.Rejected -> respond(
+                HttpStatusCode.Unauthorized,
+                ApiErrorResponse("AUTH_FAILED", result.reason),
+            )
+        }
     }
 
     private inline fun <reified Req, reified Res> Route.postEncrypted(
