@@ -52,7 +52,7 @@ export function NavigationRail({
     <aside
       aria-label="Workspace sidebar"
       className={[
-        'v-squircle hidden shrink-0 flex-col justify-between rounded-[var(--radius-platter)] border border-[var(--border-hairline)] bg-[var(--surface-low)] transition-[width] duration-200 md:flex',
+        'v-squircle hidden shrink-0 flex-col justify-between rounded-[var(--radius-platter)] border border-[var(--border-hairline)] bg-[var(--surface-low)] transition-[width] duration-200 md:sticky md:top-6 md:flex md:h-[calc(100dvh-3rem)]',
         collapsed ? 'w-[var(--size-rail-collapsed)] items-center px-2 py-5' : 'w-[var(--size-rail-expanded)] px-3.5 py-5',
       ].join(' ')}
     >

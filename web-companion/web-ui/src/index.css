@@ -90,9 +90,13 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-    outline: 3px solid var(--border-focus-ring);
-    outline-offset: 3px;
+  :where(a, button, summary, [tabindex]):not(input):not(select):not(textarea):focus-visible {
+    outline: 2px solid var(--border-focus-ring);
+    outline-offset: 2px;
+  }
+
+  :where(input, select, textarea):focus-visible {
+    outline: none;
   }
 }
 
@@ -270,14 +274,26 @@
     color: var(--text-muted);
   }
 
-  .vittify-input.p-inputtext:enabled:focus {
-    border-color: var(--accent-primary);
-    box-shadow: 0 0 0 1px var(--accent-primary);
+  .vittify-input.p-inputtext:enabled:focus,
+  .vittify-input.p-inputtext:focus-visible,
+  input.vittify-input:focus,
+  input.vittify-input:focus-visible {
+    outline: none !important;
+    border-color: var(--accent-primary) !important;
+    box-shadow: 0 0 0 1px var(--accent-primary) !important;
+  }
+
+  .v-quick-add-input,
+  .v-quick-add-input:focus,
+  .v-quick-add-input:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
   }
 
   .vittify-input.p-inputtext[aria-invalid='true'] {
-    border-color: var(--financial-expense);
-    box-shadow: 0 0 0 1px var(--financial-expense);
+    border-color: var(--financial-expense) !important;
+    box-shadow: 0 0 0 1px var(--financial-expense) !important;
   }
 
   .p-password.p-inputwrapper {
@@ -306,11 +322,23 @@
     background: var(--surface-high);
     color: var(--text-primary);
     font-family: var(--font-sans);
+    box-shadow: none !important;
   }
 
   .vittify-select.p-dropdown:not(.p-disabled).p-focus {
-    border-color: var(--accent-primary);
-    box-shadow: 0 0 0 1px var(--accent-primary);
+    outline: none !important;
+    border-color: var(--accent-primary) !important;
+    box-shadow: 0 0 0 1px var(--accent-primary) !important;
+  }
+
+  .vittify-select.p-dropdown .p-inputtext:focus {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  .vittify-select.p-dropdown .p-dropdown-clear-icon {
+    color: var(--text-muted);
+    right: 2.5rem;
   }
 
   .vittify-select.p-dropdown .p-dropdown-label {
@@ -384,6 +412,29 @@
 
   .vittify-datatable .p-datatable-tbody > tr.p-highlight {
     background: color-mix(in oklab, var(--accent-primary) 14%, var(--surface-high));
+  }
+
+  .vittify-datatable .p-paginator {
+    background: var(--surface-container);
+    color: var(--text-secondary);
+    border-top: 1px solid var(--border-hairline);
+    padding: 0.625rem 1rem;
+  }
+
+  .vittify-datatable .p-paginator .p-paginator-pages .p-paginator-page,
+  .vittify-datatable .p-paginator .p-paginator-first,
+  .vittify-datatable .p-paginator .p-paginator-prev,
+  .vittify-datatable .p-paginator .p-paginator-next,
+  .vittify-datatable .p-paginator .p-paginator-last {
+    color: var(--text-secondary);
+    border-radius: var(--radius-small);
+    min-width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  .vittify-datatable .p-paginator .p-paginator-pages .p-paginator-page.p-highlight {
+    background: var(--accent-primary);
+    color: var(--text-on-accent);
   }
 }
 

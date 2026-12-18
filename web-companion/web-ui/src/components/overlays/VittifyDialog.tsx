@@ -1,5 +1,11 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
+
+const VittifyDialogHostContext = createContext<HTMLElement | null>(null)
+
+export function useVittifyDialogHost(): HTMLElement | null {
+  return useContext(VittifyDialogHostContext)
+}
 
 interface VittifyDialogProps {
   open: boolean
@@ -31,10 +37,15 @@ export function VittifyDialog({
   children,
 }: VittifyDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null)
+  const [dialogHost, setDialogHost] = useState<HTMLElement | null>(null)
   const titleId = useId()
   const descId = useId()
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+
+  useEffect(() => {
+    setDialogHost(dialogRef.current)
+  }, [])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -69,6 +80,21 @@ export function VittifyDialog({
       dialog.removeEventListener('cancel', handleCancel)
     }
   }, [closedBy])
+
+  useEffect(() => {
+    if (!open || closedBy === 'none') return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const dialog = dialogRef.current
+        if (dialog?.open) {
+          e.preventDefault()
+          dialog.close()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [closedBy, open])
 
   // Safari fallback for light-dismiss when HTMLDialogElement.closedBy is unsupported
   useEffect(() => {
@@ -131,7 +157,9 @@ export function VittifyDialog({
           </button>
         </div>
       )}
-      {children}
+      <VittifyDialogHostContext.Provider value={dialogHost}>
+        {children}
+      </VittifyDialogHostContext.Provider>
     </dialog>
   )
 }

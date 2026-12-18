@@ -406,7 +406,7 @@ export const THEME_PRESETS: Record<ThemeId, ThemePresetDefinition> = {
     name: 'High Contrast',
     shortName: 'WCAG AAA',
     scheme: 'dark',
-    subtitle: 'WCAG AAA',
+    subtitle: 'Maximum Contrast',
     contrastBadge: '21.0:1 AAA',
     defaultFontId: 'atkinson-hyperlegible',
     palette: {

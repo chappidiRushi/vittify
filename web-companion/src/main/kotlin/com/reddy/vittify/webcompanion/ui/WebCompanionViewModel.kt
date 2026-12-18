@@ -2,6 +2,7 @@ package com.reddy.vittify.webcompanion.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.webcompanion.service.WebCompanionConfigStore
 import com.reddy.vittify.webcompanion.service.WebCompanionController
 import com.reddy.vittify.webcompanion.service.WebCompanionServerState
 import com.reddy.vittify.webcompanion.session.ConnectedClientInfo
@@ -30,10 +31,11 @@ data class WebCompanionUiState(
 @HiltViewModel
 class WebCompanionViewModel @Inject constructor(
     private val controller: WebCompanionController,
+    private val configStore: WebCompanionConfigStore,
 ) : ViewModel() {
 
-    private val portInput = MutableStateFlow(WebCompanionController.DEFAULT_PORT.toString())
-    private val customPasswordInput = MutableStateFlow("")
+    private val portInput = MutableStateFlow(configStore.getPort().toString())
+    private val customPasswordInput = MutableStateFlow(configStore.getPassword().orEmpty())
     private val snackbarMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<WebCompanionUiState> = combine(
@@ -59,10 +61,18 @@ class WebCompanionViewModel @Inject constructor(
     fun onPortChanged(raw: String) {
         val digitsOnly = raw.filter { it.isDigit() }.take(5)
         portInput.value = digitsOnly
+        digitsOnly.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { configStore.savePort(it) }
     }
 
     fun onCustomPasswordChanged(value: String) {
-        customPasswordInput.value = value.take(32)
+        val capped = value.take(32)
+        customPasswordInput.value = capped
+        val trimmed = capped.trim()
+        if (trimmed.isEmpty()) {
+            configStore.savePassword(null)
+        } else if (trimmed.length >= 6) {
+            configStore.savePassword(trimmed)
+        }
     }
 
     fun startServer() {
@@ -88,7 +98,10 @@ class WebCompanionViewModel @Inject constructor(
     }
 
     fun regeneratePassword() {
-        controller.regeneratePassword()
+        val next = controller.regeneratePassword()
+        if (!next.isNullOrBlank()) {
+            customPasswordInput.value = next
+        }
         snackbarMessage.value = "New pairing password generated."
     }
 

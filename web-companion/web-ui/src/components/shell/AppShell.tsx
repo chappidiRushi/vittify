@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useCompanion } from '../../state/CompanionProvider'
+import {
+  resolveActiveNavRoute,
+  destinationForRoute,
+  type AppDestination,
+} from '../../navigation/router'
 import type { AppRouteId } from '../../theme/settingsStore'
 import { useVittifyTheme } from '../../theme/ThemeProvider'
 import { useGlobalShortcuts } from '../../utils/shortcuts'
+import { TransactionEditorModal } from '../modals/TransactionEditorModal'
 import { CommandPalette } from '../overlays/CommandPalette'
 import { KeyboardCheatsheetModal } from '../overlays/KeyboardCheatsheetModal'
 import { useToast } from '../overlays/ToastHost'
@@ -11,8 +17,8 @@ import { NavigationRail } from './NavigationRail'
 import { TopHeaderBar } from './TopHeaderBar'
 
 interface AppShellProps {
-  activeRoute: AppRouteId
-  onNavigate: (route: AppRouteId) => void
+  destination: AppDestination
+  onNavigate: (dest: AppDestination) => void
   children: ReactNode
 }
 
@@ -22,21 +28,23 @@ interface AppShellProps {
  * - Mobile (<768px): Compact Header + Floating MobileBottomBar
  * - Global keyboard shortcuts: Ctrl+K, Shift+?, N, M, G+H/T/A/B/S/,, Esc
  */
-export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
+export function AppShell({ destination, onNavigate, children }: AppShellProps) {
+  const activeRoute = resolveActiveNavRoute(destination)
+  const navigateByRouteId = useCallback(
+    (route: AppRouteId) => onNavigate(destinationForRoute(route)),
+    [onNavigate],
+  )
   const { overview, wsStatus, isRefreshingOverview, refreshOverview, disconnect } = useCompanion()
   const { settings, togglePrivacyMask } = useVittifyTheme()
   const { showToast } = useToast()
 
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [cheatsheetOpen, setCheatsheetOpen] = useState(false)
+  const [quickAddOpen, setQuickAddOpen] = useState(false)
 
   const handleQuickAdd = useCallback(() => {
-    onNavigate('transactions')
-    showToast({
-      message: 'Transactions CRUD will open Quick Add here once endpoints are wired.',
-      tone: 'lavender',
-    })
-  }, [onNavigate, showToast])
+    setQuickAddOpen(true)
+  }, [])
 
   const handleToggleMask = useCallback(() => {
     togglePrivacyMask()
@@ -48,26 +56,27 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
   }, [settings.privacyMask, showToast, togglePrivacyMask])
 
   useGlobalShortcuts({
-    enabled: !paletteOpen && !cheatsheetOpen,
+    enabled: !paletteOpen && !cheatsheetOpen && !quickAddOpen,
     onOpenCommandPalette: () => setPaletteOpen(true),
     onOpenCheatsheet: () => setCheatsheetOpen(true),
     onToggleMask: handleToggleMask,
     onQuickAdd: handleQuickAdd,
-    onNavigate,
+    onNavigate: navigateByRouteId,
   })
 
   // Update document title per active route (WCAG 2.4.2)
   useEffect(() => {
-    const titles: Record<AppRouteId, string> = {
+    const titles: Record<AppDestination['route'], string> = {
       home: 'Home | Vittify Web',
       transactions: 'Transactions | Vittify Web',
       accounts: 'Accounts & Cards | Vittify Web',
+      'account-detail': 'Account Details | Vittify Web',
       budgets: 'Budgets & Plans | Vittify Web',
       shortcuts: 'Shortcuts | Vittify Web',
       settings: 'Settings | Vittify Web',
     }
-    document.title = titles[activeRoute] ?? 'Vittify Web'
-  }, [activeRoute])
+    document.title = titles[destination.route] ?? 'Vittify Web'
+  }, [destination.route])
 
   return (
     <div className="min-h-dvh bg-[var(--surface-canvas)] text-[var(--text-primary)]">
@@ -81,7 +90,7 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
       <div className="mx-auto flex min-h-dvh max-w-[1440px] gap-[var(--space-comfortable)] p-4 pb-24 sm:p-6 md:pb-6">
         <NavigationRail
           activeRoute={activeRoute}
-          onNavigate={onNavigate}
+          onNavigate={navigateByRouteId}
           onOpenCheatsheet={() => setCheatsheetOpen(true)}
         />
 
@@ -104,7 +113,7 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
 
       <MobileBottomBar
         activeRoute={activeRoute}
-        onNavigate={onNavigate}
+        onNavigate={navigateByRouteId}
         onQuickAdd={handleQuickAdd}
       />
 
@@ -120,6 +129,11 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
       <KeyboardCheatsheetModal
         open={cheatsheetOpen}
         onClose={() => setCheatsheetOpen(false)}
+      />
+
+      <TransactionEditorModal
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
       />
     </div>
   )

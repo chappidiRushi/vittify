@@ -18,7 +18,7 @@ import { Switch } from '../components/ui/Switch'
 import { VittifyButton } from '../components/ui/VittifyButton'
 
 const FONT_OPTIONS: Array<{ label: string; value: FontPairingId }> = [
-  { label: 'Theme Default (Paired with Preset)', value: 'theme-default' },
+  { label: 'Theme Default (Auto)', value: 'theme-default' },
   { label: FONT_PAIRINGS['sn-pro'].label, value: 'sn-pro' },
   { label: FONT_PAIRINGS['plus-jakarta-sans'].label, value: 'plus-jakarta-sans' },
   { label: FONT_PAIRINGS.inter.label, value: 'inter' },
@@ -47,13 +47,16 @@ export function SettingsPage() {
   const { overview, baseUrl } = useCompanion()
   const {
     settings,
+    phoneTheme,
     activePreset,
+    effectiveCustomAccent,
     setThemeId,
     setCustomAccentHex,
     setFontPairing,
     setDensity,
     setSyncPhoneTheme,
     setPrivacyMask,
+    setRememberHost,
     setDefaultRoute,
     setIdleLockMinutes,
     resetSettings,
@@ -76,19 +79,36 @@ export function SettingsPage() {
             <Switch
               id="settings-phone-theme-sync"
               label="Sync mode & accent with phone"
-              description="Ready to mirror Android Material You / dark preference when phone sync payload is connected."
+              description="Inherits dark/light/AMOLED mode and accent hue live from Android."
               checked={settings.syncPhoneTheme}
               onChange={(checked) => {
                 setSyncPhoneTheme(checked)
                 showToast({
                   message: checked
-                    ? 'Phone theme sync preference enabled.'
-                    : 'Using local Web Companion theme override.',
+                    ? 'Synced Mode & Accent live with your phone.'
+                    : 'Switched to Web Companion theme override.',
                   tone: 'mint',
                 })
               }}
             />
           </div>
+
+          {phoneTheme && (
+            <div className="v-squircle flex items-center justify-between gap-3 rounded-[var(--radius-badge)] bg-[var(--surface-container)] px-4 py-2.5">
+              <span className="v-type-compact text-[var(--text-secondary)]">Phone Theme Signal</span>
+              <span className="flex items-center gap-2 font-mono text-xs text-[var(--text-primary)]">
+                <span
+                  aria-hidden="true"
+                  className="h-3 w-3 rounded-full border border-[var(--border-hairline)]"
+                  style={{ backgroundColor: phoneTheme.accentHex }}
+                />
+                <span>
+                  {phoneTheme.isAmoled ? 'AMOLED' : phoneTheme.isDark ? 'Dark' : 'Light'} ·{' '}
+                  {phoneTheme.accentName}
+                </span>
+              </span>
+            </div>
+          )}
 
           <div className="v-squircle rounded-[var(--radius-input)] bg-[var(--surface-container)] px-4 py-1.5">
             <Switch
@@ -177,7 +197,15 @@ export function SettingsPage() {
                   key={preset.id}
                   type="button"
                   aria-pressed={selected}
-                  onClick={() => setThemeId(preset.id)}
+                  onClick={() => {
+                    if (settings.syncPhoneTheme) {
+                      showToast({
+                        message: `Switched to ${preset.name} (Phone theme sync paused).`,
+                        tone: 'lavender',
+                      })
+                    }
+                    setThemeId(preset.id)
+                  }}
                   style={{
                     backgroundColor: preset.palette.surface.low,
                     color: preset.palette.text.primary,
@@ -292,7 +320,7 @@ export function SettingsPage() {
                 Custom Accent Hue
               </label>
               <span className="v-type-caption block font-mono text-[var(--accent-primary)]">
-                {settings.customAccentHex ?? `${activePreset.palette.accent.primary} (Preset)`}
+                {effectiveCustomAccent ?? `${activePreset.palette.accent.primary} (Preset)`}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -302,7 +330,7 @@ export function SettingsPage() {
                 value={
                   isValidHexColor(settings.customAccentHex)
                     ? settings.customAccentHex
-                    : activePreset.palette.accent.primary
+                    : effectiveCustomAccent ?? activePreset.palette.accent.primary
                 }
                 onChange={(e) => setCustomAccentHex(e.target.value)}
                 aria-label="Pick custom accent color"
@@ -333,6 +361,24 @@ export function SettingsPage() {
               className="vittify-select w-full"
             />
           </div>
+        </div>
+
+        <div className="v-squircle rounded-[var(--radius-input)] bg-[var(--surface-container)] px-4 py-1.5">
+          <Switch
+            id="settings-remember-host"
+            label="Remember local theme & layout on this browser"
+            description="Persists your web theme, font pairing, density, and sidebar state locally."
+            checked={settings.rememberHost}
+            onChange={(checked) => {
+              setRememberHost(checked)
+              showToast({
+                message: checked
+                  ? 'Local theme & layout preferences saved on this browser.'
+                  : 'Local browser persistence disabled.',
+                tone: 'lavender',
+              })
+            }}
+          />
         </div>
       </SurfaceCard>
     </div>

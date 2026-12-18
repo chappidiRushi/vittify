@@ -11,6 +11,13 @@ import {
   Smartphone,
   Wifi,
 } from 'lucide-react'
+import {
+  clearPersistedSession,
+  isCompleteLanUrl,
+  isLocalDevOrigin,
+  loadRememberMePreference,
+  saveRememberMePreference,
+} from '../client/companionClient'
 import { useCompanion } from '../state/CompanionProvider'
 import { useVittifyTheme } from '../theme/ThemeProvider'
 import { THEME_PRESET_LIST } from '../theme/tokens'
@@ -34,10 +41,13 @@ function formatHostDisplay(url: string): string {
  */
 export function PairingPage() {
   const { phase, baseUrl, detectedPhone, errorMessage, connect, clearError } = useCompanion()
-  const { settings, activePreset, setThemeId, setRememberHost } = useVittifyTheme()
+  const { activePreset, setThemeId } = useVittifyTheme()
 
   const [targetUrl, setTargetUrl] = useState(baseUrl)
-  const [showAddressOverride, setShowAddressOverride] = useState(false)
+  const [showAddressOverride, setShowAddressOverride] = useState(
+    () => isLocalDevOrigin() || !isCompleteLanUrl(baseUrl),
+  )
+  const [rememberMe, setRememberMe] = useState(loadRememberMePreference)
   const [password, setPassword] = useState('')
   const [touchedPassword, setTouchedPassword] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<{
@@ -96,6 +106,7 @@ export function PairingPage() {
     await connect({
       baseUrl: targetUrl.trim().replace(/\/$/, ''),
       password,
+      rememberMe,
     })
   }
 
@@ -216,10 +227,17 @@ export function PairingPage() {
 
             <div className="v-squircle rounded-[var(--radius-input)] bg-[var(--surface-container)] px-3.5 py-1">
               <Switch
-                id="remember-host-switch"
-                label="Remember local theme & layout on this browser"
-                checked={settings.rememberHost}
-                onChange={setRememberHost}
+                id="remember-me-switch"
+                label="Remember me"
+                description="Keep this encrypted session signed in across page refreshes."
+                checked={rememberMe}
+                onChange={(checked) => {
+                  setRememberMe(checked)
+                  saveRememberMePreference(checked)
+                  if (!checked) {
+                    clearPersistedSession()
+                  }
+                }}
               />
             </div>
 

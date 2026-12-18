@@ -50,7 +50,7 @@ export function MoneyText({
       style={{ color: toneColor }}
       className={`inline-flex items-baseline gap-0.5 tabular-nums ${className}`}
     >
-      {showGlyph && parts.glyph && !masked && (
+      {showGlyph && parts.glyph && !parts.sign && !masked && (
         <span aria-hidden="true" className="mr-0.5 font-sans text-[0.85em] font-bold">
           {parts.glyph}
         </span>

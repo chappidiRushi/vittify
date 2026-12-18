@@ -58,13 +58,13 @@ export function Checkbox({
           disabled={disabled}
           aria-label={!label ? ariaLabel : undefined}
           onChange={(e) => onChange(e.target.checked)}
-          className="peer v-visually-hidden"
+          className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0"
         />
         <span
           aria-hidden="true"
           className={[
-            'v-squircle flex h-[22px] w-[22px] items-center justify-center rounded-[7px] border-2 transition-colors',
-            'peer-focus-visible:outline peer-focus-visible:outline-[3px] peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--border-focus-ring)]',
+            'v-squircle pointer-events-none flex h-[22px] w-[22px] items-center justify-center rounded-[7px] border-2 transition-colors',
+            'peer-focus-visible:outline peer-focus-visible:outline-[2px] peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--border-focus-ring)]',
             active
               ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-[var(--text-on-accent)]'
               : 'border-[var(--text-secondary)] bg-transparent text-transparent',
