@@ -139,6 +139,7 @@ data class CompanionTransactionDto(
     val accountId: String? = null,
     val fromAccount: String? = null,
     val toAccount: String? = null,
+    val balanceAfter: String? = null,
     val updatedAtIso: String,
 )
 

@@ -117,7 +117,7 @@ fun TransactionTabContent(
         transactionSubcategories.find { it.name == uiState.subcategory }
     }
     val transactionTypes = remember {
-        TransactionType.entries.filter { it != TransactionType.BALANCE_UPDATE }
+        TransactionType.entries.filter { !it.isBalanceMarker() }
     }
 
     var showNumberPad by remember { mutableStateOf(false) }
@@ -235,7 +235,8 @@ fun TransactionTabContent(
                             TransactionType.CREDIT -> semanticColors.credit
                             TransactionType.TRANSFER -> semanticColors.transfer
                             TransactionType.INVESTMENT -> semanticColors.investment
-                            TransactionType.BALANCE_UPDATE -> null
+                            TransactionType.BALANCE_UPDATE,
+                            TransactionType.INITIAL_BALANCE -> null
                         }
                         VittifyChip(
                             label = stringResource(type.labelRes),
@@ -496,5 +497,6 @@ private fun TransactionType.typeIcon(): ImageVector = when (this) {
     TransactionType.CREDIT -> Icons.Rounded.CreditCard
     TransactionType.TRANSFER -> Icons.Rounded.SwapHoriz
     TransactionType.INVESTMENT -> Icons.AutoMirrored.Rounded.ShowChart
-    TransactionType.BALANCE_UPDATE -> Icons.AutoMirrored.Rounded.TrendingDown
+    TransactionType.BALANCE_UPDATE,
+    TransactionType.INITIAL_BALANCE -> Icons.AutoMirrored.Rounded.TrendingDown
 }

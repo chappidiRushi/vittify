@@ -857,6 +857,7 @@
     <string name="type_income">Income</string>
     <string name="type_expense">Expense</string>
     <string name="type_balance_update">Balance Update</string>
+    <string name="type_initial_balance">Initial Balance</string>
 
     <!-- Estimated amounts -->
     <string name="estimated_amount_format">est. %1$s</string>

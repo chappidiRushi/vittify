@@ -130,7 +130,15 @@ export interface UpsertCardRequest {
   lastBalance?: string | null
 }
 
-export type TransactionTypeDto = 'EXPENSE' | 'INCOME' | 'TRANSFER' | 'INVESTMENT' | 'CREDIT' | string
+export type TransactionTypeDto =
+  | 'EXPENSE'
+  | 'INCOME'
+  | 'TRANSFER'
+  | 'INVESTMENT'
+  | 'CREDIT'
+  | 'INITIAL_BALANCE'
+  | 'BALANCE_UPDATE'
+  | string
 
 export interface CompanionTransactionDto {
   id: number
@@ -146,6 +154,7 @@ export interface CompanionTransactionDto {
   accountId?: string | null
   fromAccount?: string | null
   toAccount?: string | null
+  balanceAfter?: string | null
   updatedAtIso: string
 }
 

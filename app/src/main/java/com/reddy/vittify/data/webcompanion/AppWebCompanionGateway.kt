@@ -333,9 +333,21 @@ class AppWebCompanionGateway @Inject constructor(
         val accFilter = request.accountId?.trim()?.takeIf { it.isNotEmpty() && !it.equals("ALL", ignoreCase = true) }
         val targetAccount = accFilter?.let { accountBalanceRepository.getAccountById(it) }
 
-        val filtered = transactionRepository.getAllTransactions().first()
+        val baseTransactions = if (targetAccount != null) {
+            accountBalanceRepository.ensureInitialBalanceForAccount(targetAccount)
+            transactionRepository.getTransactionsForAccount(
+                accountId = targetAccount.id,
+                bankName = targetAccount.bankName,
+                accountLast4 = targetAccount.accountLast4,
+            )
+        } else {
+            transactionRepository.getAllTransactions().first()
+        }
+
+        val filtered = baseTransactions
             .asSequence()
             .filter { !it.isDeleted }
+            .filter { targetAccount != null || !it.transactionType.isBalanceMarker() }
             .filter { typeFilter == null || it.transactionType.name == typeFilter }
             .filter { catFilter == null || it.category.equals(catFilter, ignoreCase = true) }
             .filter {
@@ -890,6 +902,7 @@ class AppWebCompanionGateway @Inject constructor(
         accountId = accountId ?: fromAccountId,
         fromAccount = fromAccount,
         toAccount = toAccount,
+        balanceAfter = balanceAfter?.toMoneyString(),
         updatedAtIso = updatedAt.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME),
     )
 

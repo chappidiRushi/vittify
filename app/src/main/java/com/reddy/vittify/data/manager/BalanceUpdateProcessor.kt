@@ -60,16 +60,6 @@ class BalanceUpdateProcessor @Inject constructor(
                 Log.d(TAG, "Card not found for ${parsedTransaction.bankName}/$effectiveAccountLast4; skipping card balance update.")
                 null
             } else {
-                cardRepository.updateCardBalance(
-                    cardId = card.id,
-                    balance = parsedTransaction.balance,
-                    source = sanitizeSmsSource(parsedTransaction).take(200),
-                    date = LocalDateTime.ofInstant(
-                        Instant.ofEpochMilli(parsedTransaction.timestamp),
-                        ZoneId.systemDefault()
-                    )
-                )
-
                 when {
                     card.cardType == CardType.CREDIT -> effectiveAccountLast4
                     card.cardType == CardType.DEBIT && card.accountLast4 != null -> card.accountLast4
@@ -101,7 +91,7 @@ class BalanceUpdateProcessor @Inject constructor(
             transactionBalanceService.applyTransaction(
                 transaction = updatedEntity,
                 transactionId = transactionId,
-                explicitBalance = if (ruleChangedAccount) null else parsedTransaction.balance,
+                explicitBalance = null,
                 creditLimit = if (ruleChangedAccount) null else parsedTransaction.creditLimit,
                 smsSource = sanitizeSmsSource(parsedTransaction)
             )

@@ -24,6 +24,7 @@ enum class FinancialTone {
             TransactionType.TRANSFER -> TRANSFER
             TransactionType.INVESTMENT -> INVESTMENT
             TransactionType.BALANCE_UPDATE -> TRANSFER
+            TransactionType.INITIAL_BALANCE -> NEUTRAL
         }
     }
 }

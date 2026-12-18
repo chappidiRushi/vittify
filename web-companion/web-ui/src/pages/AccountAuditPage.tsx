@@ -147,7 +147,8 @@ export function AccountAuditPage({
     [isCredit, recordedBalance, scopedTransactions, targetAccount, targetCard],
   )
 
-  const isHealthy = audit.isBalancedWithFlow && audit.duplicateGroups.length === 0
+  const hasDiscrepancy = Math.abs(audit.discrepancy) >= 0.01
+  const isHealthy = audit.isHealthy && audit.duplicateGroups.length === 0
 
   const handleRecalculate = async () => {
     setRefreshing(true)
@@ -163,10 +164,10 @@ export function AccountAuditPage({
     }
   }
 
-  const handleSyncToNetFlow = async () => {
+  const handleSyncToExpected = async () => {
     setFixing(true)
     try {
-      const targetBal = audit.netFlow.toFixed(2)
+      const targetBal = audit.expectedBalance.toFixed(2)
       if (targetAccount) {
         await upsertAccount.mutateAsync({
           id: targetAccount.id,
@@ -203,15 +204,15 @@ export function AccountAuditPage({
     }
   }
 
-  const handleRecordOpeningAdjustment = async () => {
-    const gap = audit.initialBalance
+  const handleRecordMissingGapAdjustment = async () => {
+    const gap = -audit.discrepancy
     if (Math.abs(gap) < 0.01) return
     setFixing(true)
     try {
       const positive = isCredit ? gap < 0 : gap >= 0
       await upsertTransaction.mutateAsync({
         amount: Math.abs(gap).toFixed(2),
-        merchantName: 'Opening / Balance Adjustment',
+        merchantName: 'Balance Adjustment',
         category: 'Adjustment',
         transactionType: positive ? 'INCOME' : 'EXPENSE',
         description: 'Created from Web Companion Balance Audit',
@@ -325,29 +326,36 @@ export function AccountAuditPage({
             )}
             <div className="space-y-1">
               <p className="m-0 text-sm font-bold text-[var(--text-primary)]">
-                {audit.isBalancedWithFlow
-                  ? audit.duplicateGroups.length > 0
-                    ? `${audit.duplicateGroups.length} Suspected Duplicate Group(s) Found`
-                    : 'Account Healthy'
-                  : 'Net Flow Variance Detected'}
+                {isHealthy
+                  ? 'Account Healthy'
+                  : hasDiscrepancy
+                    ? 'Balance Discrepancy Found'
+                    : audit.flaggedMissingCount > 0
+                      ? `${audit.flaggedMissingCount} Balance Mismatch(es) Flagged`
+                      : `${audit.duplicateGroups.length} Suspected Duplicate Group(s) Found`}
               </p>
               <p className="v-type-caption m-0 text-[var(--text-secondary)]">
-                {audit.isBalancedWithFlow
-                  ? 'Tracked ledger transactions align with your current recorded balance.'
-                  : 'Tracked ledger net flow differs from your current recorded balance by '}
-                {!audit.isBalancedWithFlow && (
-                  <strong className="font-semibold text-[var(--text-primary)]">
-                    <MoneyText
-                      amount={Math.abs(audit.discrepancy)}
-                      currency={currency}
-                      tone="credit"
-                      size="compact"
-                      showGlyph={false}
-                    />
-                  </strong>
+                {isHealthy ? (
+                  'Calculated balance from Initial Balance matches your recorded balance and every SMS snapshot.'
+                ) : hasDiscrepancy ? (
+                  <>
+                    Expected balance from Initial Balance differs from your recorded balance by{' '}
+                    <strong className="font-semibold text-[var(--text-primary)]">
+                      <MoneyText
+                        amount={Math.abs(audit.discrepancy)}
+                        currency={currency}
+                        tone="credit"
+                        size="compact"
+                        showGlyph={false}
+                      />
+                    </strong>
+                    .
+                  </>
+                ) : audit.flaggedMissingCount > 0 ? (
+                  `Looks like some transactions are missing before ${audit.flaggedMissingCount} SMS-verified transaction(s) highlighted in the ledger below.`
+                ) : (
+                  'Suspected duplicate entries are highlighted below.'
                 )}
-                {!audit.isBalancedWithFlow &&
-                  ' (typically caused by an initial opening balance before tracking began or missing transfers).'}
               </p>
             </div>
           </div>
@@ -374,24 +382,24 @@ export function AccountAuditPage({
 
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <AuditMetricCard
-                label="Recorded Balance"
-                amount={audit.recordedBalance}
-                currency={currency}
-                tone={isCredit ? 'credit' : 'neutral'}
-              />
-              <AuditMetricCard
-                label="Tracked Net Flow"
-                amount={Math.abs(audit.netFlow)}
-                currency={currency}
-                tone={audit.netFlow >= 0 ? 'income' : 'expense'}
-                prefix={audit.netFlow < 0 ? '-' : '+'}
-              />
-              <AuditMetricCard
-                label="Implied Opening Baseline"
+                label="Initial Balance"
                 amount={Math.abs(audit.initialBalance)}
                 currency={currency}
                 tone="neutral"
                 prefix={audit.initialBalance < 0 ? '-' : ''}
+              />
+              <AuditMetricCard
+                label={isCredit ? 'Expected Debt' : 'Expected Balance'}
+                amount={Math.abs(audit.expectedBalance)}
+                currency={currency}
+                tone={audit.expectedBalance >= 0 ? 'income' : 'expense'}
+                prefix={audit.expectedBalance < 0 ? '-' : ''}
+              />
+              <AuditMetricCard
+                label={isCredit ? 'Recorded Debt' : 'Recorded Balance'}
+                amount={audit.recordedBalance}
+                currency={currency}
+                tone={isCredit ? 'credit' : 'neutral'}
               />
               <AuditMetricCard
                 label={isCredit ? 'Repayments / Credits' : 'Total Income & Credits'}
@@ -423,25 +431,25 @@ export function AccountAuditPage({
               )}
             </div>
 
-            {!audit.isBalancedWithFlow && (
+            {hasDiscrepancy && (
               <div className="flex flex-wrap items-center gap-2.5 border-t border-[var(--border-hairline)] pt-3">
                 <VittifyButton
                   variant="primary"
                   size="compact"
-                  icon={Wrench}
+                  icon={RefreshCw}
                   loading={fixing}
-                  onClick={() => void handleRecordOpeningAdjustment()}
+                  onClick={() => void handleSyncToExpected()}
                 >
-                  Add Opening Adjustment
+                  Sync Recorded Balance to Expected
                 </VittifyButton>
                 <VittifyButton
                   variant="tonal"
                   size="compact"
-                  icon={RefreshCw}
+                  icon={Wrench}
                   loading={fixing}
-                  onClick={() => void handleSyncToNetFlow()}
+                  onClick={() => void handleRecordMissingGapAdjustment()}
                 >
-                  Set Balance to Tracked Flow
+                  Add Balance Adjustment
                 </VittifyButton>
               </div>
             )}
@@ -557,69 +565,104 @@ export function AccountAuditPage({
                       <SegmentedListItem
                         key={row.tx.id}
                         position={resolveListPosition(idx, arr.length)}
-                        className="flex items-center justify-between gap-3 px-4 py-3"
+                        className="flex flex-col gap-2 px-4 py-3"
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingTx(row.tx)
-                            setEditorOpen(true)
-                          }}
-                          className="v-tactile flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left"
-                        >
-                          <CategoryBadge
-                            icon={vis.icon}
-                            iconSrc={vis.iconSrc}
-                            accentColor={vis.hexColor}
-                            brandFill={vis.brandFill}
-                            tone={vis.tone}
-                            size="compact"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="truncate text-sm font-bold text-[var(--text-primary)]">
-                                {row.tx.merchantName}
-                              </span>
-                              <span className="v-type-caption text-[var(--text-muted)]">
-                                {row.tx.category}
-                                {row.tx.subcategory ? ` › ${row.tx.subcategory}` : ''}
-                              </span>
-                            </div>
-                            <span className="v-type-caption block text-[var(--text-muted)]">
-                              {new Date(row.tx.dateTimeIso).toLocaleString()} · {row.tx.transactionType}
-                            </span>
-                          </div>
-                        </button>
-
-                        <div className="flex shrink-0 items-center gap-3 text-right">
-                          <div>
-                            <MoneyText
-                              amount={Math.abs(row.effect)}
-                              currency={row.tx.currency || currency}
-                              tone={row.effect >= 0 ? 'income' : 'expense'}
-                              size="row"
-                            />
-                            <div className="text-[11px] font-mono text-[var(--text-muted)]">
-                              Running Bal:{' '}
-                              <MoneyText
-                                amount={row.runningBalance}
-                                currency={currency}
-                                tone="neutral"
-                                size="compact"
-                                showGlyph={false}
-                              />
-                            </div>
-                          </div>
-
+                        <div className="flex items-center justify-between gap-3">
                           <button
                             type="button"
-                            onClick={() => void handleDeleteTx(row.tx)}
-                            aria-label={`Delete ${row.tx.merchantName}`}
-                            className="v-tactile inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--text-muted)] hover:bg-[color-mix(in_oklab,var(--financial-expense)_14%,transparent)] hover:text-[var(--financial-expense)]"
+                            onClick={() => {
+                              setEditingTx(row.tx)
+                              setEditorOpen(true)
+                            }}
+                            className="v-tactile flex min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent p-0 text-left"
                           >
-                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            <CategoryBadge
+                              icon={vis.icon}
+                              iconSrc={vis.iconSrc}
+                              accentColor={vis.hexColor}
+                              brandFill={vis.brandFill}
+                              tone={vis.tone}
+                              size="compact"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-bold text-[var(--text-primary)]">
+                                  {row.tx.merchantName}
+                                </span>
+                                <span className="v-type-caption text-[var(--text-muted)]">
+                                  {row.tx.category}
+                                  {row.tx.subcategory ? ` › ${row.tx.subcategory}` : ''}
+                                </span>
+                              </div>
+                              <span className="v-type-caption block text-[var(--text-muted)]">
+                                {new Date(row.tx.dateTimeIso).toLocaleString()} ·{' '}
+                                {row.tx.transactionType === 'INITIAL_BALANCE'
+                                  ? 'Initial Balance'
+                                  : row.tx.transactionType}
+                              </span>
+                            </div>
                           </button>
+
+                          <div className="flex shrink-0 items-center gap-3 text-right">
+                            <div>
+                              <MoneyText
+                                amount={Math.abs(row.effect)}
+                                currency={row.tx.currency || currency}
+                                tone={row.effect >= 0 ? 'income' : 'expense'}
+                                size="row"
+                              />
+                              <div className="text-[11px] font-mono text-[var(--text-muted)]">
+                                Running Bal:{' '}
+                                <MoneyText
+                                  amount={row.runningBalance}
+                                  currency={currency}
+                                  tone="neutral"
+                                  size="compact"
+                                  showGlyph={false}
+                                />
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteTx(row.tx)}
+                              aria-label={`Delete ${row.tx.merchantName}`}
+                              className="v-tactile inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-[var(--text-muted)] hover:bg-[color-mix(in_oklab,var(--financial-expense)_14%,transparent)] hover:text-[var(--financial-expense)]"
+                            >
+                              <Trash2 className="h-4 w-4" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
+
+                        {row.hasMissingTransactionsBefore && (
+                          <div className="v-squircle flex flex-wrap items-center gap-2 rounded-[var(--radius-input)] bg-[color-mix(in_oklab,var(--financial-credit)_14%,transparent)] px-3 py-2 text-xs font-semibold text-[var(--financial-credit)]">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              Looks like some transactions are missing before this transaction
+                            </span>
+                            {row.balanceAfterSnapshot !== null && (
+                              <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                (Calculated:{' '}
+                                <MoneyText
+                                  amount={row.runningBalance}
+                                  currency={currency}
+                                  tone="neutral"
+                                  size="compact"
+                                  showGlyph={false}
+                                />{' '}
+                                vs Bank:{' '}
+                                <MoneyText
+                                  amount={row.balanceAfterSnapshot}
+                                  currency={currency}
+                                  tone="credit"
+                                  size="compact"
+                                  showGlyph={false}
+                                />
+                                )
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </SegmentedListItem>
                     )
                   })}

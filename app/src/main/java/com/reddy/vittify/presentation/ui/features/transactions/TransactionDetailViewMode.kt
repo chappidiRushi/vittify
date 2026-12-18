@@ -392,41 +392,6 @@ internal fun TransactionDetailReceiptCard(
             )
         }
 
-        // Balance After
-        uiState.balanceAfterMoney?.let { bal ->
-            VittifyHorizontalDivider()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = spacing.compact),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-                ) {
-                    Icon(
-                        imageVector = Iconax.Wallet3,
-                        contentDescription = null,
-                        modifier = Modifier.size(sizes.iconSm),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = stringResource(R.string.balance),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                VittifyMoneyText(
-                    money = bal,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    showDirection = false
-                )
-            }
-        }
-
         // Next Billing Date
         uiState.formattedNextBillingDate?.let { nextDate ->
             VittifyHorizontalDivider()

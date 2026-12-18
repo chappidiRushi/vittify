@@ -15,14 +15,17 @@ export interface AuditLedgerRow {
   direction: TransferDirection
   effect: number
   runningBalance: number
+  hasMissingTransactionsBefore: boolean
+  balanceAfterSnapshot: number | null
 }
 
 export interface AccountAuditSummary {
   initialBalance: number
   recordedBalance: number
-  netFlow: number
+  expectedBalance: number
   discrepancy: number
-  isBalancedWithFlow: boolean
+  isHealthy: boolean
+  flaggedMissingCount: number
   totalIncome: number
   totalExpenses: number
   totalTransfersIn: number
@@ -36,11 +39,23 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-function parseAmount(raw: string | number | null | undefined): number {
+function parseAmountAbs(raw: string | number | null | undefined): number {
   if (typeof raw === 'number') return Number.isFinite(raw) ? Math.abs(raw) : 0
   if (!raw) return 0
   const num = Number.parseFloat(String(raw).replace(/,/g, '').trim())
   return Number.isFinite(num) ? Math.abs(num) : 0
+}
+
+function parseAmountSigned(raw: string | number | null | undefined): number | null {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null
+  if (!raw) return null
+  const num = Number.parseFloat(String(raw).replace(/,/g, '').trim())
+  return Number.isFinite(num) ? num : null
+}
+
+function isBalanceMarker(type: string): boolean {
+  const t = type?.toUpperCase()
+  return t === 'BALANCE_UPDATE' || t === 'INITIAL_BALANCE'
 }
 
 function isAccountMatch(last4: string, candidate?: string | null): boolean {
@@ -93,6 +108,7 @@ export function computeBalanceEffect(
 ): number {
   const t = transactionType?.toUpperCase()
   if (t === 'BALANCE_UPDATE') return 0
+  if (t === 'INITIAL_BALANCE') return amount
 
   if (t === 'TRANSFER') {
     if (direction === 'SOURCE') return isCreditCard ? amount : -amount
@@ -117,22 +133,23 @@ export function computeBalanceEffect(
  * transaction type, and compatible account context within 5 minutes.
  */
 export function findDuplicateTransactions(transactions: CompanionTransactionDto[]): DuplicateGroup[] {
+  const candidates = transactions.filter((t) => !isBalanceMarker(t.transactionType))
   const groups: DuplicateGroup[] = []
   const seen = new Set<number>()
 
-  for (let i = 0; i < transactions.length; i++) {
-    const a = transactions[i]
+  for (let i = 0; i < candidates.length; i++) {
+    const a = candidates[i]
     if (seen.has(a.id)) continue
 
-    const amtA = roundMoney(parseAmount(a.amount))
+    const amtA = roundMoney(parseAmountAbs(a.amount))
     const tsA = Date.parse(a.dateTimeIso)
     if (!Number.isFinite(tsA)) continue
 
     const matches = [a]
-    for (let j = i + 1; j < transactions.length; j++) {
-      const b = transactions[j]
+    for (let j = i + 1; j < candidates.length; j++) {
+      const b = candidates[j]
       if (seen.has(b.id)) continue
-      const amtB = roundMoney(parseAmount(b.amount))
+      const amtB = roundMoney(parseAmountAbs(b.amount))
       const tsB = Date.parse(b.dateTimeIso)
       if (!Number.isFinite(tsB)) continue
 
@@ -164,6 +181,11 @@ export function findDuplicateTransactions(transactions: CompanionTransactionDto[
   return groups
 }
 
+/**
+ * Always calculates strictly from INITIAL_BALANCE forward.
+ * Checks each transaction's recorded `balanceAfter` solely to flag suspected missing
+ * transactions prior to that entry.
+ */
 export function computeAccountAudit(params: {
   recordedBalance: string | number
   isCreditCard: boolean
@@ -172,19 +194,27 @@ export function computeAccountAudit(params: {
   accountName?: string | null
   transactions: CompanionTransactionDto[]
 }): AccountAuditSummary {
-  const chronological = [...params.transactions].sort(
-    (a, b) => Date.parse(a.dateTimeIso) - Date.parse(b.dateTimeIso),
-  )
+  const chronological = [...params.transactions].sort((a, b) => {
+    const aInit = a.transactionType?.toUpperCase() === 'INITIAL_BALANCE' ? 0 : 1
+    const bInit = b.transactionType?.toUpperCase() === 'INITIAL_BALANCE' ? 0 : 1
+    if (aInit !== bInit) return aInit - bInit
+    const timeDiff = Date.parse(a.dateTimeIso) - Date.parse(b.dateTimeIso)
+    if (Number.isFinite(timeDiff) && timeDiff !== 0) return timeDiff
+    return a.id - b.id
+  })
 
+  let initialBalance = 0
   let totalIncome = 0
   let totalExpenses = 0
   let totalTransfersIn = 0
   let totalTransfersOut = 0
-  let netFlow = 0
+  let running = 0
+  let flaggedMissingCount = 0
 
-  for (const tx of chronological) {
+  const ledgerRows: AuditLedgerRow[] = chronological.map((tx) => {
     const t = tx.transactionType?.toUpperCase()
-    const amt = parseAmount(tx.amount)
+    const rawSigned = parseAmountSigned(tx.amount) ?? 0
+    const amt = t === 'INITIAL_BALANCE' ? rawSigned : Math.abs(rawSigned)
     const dir =
       t === 'TRANSFER'
         ? resolveTransferDirection(
@@ -197,7 +227,9 @@ export function computeAccountAudit(params: {
           )
         : 'NONE'
 
-    if (params.isCreditCard) {
+    if (t === 'INITIAL_BALANCE') {
+      initialBalance += amt
+    } else if (params.isCreditCard) {
       if (t === 'INCOME') totalIncome += amt
       else if (t === 'EXPENSE' || t === 'INVESTMENT' || t === 'CREDIT') totalExpenses += amt
     } else {
@@ -210,44 +242,40 @@ export function computeAccountAudit(params: {
       else if (dir === 'SOURCE') totalTransfersOut += amt
     }
 
-    netFlow += computeBalanceEffect(amt, t, params.isCreditCard, dir)
-  }
-
-  const recordedBalance = roundMoney(
-    typeof params.recordedBalance === 'number'
-      ? params.recordedBalance
-      : Number.parseFloat(String(params.recordedBalance).replace(/,/g, '')) || 0,
-  )
-  const roundedFlow = roundMoney(netFlow)
-  const initialBalance = roundMoney(recordedBalance - roundedFlow)
-  const discrepancy = roundMoney(roundedFlow - recordedBalance)
-
-  let running = initialBalance
-  const ledgerRows: AuditLedgerRow[] = chronological.map((tx) => {
-    const t = tx.transactionType?.toUpperCase()
-    const amt = parseAmount(tx.amount)
-    const dir =
-      t === 'TRANSFER'
-        ? resolveTransferDirection(
-            {
-              accountLast4: params.accountLast4,
-              bankName: params.bankName,
-              accountName: params.accountName,
-            },
-            tx,
-          )
-        : 'NONE'
     const effect = computeBalanceEffect(amt, t, params.isCreditCard, dir)
     running = roundMoney(running + effect)
-    return { tx, direction: dir, effect, runningBalance: running }
+
+    const balAfterParsed = parseAmountSigned(tx.balanceAfter)
+    const shouldVerify =
+      !isBalanceMarker(t) && balAfterParsed !== null && dir !== 'DESTINATION'
+    const hasMissingBefore =
+      shouldVerify && Math.abs(running - (balAfterParsed as number)) >= 0.01
+
+    if (hasMissingBefore) {
+      flaggedMissingCount += 1
+    }
+
+    return {
+      tx,
+      direction: dir,
+      effect,
+      runningBalance: running,
+      hasMissingTransactionsBefore: hasMissingBefore,
+      balanceAfterSnapshot: hasMissingBefore ? balAfterParsed : null,
+    }
   })
 
+  const recordedBalance = roundMoney(parseAmountSigned(params.recordedBalance) ?? 0)
+  const expectedBalance = roundMoney(running)
+  const discrepancy = roundMoney(expectedBalance - recordedBalance)
+
   return {
-    initialBalance,
+    initialBalance: roundMoney(initialBalance),
     recordedBalance,
-    netFlow: roundedFlow,
+    expectedBalance,
     discrepancy,
-    isBalancedWithFlow: Math.abs(discrepancy) < 0.01,
+    isHealthy: Math.abs(discrepancy) < 0.01 && flaggedMissingCount === 0,
+    flaggedMissingCount,
     totalIncome: roundMoney(totalIncome),
     totalExpenses: roundMoney(totalExpenses),
     totalTransfersIn: roundMoney(totalTransfersIn),

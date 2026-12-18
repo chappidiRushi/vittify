@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -166,20 +167,30 @@ fun AccountAuditScreen(
 
             item(key = "health") {
                 val absDiscrepancy = uiState.discrepancy.abs()
+                val hasDiscrepancy = uiState.discrepancy.abs() >= BigDecimal("0.01")
+                val hasMissingFlags = uiState.flaggedMissingCount > 0
+                val title = when {
+                    uiState.isHealthy -> "Account Healthy"
+                    hasDiscrepancy -> "Balance Discrepancy Found"
+                    hasMissingFlags -> "${uiState.flaggedMissingCount} Balance Mismatch(es) Flagged"
+                    else -> "Review Recommended"
+                }
                 val message = when {
                     uiState.isHealthy -> if (uiState.isCreditCard) {
                         "Transactions align with your current outstanding balance."
                     } else {
                         "Transactions align with your current account balance."
                     }
-                    else -> {
+                    hasDiscrepancy -> {
                         val verb = if (uiState.discrepancy > BigDecimal.ZERO) "higher" else "lower"
                         val balanceKind = if (uiState.isCreditCard) "debt" else "balance"
                         "Expected $balanceKind is ${CurrencyFormatter.formatCurrency(absDiscrepancy, uiState.currency)} $verb than recorded."
                     }
+                    hasMissingFlags -> "Looks like some transactions are missing before ${uiState.flaggedMissingCount} SMS-verified transaction(s) in the ledger below."
+                    else -> "Check the audit details below."
                 }
                 VittifyInlineBanner(
-                    title = if (uiState.isHealthy) "Account Healthy" else "Balance Discrepancy Found",
+                    title = title,
                     message = message,
                     tone = if (uiState.isHealthy) VittifyBannerTone.Success else VittifyBannerTone.Warning
                 )
@@ -256,6 +267,7 @@ fun AccountAuditScreen(
                         ledgerRows = uiState.ledgerRows,
                         currency = uiState.currency,
                         isCreditCard = uiState.isCreditCard,
+                        flaggedMissingCount = uiState.flaggedMissingCount,
                         onTransactionClick = onTransactionClick,
                         onDeleteTransaction = viewModel::deleteTransaction
                     )
@@ -538,13 +550,17 @@ private fun AuditStatementLedger(
     ledgerRows: List<LedgerRow>,
     currency: String,
     isCreditCard: Boolean,
+    flaggedMissingCount: Int,
     onTransactionClick: (Long) -> Unit,
     onDeleteTransaction: (Long) -> Unit
 ) {
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val colors = VittifyTheme.colors
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(flaggedMissingCount > 0) }
+    LaunchedEffect(flaggedMissingCount) {
+        if (flaggedMissingCount > 0) expanded = true
+    }
 
     VittifyPlatter {
         Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
@@ -600,6 +616,7 @@ private fun AuditStatementLedger(
                     ledgerRows.forEachIndexed { idx, row ->
                         val tx = row.transaction
                         val typeLabel = when (tx.transactionType) {
+                            TransactionType.INITIAL_BALANCE -> "Initial Balance"
                             TransactionType.INCOME -> "Income"
                             TransactionType.EXPENSE -> "Expense"
                             TransactionType.TRANSFER -> if (row.income != null) "Transfer In" else "Transfer Out"
@@ -651,6 +668,30 @@ private fun AuditStatementLedger(
                                 onClick = { onDeleteTransaction(tx.id) },
                                 compactWidth = true
                             )
+                        }
+                        if (row.hasMissingTransactionsBefore) {
+                            Row(
+                                modifier = Modifier
+                                    .width(sizes.maxContentWidth)
+                                    .padding(start = sizes.iconXl, bottom = spacing.micro),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = colors.credit,
+                                    modifier = Modifier.width(sizes.iconSm)
+                                )
+                                val smsBal = row.balanceAfterSnapshot?.let { CurrencyFormatter.formatCurrency(it, currency) } ?: ""
+                                val calcBal = CurrencyFormatter.formatCurrency(row.balance, currency)
+                                Text(
+                                    text = "Looks like some transactions are missing before this transaction (Calculated: $calcBal vs Bank: $smsBal)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.credit
+                                )
+                            }
                         }
                         if (idx < ledgerRows.lastIndex) {
                             VittifyHorizontalDivider()

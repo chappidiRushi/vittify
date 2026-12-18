@@ -294,14 +294,14 @@ constructor(
                 return@launch
             }
 
-            // 1. Create the account with ZERO initial balance record
+            // Create the account with its starting balance (AccountBalanceRepository auto-inserts INITIAL_BALANCE)
             accountBalanceRepository.insertBalance(
                 AccountBalanceEntity(
                     bankName = bankName,
                     accountLast4 = accountLast4,
-                    balance = BigDecimal.ZERO,
+                    balance = balance,
                     creditLimit = creditLimit,
-                    timestamp = LocalDateTime.now().minusSeconds(1), // Slightly earlier than the transaction
+                    timestamp = LocalDateTime.now().minusSeconds(1),
                     isCreditCard = isCreditCard,
                     isWallet = isWallet,
                     iconResId = iconResId,
@@ -311,21 +311,6 @@ constructor(
                     customId = customId
                 )
             )
-
-            // 2. If initial balance is not zero, create an accountable transaction
-            if (balance > BigDecimal.ZERO) {
-                addTransactionUseCase.execute(
-                    amount = balance,
-                    merchant = "Initial Balance",
-                    category = "Balance Correction",
-                    type = if (isCreditCard) DBTransactionType.EXPENSE else DBTransactionType.INCOME,
-                    date = LocalDateTime.now(),
-                    bankName = bankName,
-                    accountLast4 = accountLast4,
-                    currency = currency,
-                    createSubscription = false
-                )
-            }
 
             _uiState.update { it.copy(successMessage = "Account added successfully") }
             delay(3000)

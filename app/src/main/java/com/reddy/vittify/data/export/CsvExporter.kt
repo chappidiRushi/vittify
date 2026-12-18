@@ -184,6 +184,7 @@ class CsvExporter @Inject constructor(
                     TransactionType.TRANSFER -> "Transfer"
                     TransactionType.INVESTMENT -> "Investment"
                     TransactionType.BALANCE_UPDATE -> "Balance Update"
+                    TransactionType.INITIAL_BALANCE -> "Initial Balance"
                 },
                 transaction.amount.toString(),
                 transaction.currency,

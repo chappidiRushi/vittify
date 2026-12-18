@@ -13,7 +13,9 @@ data class LedgerRow(
     val transaction: TransactionEntity,
     val paid: BigDecimal?,
     val income: BigDecimal?,
-    val balance: BigDecimal
+    val balance: BigDecimal,
+    val hasMissingTransactionsBefore: Boolean = false,
+    val balanceAfterSnapshot: BigDecimal? = null
 )
 
 data class AccountAuditSummary(
@@ -25,7 +27,8 @@ data class AccountAuditSummary(
     val totalTransfersIn: BigDecimal,
     val totalTransfersOut: BigDecimal,
     val isHealthy: Boolean,
-    val chronologicalTransactions: List<TransactionEntity>
+    val chronologicalTransactions: List<TransactionEntity>,
+    val flaggedMissingCount: Int = 0
 )
 
 /**
@@ -246,8 +249,20 @@ object BalanceCalculator {
     )
 
     /**
-     * Calculates the initial (starting) balance and expected current balance for an account
-     * based on its transaction history and optional anchor balance points.
+     * Sorts transactions chronologically with INITIAL_BALANCE guaranteed first so running
+     * balance calculation always starts from the account's opening transaction.
+     */
+    fun sortChronological(transactions: List<TransactionEntity>): List<TransactionEntity> {
+        return transactions.sortedWith(
+            compareBy<TransactionEntity> { if (it.transactionType == TransactionType.INITIAL_BALANCE) 0 else 1 }
+                .thenBy { it.dateTime }
+                .thenBy { it.id }
+        )
+    }
+
+    /**
+     * Calculates expected balance and initial balance strictly from the account's
+     * INITIAL_BALANCE transaction and all subsequent transactions (ignoring SMS balanceAfter).
      */
     @JvmOverloads
     fun calculateAuditBalances(
@@ -260,11 +275,11 @@ object BalanceCalculator {
         accountName: String? = null,
         convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): AuditBalances {
-        val chronologicalTransactions = transactions.sortedBy { it.dateTime }
+        val chronologicalTransactions = sortChronological(transactions)
         if (chronologicalTransactions.isEmpty()) {
             return AuditBalances(
-                initialBalance = currentBalance,
-                expectedBalance = currentBalance
+                initialBalance = BigDecimal.ZERO,
+                expectedBalance = BigDecimal.ZERO
             )
         }
 
@@ -280,46 +295,29 @@ object BalanceCalculator {
             }
         }
 
-        val lastWithBalanceAfter = chronologicalTransactions.lastOrNull { it.balanceAfter != null }
-        return if (lastWithBalanceAfter != null) {
-            val anchorBalance = lastWithBalanceAfter.balanceAfter!!
-            val anchorIndex = chronologicalTransactions.indexOf(lastWithBalanceAfter)
+        var initialBalance = BigDecimal.ZERO
+        var runningBalance = BigDecimal.ZERO
 
-            val afterAnchorEffects = chronologicalTransactions.drop(anchorIndex + 1).fold(BigDecimal.ZERO) { acc, t ->
-                val direction = getDirection(t)
-                val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
-                acc + balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
+        for (t in chronologicalTransactions) {
+            val direction = getDirection(t)
+            val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
+            val effect = balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
+            if (t.transactionType == TransactionType.INITIAL_BALANCE) {
+                initialBalance += effect
             }
-            val expectedBalance = anchorBalance + afterAnchorEffects
-
-            val upToAnchorEffects = chronologicalTransactions.take(anchorIndex + 1).fold(BigDecimal.ZERO) { acc, t ->
-                val direction = getDirection(t)
-                val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
-                acc + balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
-            }
-            val initialBalance = anchorBalance - upToAnchorEffects
-
-            AuditBalances(
-                initialBalance = initialBalance,
-                expectedBalance = expectedBalance
-            )
-        } else {
-            val totalNetEffect = chronologicalTransactions.fold(BigDecimal.ZERO) { acc, t ->
-                val direction = getDirection(t)
-                val effAmount = getEffectiveAmount(t, direction, convertedAmounts)
-                acc + balanceEffect(effAmount, t.transactionType, isCreditCard, direction)
-            }
-
-            AuditBalances(
-                initialBalance = BigDecimal.ZERO,
-                expectedBalance = totalNetEffect
-            )
+            runningBalance += effect
         }
+
+        return AuditBalances(
+            initialBalance = initialBalance,
+            expectedBalance = runningBalance
+        )
     }
 
     /**
      * Unified single-source-of-truth method to compute audit balances and totals for any account.
-     * Accurately handles transfers, cross-currency amounts, credit cards, and ledger chronology.
+     * Always calculates strictly from INITIAL_BALANCE forward, and checks any non-null SMS
+     * balanceAfter only to flag suspected missing transactions prior to that entry.
      */
     @JvmOverloads
     fun computeAccountAudit(
@@ -327,7 +325,7 @@ object BalanceCalculator {
         transactions: List<TransactionEntity>,
         convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): AccountAuditSummary {
-        val chronological = transactions.sortedBy { it.dateTime }
+        val chronological = sortChronological(transactions)
 
         fun resolveDirection(tx: TransactionEntity): TransferDirection {
             return resolveTransferDirection(
@@ -396,6 +394,13 @@ object BalanceCalculator {
         )
 
         val discrepancy = auditBalances.expectedBalance - account.balance
+        val ledgerRows = buildLedgerRows(
+            account = account,
+            chronologicalTransactions = chronological,
+            initialBalance = BigDecimal.ZERO,
+            convertedAmounts = convertedAmounts
+        )
+        val flaggedMissingCount = ledgerRows.count { it.hasMissingTransactionsBefore }
 
         return AccountAuditSummary(
             initialBalance = auditBalances.initialBalance,
@@ -405,22 +410,26 @@ object BalanceCalculator {
             totalExpenses = totalExpenses,
             totalTransfersIn = totalTransfersIn,
             totalTransfersOut = totalTransfersOut,
-            isHealthy = discrepancy.compareTo(BigDecimal.ZERO) == 0,
-            chronologicalTransactions = chronological
+            isHealthy = discrepancy.abs() < BigDecimal("0.01") && flaggedMissingCount == 0,
+            chronologicalTransactions = chronological,
+            flaggedMissingCount = flaggedMissingCount
         )
     }
 
     /**
-     * Builds chronological bank-statement ledger rows with a running balance.
+     * Builds chronological bank-statement ledger rows starting from BigDecimal.ZERO so
+     * INITIAL_BALANCE sets the opening balance and each transaction's running balance is checked
+     * against any recorded balanceAfter snapshot to flag potentially missing earlier transactions.
      */
     @JvmOverloads
     fun buildLedgerRows(
         account: AccountBalanceEntity,
         chronologicalTransactions: List<TransactionEntity>,
-        initialBalance: BigDecimal,
+        initialBalance: BigDecimal = BigDecimal.ZERO,
         convertedAmounts: Map<Long, BigDecimal> = emptyMap()
     ): List<LedgerRow> {
         var runningBalance = initialBalance
+        val tolerance = BigDecimal("0.01")
         return chronologicalTransactions.mapIndexed { index, tx ->
             val direction = if (tx.transactionType == TransactionType.TRANSFER) {
                 resolveTransferDirection(
@@ -443,19 +452,32 @@ object BalanceCalculator {
                 direction = direction
             )
 
-            runningBalance = runningBalance + effect
+            runningBalance += effect
 
-            val (paid, income) = if (account.isCreditCard) {
-                when {
-                    effect > BigDecimal.ZERO -> effect to null
-                    effect < BigDecimal.ZERO -> null to effect.abs()
-                    else -> null to null
+            val shouldVerifyBalanceAfter = !tx.transactionType.isBalanceMarker() &&
+                tx.balanceAfter != null &&
+                direction != TransferDirection.DESTINATION
+
+            val hasMissingBefore = shouldVerifyBalanceAfter &&
+                (runningBalance - tx.balanceAfter!!).abs() >= tolerance
+
+            val (paid, income) = when {
+                tx.transactionType == TransactionType.INITIAL_BALANCE -> {
+                    if (effect >= BigDecimal.ZERO) null to effect else effect.abs() to null
                 }
-            } else {
-                when {
-                    effect > BigDecimal.ZERO -> null to effect
-                    effect < BigDecimal.ZERO -> effect.abs() to null
-                    else -> null to null
+                account.isCreditCard -> {
+                    when {
+                        effect > BigDecimal.ZERO -> effect to null
+                        effect < BigDecimal.ZERO -> null to effect.abs()
+                        else -> null to null
+                    }
+                }
+                else -> {
+                    when {
+                        effect > BigDecimal.ZERO -> null to effect
+                        effect < BigDecimal.ZERO -> effect.abs() to null
+                        else -> null to null
+                    }
                 }
             }
 
@@ -464,7 +486,9 @@ object BalanceCalculator {
                 transaction = tx,
                 paid = paid,
                 income = income,
-                balance = runningBalance
+                balance = runningBalance,
+                hasMissingTransactionsBefore = hasMissingBefore,
+                balanceAfterSnapshot = if (hasMissingBefore) tx.balanceAfter else null
             )
         }
     }
@@ -544,7 +568,7 @@ object BalanceCalculator {
         amount: BigDecimal,
         type: TransactionType
     ): BigDecimal = when (type) {
-        TransactionType.INCOME, TransactionType.CREDIT -> currentBalance + amount
+        TransactionType.INITIAL_BALANCE, TransactionType.INCOME, TransactionType.CREDIT -> currentBalance + amount
         TransactionType.EXPENSE, TransactionType.INVESTMENT -> currentBalance - amount
         else -> currentBalance
     }
@@ -554,8 +578,8 @@ object BalanceCalculator {
         amount: BigDecimal,
         type: TransactionType
     ): BigDecimal = when (type) {
-        // Spending increases outstanding debt
-        TransactionType.EXPENSE, TransactionType.INVESTMENT, TransactionType.CREDIT -> currentBalance + amount
+        // Opening debt or spending increases outstanding debt
+        TransactionType.INITIAL_BALANCE, TransactionType.EXPENSE, TransactionType.INVESTMENT, TransactionType.CREDIT -> currentBalance + amount
         // Repayments reduce outstanding debt
         TransactionType.INCOME -> currentBalance - amount
         else -> currentBalance
@@ -589,13 +613,13 @@ object BalanceCalculator {
     }
 
     private fun regularEffect(amount: BigDecimal, type: TransactionType): BigDecimal = when (type) {
-        TransactionType.INCOME, TransactionType.CREDIT -> amount
+        TransactionType.INITIAL_BALANCE, TransactionType.INCOME, TransactionType.CREDIT -> amount
         TransactionType.EXPENSE, TransactionType.INVESTMENT -> amount.negate()
         else -> BigDecimal.ZERO
     }
 
     private fun creditCardEffect(amount: BigDecimal, type: TransactionType): BigDecimal = when (type) {
-        TransactionType.EXPENSE, TransactionType.INVESTMENT, TransactionType.CREDIT -> amount
+        TransactionType.INITIAL_BALANCE, TransactionType.EXPENSE, TransactionType.INVESTMENT, TransactionType.CREDIT -> amount
         TransactionType.INCOME -> amount.negate()
         else -> BigDecimal.ZERO
     }
