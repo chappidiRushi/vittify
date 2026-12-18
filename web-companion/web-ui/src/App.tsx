@@ -9,6 +9,7 @@ import {
   parseLocationToDestination,
   type AppDestination,
 } from './navigation/router'
+import { AccountAuditPage } from './pages/AccountAuditPage'
 import { AccountDetailPage } from './pages/AccountDetailPage'
 import { AccountsPage } from './pages/AccountsPage'
 import { AnalyticsPage } from './pages/AnalyticsPage'
@@ -133,7 +134,20 @@ function CompanionRouter() {
           targetType={destination.targetType}
           targetId={destination.targetId}
           onBack={goBack}
-          onManageAccounts={() => navigate({ route: 'accounts' })}
+          onOpenAudit={() =>
+            navigate({
+              route: 'account-audit',
+              targetType: destination.targetType,
+              targetId: destination.targetId,
+            })
+          }
+        />
+      )}
+      {destination.route === 'account-audit' && (
+        <AccountAuditPage
+          targetType={destination.targetType}
+          targetId={destination.targetId}
+          onBack={goBack}
         />
       )}
       {destination.route === 'budgets' && <BudgetsPage />}

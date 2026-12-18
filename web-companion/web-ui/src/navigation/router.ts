@@ -6,6 +6,7 @@ export type AppDestination =
   | { route: 'transactions'; editTxId?: number; category?: string }
   | { route: 'accounts' }
   | { route: 'account-detail'; targetType: 'account' | 'card'; targetId: string }
+  | { route: 'account-audit'; targetType: 'account' | 'card'; targetId: string }
   | { route: 'budgets' }
   | { route: 'shortcuts' }
   | { route: 'settings' }
@@ -14,7 +15,7 @@ export type AppDestination =
  * Returns top-level sidebar tab ID matching a destination.
  */
 export function resolveActiveNavRoute(dest: AppDestination): AppRouteId {
-  if (dest.route === 'account-detail') return 'accounts'
+  if (dest.route === 'account-detail' || dest.route === 'account-audit') return 'accounts'
   return dest.route
 }
 
@@ -57,6 +58,10 @@ export function buildUrlForDestination(dest: AppDestination): string {
       return dest.targetType === 'card'
         ? `/cards/${encodeURIComponent(dest.targetId)}`
         : `/accounts/${encodeURIComponent(dest.targetId)}`
+    case 'account-audit':
+      return dest.targetType === 'card'
+        ? `/cards/${encodeURIComponent(dest.targetId)}/audit`
+        : `/accounts/${encodeURIComponent(dest.targetId)}/audit`
     case 'budgets':
       return '/budgets'
     case 'shortcuts':
@@ -91,12 +96,22 @@ export function parseLocationToDestination(
     return { route: 'accounts' }
   }
   if (clean.startsWith('/accounts/')) {
-    const id = decodeURIComponent(clean.slice('/accounts/'.length))
+    const rest = clean.slice('/accounts/'.length)
+    if (rest.endsWith('/audit')) {
+      const id = decodeURIComponent(rest.slice(0, -'/audit'.length))
+      if (id) return { route: 'account-audit', targetType: 'account', targetId: id }
+    }
+    const id = decodeURIComponent(rest)
     if (id) return { route: 'account-detail', targetType: 'account', targetId: id }
     return { route: 'accounts' }
   }
   if (clean.startsWith('/cards/')) {
-    const id = decodeURIComponent(clean.slice('/cards/'.length))
+    const rest = clean.slice('/cards/'.length)
+    if (rest.endsWith('/audit')) {
+      const id = decodeURIComponent(rest.slice(0, -'/audit'.length))
+      if (id) return { route: 'account-audit', targetType: 'card', targetId: id }
+    }
+    const id = decodeURIComponent(rest)
     if (id) return { route: 'account-detail', targetType: 'card', targetId: id }
     return { route: 'accounts' }
   }

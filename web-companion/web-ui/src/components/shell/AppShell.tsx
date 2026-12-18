@@ -85,6 +85,7 @@ export function AppShell({ destination, onNavigate, children }: AppShellProps) {
       transactions: 'Transactions | Vittify Web',
       accounts: 'Accounts & Cards | Vittify Web',
       'account-detail': 'Account Details | Vittify Web',
+      'account-audit': 'Balance Audit | Vittify Web',
       budgets: 'Budgets & Plans | Vittify Web',
       shortcuts: 'Shortcuts | Vittify Web',
       settings: 'Settings | Vittify Web',

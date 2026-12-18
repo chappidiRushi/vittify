@@ -1,5 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CreditCard, Plus, Receipt } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { InputText } from 'primereact/inputtext'
+import {
+  ArrowLeft,
+  ChevronRight,
+  CreditCard,
+  Edit3,
+  MoreVertical,
+  Receipt,
+  ShieldCheck,
+  Trash2,
+  Wallet,
+} from 'lucide-react'
 import {
   useAccountsQuery,
   useCardsQuery,
@@ -16,17 +27,20 @@ import { TransactionCardList } from '../components/financial/TransactionCardList
 import { BulkEditModal } from '../components/modals/BulkEditModal'
 import { TransactionEditorModal } from '../components/modals/TransactionEditorModal'
 import { useToast } from '../components/overlays/ToastHost'
+import { VittifyDialog } from '../components/overlays/VittifyDialog'
 import { BulkActionBar } from '../components/ui/BulkActionBar'
+import { FormField } from '../components/ui/FormField'
 import { SkeletonRowList } from '../components/ui/Skeleton'
 import { StatusPill } from '../components/ui/StatusPill'
 import { SurfaceCard } from '../components/ui/SurfaceCard'
+import { Switch } from '../components/ui/Switch'
 import { VittifyButton } from '../components/ui/VittifyButton'
 
 interface AccountDetailPageProps {
   targetType: 'account' | 'card'
   targetId: string
   onBack: () => void
-  onManageAccounts: () => void
+  onOpenAudit: () => void
 }
 
 type DateRangeId = '30D' | '90D' | 'ALL'
@@ -40,25 +54,74 @@ const RANGE_OPTIONS: Array<{ id: DateRangeId; label: string; days: number | null
 /**
  * Full-page Account / Card Detail view (mirroring Android's AccountDetailScreen):
  * displays bank logo, balance, credit utilization, linked cards, date range KPIs,
+ * three-dot Account Options (Update Balance, Edit Account, Audit Balance, Delete),
  * and full selectable TransactionCardList.
  */
 export function AccountDetailPage({
   targetType,
   targetId,
   onBack,
-  onManageAccounts,
+  onOpenAudit,
 }: AccountDetailPageProps) {
   const { settings } = useVittifyTheme()
   const { showToast } = useToast()
   const { data: accounts = [], isLoading: loadingAcc } = useAccountsQuery()
   const { data: cards = [], isLoading: loadingCards } = useCardsQuery()
-  const { bulkDeleteTransactions, restoreTransactions } = useCompanionMutations()
+  const {
+    upsertAccount,
+    deleteAccount,
+    upsertCard,
+    deleteCard,
+    upsertTransaction,
+    bulkDeleteTransactions,
+    restoreTransactions,
+  } = useCompanionMutations()
 
   const [range, setRange] = useState<DateRangeId>('ALL')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [editorOpen, setEditorOpen] = useState(false)
   const [editingTx, setEditingTx] = useState<CompanionTransactionDto | null>(null)
   const [bulkEditOpen, setBulkEditOpen] = useState(false)
+
+  // Account Options three-dot menu + modals
+  const [optionsOpen, setOptionsOpen] = useState(false)
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null)
+  const [updateBalanceOpen, setUpdateBalanceOpen] = useState(false)
+  const [editAccountOpen, setEditAccountOpen] = useState(false)
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false)
+
+  // Update Balance dialog state
+  const [newBalanceInput, setNewBalanceInput] = useState('')
+  const [recordAdjustmentTx, setRecordAdjustmentTx] = useState(false)
+
+  // Edit Account / Card dialog state
+  const [editBankName, setEditBankName] = useState('')
+  const [editLast4, setEditLast4] = useState('')
+  const [editAccountName, setEditAccountName] = useState('')
+  const [editBalance, setEditBalance] = useState('0.00')
+  const [editIsWallet, setEditIsWallet] = useState(false)
+  const [editIsCreditCard, setEditIsCreditCard] = useState(false)
+  const [editCreditLimit, setEditCreditLimit] = useState('')
+  const [editCardActive, setEditCardActive] = useState(true)
+  const [editCardLinkedAccLast4, setEditCardLinkedAccLast4] = useState('')
+
+  useEffect(() => {
+    if (!optionsOpen) return
+    const handlePointerDown = (e: PointerEvent) => {
+      if (optionsMenuRef.current && !optionsMenuRef.current.contains(e.target as Node)) {
+        setOptionsOpen(false)
+      }
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOptionsOpen(false)
+    }
+    window.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [optionsOpen])
 
   const targetAccount: CompanionAccountDto | null = useMemo(() => {
     if (targetType === 'account') {
@@ -97,31 +160,33 @@ export function AccountDetailPage({
     offset: 0,
   })
 
-  const filteredTx = useMemo(() => {
+  const allScopedTx = useMemo(() => {
     const raw = txData?.items ?? []
-    const scoped =
-      targetType === 'card' && targetCard && !targetAccount
-        ? raw.filter((tx) => {
-            const from = (tx.fromAccount ?? '').toLowerCase()
-            const to = (tx.toAccount ?? '').toLowerCase()
-            const bank = targetCard.bankName.toLowerCase()
-            return (
-              from.includes(targetCard.cardLast4.toLowerCase()) ||
-              to.includes(targetCard.cardLast4.toLowerCase()) ||
-              from === bank ||
-              to === bank
-            )
-          })
-        : raw
+    if (targetType === 'card' && targetCard && !targetAccount) {
+      return raw.filter((tx) => {
+        const from = (tx.fromAccount ?? '').toLowerCase()
+        const to = (tx.toAccount ?? '').toLowerCase()
+        const bank = targetCard.bankName.toLowerCase()
+        return (
+          from.includes(targetCard.cardLast4.toLowerCase()) ||
+          to.includes(targetCard.cardLast4.toLowerCase()) ||
+          from === bank ||
+          to === bank
+        )
+      })
+    }
+    return raw
+  }, [targetAccount, targetCard, targetType, txData?.items])
 
+  const filteredTx = useMemo(() => {
     const opt = RANGE_OPTIONS.find((r) => r.id === range)
-    if (!opt?.days) return scoped
+    if (!opt?.days) return allScopedTx
     const cutoff = Date.now() - opt.days * 86_400_000
-    return scoped.filter((tx) => {
+    return allScopedTx.filter((tx) => {
       const ts = Date.parse(tx.dateTimeIso)
       return Number.isNaN(ts) ? true : ts >= cutoff
     })
-  }, [range, targetAccount, targetCard, targetType, txData?.items])
+  }, [allScopedTx, range])
 
   const stats = useMemo(() => {
     let inflow = 0
@@ -271,21 +336,116 @@ export function AccountDetailPage({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <VittifyButton variant="outlined" size="compact" onClick={onManageAccounts}>
-              Manage Accounts
-            </VittifyButton>
-            <VittifyButton
-              variant="primary"
-              size="compact"
-              icon={Plus}
-              onClick={() => {
-                setEditingTx(null)
-                setEditorOpen(true)
-              }}
+          <div ref={optionsMenuRef} className="relative">
+            <button
+              type="button"
+              aria-label="Account options"
+              aria-haspopup="menu"
+              aria-expanded={optionsOpen}
+              onClick={() => setOptionsOpen((open) => !open)}
+              className="v-tactile inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--surface-container)] text-[var(--text-primary)] transition-colors hover:bg-[var(--surface-high)]"
             >
-              Add Transaction
-            </VittifyButton>
+              <MoreVertical className="h-5 w-5" aria-hidden="true" />
+            </button>
+
+            {optionsOpen && (
+              <div
+                role="menu"
+                aria-label="Account options"
+                className="v-squircle absolute right-0 z-30 mt-2 w-60 rounded-[var(--radius-platter)] border border-[var(--border-hairline)] bg-[var(--surface-highest)] p-2 shadow-[var(--shadow-modal)]"
+              >
+                <div className="px-3 py-1.5">
+                  <span className="v-type-keycap block uppercase tracking-wider text-[var(--text-muted)]">
+                    ACCOUNT OPTIONS
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    setNewBalanceInput(String(balance ?? '0.00'))
+                    setRecordAdjustmentTx(false)
+                    setUpdateBalanceOpen(true)
+                  }}
+                  className="v-tactile flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-input)] border-0 bg-transparent px-3 py-2.5 text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-high)]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Wallet className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
+                    Update Balance
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    if (targetAccount) {
+                      setEditBankName(targetAccount.bankName)
+                      setEditLast4(targetAccount.accountLast4)
+                      setEditAccountName(targetAccount.accountName ?? '')
+                      setEditBalance(targetAccount.balance)
+                      setEditIsWallet(targetAccount.isWallet)
+                      setEditIsCreditCard(targetAccount.isCreditCard)
+                      setEditCreditLimit(targetAccount.creditLimit ?? '')
+                    } else if (targetCard) {
+                      setEditBankName(targetCard.bankName)
+                      setEditLast4(targetCard.cardLast4)
+                      setEditAccountName(targetCard.nickname ?? '')
+                      setEditBalance(targetCard.lastBalance ?? '')
+                      setEditIsCreditCard(targetCard.cardType === 'CREDIT')
+                      setEditCardActive(targetCard.isActive)
+                      setEditCardLinkedAccLast4(targetCard.accountLast4 ?? '')
+                    }
+                    setEditAccountOpen(true)
+                  }}
+                  className="v-tactile flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-input)] border-0 bg-transparent px-3 py-2.5 text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-high)]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Edit3 className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
+                    {targetAccount ? 'Edit Account' : 'Edit Card'}
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    onOpenAudit()
+                  }}
+                  className="v-tactile flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-input)] border-0 bg-transparent px-3 py-2.5 text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-high)]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ShieldCheck className="h-4 w-4 text-[var(--financial-income)]" aria-hidden="true" />
+                    Audit Balance
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" aria-hidden="true" />
+                </button>
+
+                <div className="my-1 border-t border-[var(--border-hairline)]" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOptionsOpen(false)
+                    setDeleteConfirmOpen(true)
+                  }}
+                  className="v-tactile flex w-full cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-input)] border-0 bg-transparent px-3 py-2.5 text-left text-sm font-semibold text-[var(--financial-expense)] hover:bg-[color-mix(in_oklab,var(--financial-expense)_12%,transparent)]"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    {targetAccount ? 'Delete Account' : 'Delete Card'}
+                  </span>
+                  <ChevronRight className="h-4 w-4 opacity-70" aria-hidden="true" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -432,6 +592,380 @@ export function AccountDetailPage({
         onClose={() => setBulkEditOpen(false)}
         onApplied={() => setSelectedIds([])}
       />
+
+      {/* Ported Account Option 1: Update Balance */}
+      <VittifyDialog
+        open={updateBalanceOpen}
+        onClose={() => setUpdateBalanceOpen(false)}
+        title="Update Balance"
+        description={`${title} · ••${last4}`}
+        maxWidthPx={460}
+      >
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault()
+            const parsed = Number.parseFloat(newBalanceInput.replace(/,/g, '').trim())
+            if (!Number.isFinite(parsed)) {
+              showToast({ message: 'Enter a valid numeric balance.', tone: 'coral' })
+              return
+            }
+            const formatted = parsed.toFixed(2)
+            const prevNum = Number.parseFloat(String(balance).replace(/,/g, '')) || 0
+            const delta = parsed - prevNum
+
+            try {
+              if (targetAccount) {
+                await upsertAccount.mutateAsync({
+                  id: targetAccount.id,
+                  bankName: targetAccount.bankName,
+                  accountLast4: targetAccount.accountLast4,
+                  accountName: targetAccount.accountName ?? null,
+                  balance: formatted,
+                  currency: targetAccount.currency,
+                  isCreditCard: targetAccount.isCreditCard,
+                  isWallet: targetAccount.isWallet,
+                  creditLimit: targetAccount.creditLimit ?? null,
+                })
+              } else if (targetCard) {
+                await upsertCard.mutateAsync({
+                  id: targetCard.id,
+                  bankName: targetCard.bankName,
+                  cardLast4: targetCard.cardLast4,
+                  cardType: targetCard.cardType === 'CREDIT' ? 'CREDIT' : 'DEBIT',
+                  accountLast4: targetCard.accountLast4 ?? null,
+                  nickname: targetCard.nickname ?? null,
+                  currency: targetCard.currency,
+                  isActive: targetCard.isActive,
+                  lastBalance: formatted,
+                })
+              }
+
+              if (recordAdjustmentTx && Math.abs(delta) >= 0.01) {
+                const positiveEffect = isCredit ? delta < 0 : delta >= 0
+                await upsertTransaction.mutateAsync({
+                  amount: Math.abs(delta).toFixed(2),
+                  merchantName: 'Balance Adjustment',
+                  category: 'Adjustment',
+                  transactionType: positiveEffect ? 'INCOME' : 'EXPENSE',
+                  description: `Manual balance update from ${prevNum.toFixed(2)} to ${formatted}`,
+                  currency,
+                  accountId: targetAccount?.id ?? null,
+                })
+              }
+
+              showToast({ message: 'Balance updated on phone.', tone: 'mint' })
+              setUpdateBalanceOpen(false)
+            } catch (err) {
+              showToast({
+                message: err instanceof Error ? err.message : 'Could not update balance.',
+                tone: 'coral',
+              })
+            }
+          }}
+          className="space-y-4 p-6"
+        >
+          <div className="v-squircle flex items-center justify-between rounded-[var(--radius-input)] bg-[var(--surface-container)] px-4 py-3">
+            <span className="v-type-caption font-semibold text-[var(--text-secondary)]">
+              Current Recorded
+            </span>
+            <MoneyText
+              amount={balance}
+              currency={currency}
+              tone={isCredit ? 'credit' : 'income'}
+              size="row"
+              showGlyph={false}
+            />
+          </div>
+
+          <FormField
+            id="update-bal-input"
+            label={isCredit ? `New Outstanding Balance (${currency})` : `New Available Balance (${currency})`}
+            required
+          >
+            {(a11y) => (
+              <InputText
+                {...a11y}
+                autoFocus
+                inputMode="decimal"
+                value={newBalanceInput}
+                onChange={(e) => setNewBalanceInput(e.target.value)}
+                className="vittify-input w-full font-mono text-base"
+              />
+            )}
+          </FormField>
+
+          {(() => {
+            const nextNum = Number.parseFloat(newBalanceInput.replace(/,/g, '').trim())
+            const prevNum = Number.parseFloat(String(balance).replace(/,/g, '')) || 0
+            if (!Number.isFinite(nextNum) || Math.abs(nextNum - prevNum) < 0.01) return null
+            const delta = nextNum - prevNum
+            return (
+              <div className="flex items-center justify-between rounded-[var(--radius-input)] bg-[var(--surface-container)] px-3.5 py-2 text-xs">
+                <span className="text-[var(--text-secondary)]">Change from current</span>
+                <MoneyText
+                  amount={Math.abs(delta)}
+                  currency={currency}
+                  tone={delta >= 0 ? 'income' : 'expense'}
+                  size="compact"
+                />
+              </div>
+            )
+          })()}
+
+          <div className="v-squircle rounded-[var(--radius-input)] bg-[var(--surface-container)] px-4 py-1.5">
+            <Switch
+              id="update-bal-record-tx"
+              label="Also record a balance adjustment transaction"
+              checked={recordAdjustmentTx}
+              onChange={setRecordAdjustmentTx}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-1">
+            <VittifyButton variant="tonal" onClick={() => setUpdateBalanceOpen(false)}>
+              Cancel
+            </VittifyButton>
+            <VittifyButton
+              type="submit"
+              variant="primary"
+              loading={upsertAccount.isPending || upsertCard.isPending || upsertTransaction.isPending}
+            >
+              Update Balance
+            </VittifyButton>
+          </div>
+        </form>
+      </VittifyDialog>
+
+      {/* Ported Account Option 2: Edit Account / Card */}
+      <VittifyDialog
+        open={editAccountOpen}
+        onClose={() => setEditAccountOpen(false)}
+        title={targetAccount ? 'Edit Account' : 'Edit Card'}
+        description={`${bankName} · ••${last4}`}
+        maxWidthPx={500}
+      >
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault()
+            if (!editBankName.trim() || !editLast4.trim()) {
+              showToast({ message: 'Bank name and last 4 digits are required.', tone: 'coral' })
+              return
+            }
+            try {
+              if (targetAccount) {
+                await upsertAccount.mutateAsync({
+                  id: targetAccount.id,
+                  bankName: editBankName.trim(),
+                  accountLast4: editLast4.trim(),
+                  accountName: editAccountName.trim() || null,
+                  balance: editBalance.trim() || '0.00',
+                  currency: targetAccount.currency,
+                  isWallet: editIsWallet,
+                  isCreditCard: editIsCreditCard,
+                  creditLimit: editCreditLimit.trim() || null,
+                })
+                showToast({ message: 'Account updated on phone.', tone: 'mint' })
+              } else if (targetCard) {
+                await upsertCard.mutateAsync({
+                  id: targetCard.id,
+                  bankName: editBankName.trim(),
+                  cardLast4: editLast4.trim(),
+                  cardType: editIsCreditCard ? 'CREDIT' : 'DEBIT',
+                  accountLast4: editCardLinkedAccLast4.trim() || null,
+                  nickname: editAccountName.trim() || null,
+                  currency: targetCard.currency,
+                  isActive: editCardActive,
+                  lastBalance: editBalance.trim() || null,
+                })
+                showToast({ message: 'Card updated on phone.', tone: 'mint' })
+              }
+              setEditAccountOpen(false)
+            } catch (err) {
+              showToast({
+                message: err instanceof Error ? err.message : 'Could not save changes.',
+                tone: 'coral',
+              })
+            }
+          }}
+          className="space-y-4 overflow-y-auto p-6"
+        >
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            <FormField id="edit-acc-bank" label="Bank / Provider Name" required>
+              {(a11y) => (
+                <InputText
+                  {...a11y}
+                  autoFocus
+                  value={editBankName}
+                  onChange={(e) => setEditBankName(e.target.value)}
+                  className="vittify-input w-full"
+                />
+              )}
+            </FormField>
+            <FormField id="edit-acc-last4" label="Last 4 Digits / Tag" required>
+              {(a11y) => (
+                <InputText
+                  {...a11y}
+                  value={editLast4}
+                  onChange={(e) => setEditLast4(e.target.value)}
+                  className="vittify-input w-full font-mono"
+                />
+              )}
+            </FormField>
+          </div>
+
+          <FormField
+            id="edit-acc-name"
+            label={targetAccount ? 'Display Name (optional)' : 'Card Nickname (optional)'}
+          >
+            {(a11y) => (
+              <InputText
+                {...a11y}
+                value={editAccountName}
+                onChange={(e) => setEditAccountName(e.target.value)}
+                placeholder={targetAccount ? 'Primary Savings' : 'Travel Card'}
+                className="vittify-input w-full"
+              />
+            )}
+          </FormField>
+
+          <div
+            className={`grid gap-3.5 ${
+              (targetAccount && editIsCreditCard) || !targetAccount ? 'sm:grid-cols-2' : 'grid-cols-1'
+            }`}
+          >
+            <FormField id="edit-acc-balance" label={`Current Balance (${currency})`} required>
+              {(a11y) => (
+                <InputText
+                  {...a11y}
+                  inputMode="decimal"
+                  value={editBalance}
+                  onChange={(e) => setEditBalance(e.target.value)}
+                  className="vittify-input w-full font-mono"
+                />
+              )}
+            </FormField>
+
+            {targetAccount && editIsCreditCard && (
+              <FormField id="edit-acc-limit" label="Credit Limit">
+                {(a11y) => (
+                  <InputText
+                    {...a11y}
+                    inputMode="decimal"
+                    value={editCreditLimit}
+                    onChange={(e) => setEditCreditLimit(e.target.value)}
+                    placeholder="150000"
+                    className="vittify-input w-full font-mono"
+                  />
+                )}
+              </FormField>
+            )}
+
+            {!targetAccount && targetCard && (
+              <FormField id="edit-card-acc-last4" label="Linked Account Last 4">
+                {(a11y) => (
+                  <InputText
+                    {...a11y}
+                    value={editCardLinkedAccLast4}
+                    onChange={(e) => setEditCardLinkedAccLast4(e.target.value)}
+                    className="vittify-input w-full font-mono"
+                  />
+                )}
+              </FormField>
+            )}
+          </div>
+
+          <div className="v-squircle space-y-1 rounded-[var(--radius-input)] bg-[var(--surface-container)] px-4 py-1.5">
+            {targetAccount ? (
+              <>
+                <Switch
+                  id="edit-acc-wallet"
+                  label="Mobile / UPI Wallet"
+                  checked={editIsWallet}
+                  onChange={setEditIsWallet}
+                />
+                <Switch
+                  id="edit-acc-credit"
+                  label="Credit Card Account"
+                  checked={editIsCreditCard}
+                  onChange={setEditIsCreditCard}
+                />
+              </>
+            ) : (
+              <>
+                <Switch
+                  id="edit-card-credit"
+                  label="Credit Card"
+                  checked={editIsCreditCard}
+                  onChange={setEditIsCreditCard}
+                />
+                <Switch
+                  id="edit-card-active"
+                  label="Active Card"
+                  checked={editCardActive}
+                  onChange={setEditCardActive}
+                />
+              </>
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2.5 pt-2">
+            <VittifyButton variant="tonal" onClick={() => setEditAccountOpen(false)}>
+              Cancel
+            </VittifyButton>
+            <VittifyButton
+              type="submit"
+              variant="primary"
+              loading={upsertAccount.isPending || upsertCard.isPending}
+            >
+              Save Changes
+            </VittifyButton>
+          </div>
+        </form>
+      </VittifyDialog>
+
+      {/* Delete Confirmation */}
+      <VittifyDialog
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+        title={targetAccount ? 'Delete Account?' : 'Delete Card?'}
+        description={`Remove "${title}" (••${last4}) from your phone?`}
+        maxWidthPx={440}
+      >
+        <div className="space-y-4 p-6">
+          <p className="v-type-body m-0 text-[var(--text-secondary)]">
+            This removes the account balance record from your phone. Existing transactions remain in
+            your ledger.
+          </p>
+          <div className="flex justify-end gap-2.5">
+            <VittifyButton variant="tonal" onClick={() => setDeleteConfirmOpen(false)}>
+              Cancel
+            </VittifyButton>
+            <VittifyButton
+              variant="destructive"
+              loading={deleteAccount.isPending || deleteCard.isPending}
+              onClick={async () => {
+                try {
+                  if (targetAccount) {
+                    await deleteAccount.mutateAsync(targetAccount.id)
+                  } else if (targetCard) {
+                    await deleteCard.mutateAsync(targetCard.id)
+                  }
+                  showToast({ message: `Deleted "${title}".`, tone: 'mint' })
+                  setDeleteConfirmOpen(false)
+                  onBack()
+                } catch (err) {
+                  showToast({
+                    message: err instanceof Error ? err.message : 'Delete failed.',
+                    tone: 'coral',
+                  })
+                }
+              }}
+            >
+              Delete
+            </VittifyButton>
+          </div>
+        </div>
+      </VittifyDialog>
     </div>
   )
 }
