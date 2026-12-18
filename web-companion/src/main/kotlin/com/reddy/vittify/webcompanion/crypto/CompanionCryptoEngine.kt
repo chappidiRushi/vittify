@@ -174,6 +174,32 @@ class CompanionCryptoEngine @Inject constructor() {
         return text.toByteArray(StandardCharsets.UTF_8)
     }
 
+    /**
+     * Computes a compact 16-byte SHA-256 fingerprint (Base64Url, unpadded) binding the browser
+     * and phone ephemeral keys + nonces inside a QR pairing code against LAN MitM tampering.
+     */
+    fun computeQrFingerprintBase64Url(
+        qrId: String,
+        clientNonceB64: String,
+        serverNonceB64: String,
+        clientPubB64: String,
+        serverPubB64: String,
+    ): String {
+        val input = "vittify-web-qr-v1|$qrId|$clientNonceB64|$serverNonceB64|$clientPubB64|$serverPubB64"
+            .toByteArray(StandardCharsets.UTF_8)
+        val digest = MessageDigest.getInstance("SHA-256").digest(input)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(digest.copyOf(16))
+    }
+
+    fun decodeBase64Url(value: String): ByteArray? =
+        runCatching { Base64.getUrlDecoder().decode(value) }.getOrNull()
+
+    fun constantTimeEqualsBase64Url(aBase64Url: String, bBase64Url: String): Boolean {
+        val a = decodeBase64Url(aBase64Url) ?: return false
+        val b = decodeBase64Url(bBase64Url) ?: return false
+        return MessageDigest.isEqual(a, b)
+    }
+
     fun computeProof(authKey: ByteArray, role: String, transcript: ByteArray): String {
         val prefix = "$role|".toByteArray(StandardCharsets.UTF_8)
         val input = ByteArray(prefix.size + transcript.size)

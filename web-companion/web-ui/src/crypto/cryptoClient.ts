@@ -25,6 +25,10 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
+export function toBase64Url(bytes: Uint8Array): string {
+  return toBase64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+}
+
 export function fromBase64(b64: string): Uint8Array {
   const binary = atob(b64)
   const out = new Uint8Array(binary.length)
@@ -132,6 +136,19 @@ export function buildTranscript(
   return encoder.encode(
     `vittify-web-v1|${challengeId}|${clientNonceB64}|${serverNonceB64}|${clientPubB64}|${serverPubB64}`,
   )
+}
+
+export function computeQrFingerprintBase64Url(
+  qrId: string,
+  clientNonceB64: string,
+  serverNonceB64: string,
+  clientPubB64: string,
+  serverPubB64: string,
+): string {
+  const input = encoder.encode(
+    `vittify-web-qr-v1|${qrId}|${clientNonceB64}|${serverNonceB64}|${clientPubB64}|${serverPubB64}`,
+  )
+  return toBase64Url(sha256(input).slice(0, 16))
 }
 
 export function computeProof(

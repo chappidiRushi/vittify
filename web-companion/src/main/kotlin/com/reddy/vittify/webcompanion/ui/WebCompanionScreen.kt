@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.Shield
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +74,7 @@ fun WebCompanionScreen(
     val snackbarHostState = androidx.compose.runtime.remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(uiState.snackbarMessage) {
@@ -146,7 +149,7 @@ fun WebCompanionScreen(
                         )
                     }
                     Text(
-                        text = "Open the address below in any browser on the same Wi-Fi network. No certificate warning—all payloads stay end-to-end encrypted.",
+                        text = "Open the address below in any browser on the same Wi-Fi network, then scan the QR code or enter the pairing password. All payloads stay end-to-end encrypted.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -167,16 +170,52 @@ fun WebCompanionScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
 
+                                val mdnsUrl = state.mdnsHostname?.let { "http://$it:${state.port}" }
+                                if (mdnsUrl != null) {
+                                    CredentialCopyRow(
+                                        label = "Memorable Address",
+                                        value = mdnsUrl,
+                                        icon = Icons.Rounded.Language,
+                                        onCopy = {
+                                            clipboard.setText(AnnotatedString(mdnsUrl))
+                                            viewModel.notifyCopied("Web address")
+                                        },
+                                    )
+                                }
+
                                 val browserUrl = "http://${state.hostIp}:${state.port}"
                                 CredentialCopyRow(
-                                    label = "Open in Browser",
+                                    label = if (mdnsUrl != null) "Direct IP Address (Fallback)" else "Open in Browser",
                                     value = browserUrl,
-                                    icon = Icons.Rounded.Language,
+                                    icon = Icons.Rounded.Wifi,
                                     onCopy = {
                                         clipboard.setText(AnnotatedString(browserUrl))
                                         viewModel.notifyCopied("Browser URL")
                                     },
                                 )
+
+                                Button(
+                                    onClick = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        viewModel.scanQrToApprove(context)
+                                    },
+                                    shape = CompanionTokens.ButtonShape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.QrCodeScanner,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(CompanionTokens.SpaceTight))
+                                    Text(
+                                        text = "Scan Browser QR to Sign In",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
 
                                 CredentialCopyRow(
                                     label = "Phone IP Address",
@@ -342,9 +381,12 @@ fun WebCompanionScreen(
                         )
                         if (uiState.connectedClients.isEmpty()) {
                             val running = uiState.serverState as? WebCompanionServerState.Running
-                            val hintUrl = running?.let { "http://${it.hostIp}:${it.port}" } ?: "the browser URL above"
+                            val hintUrl = running?.let {
+                                val host = it.mdnsHostname ?: it.hostIp
+                                "http://$host:${it.port}"
+                            } ?: "the browser URL above"
                             Text(
-                                text = "Open $hintUrl in your browser and enter the pairing password.",
+                                text = "Open $hintUrl in your browser, then scan the QR code or enter the pairing password.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

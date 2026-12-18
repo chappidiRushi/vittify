@@ -22,6 +22,7 @@ import type {
   ConnectionPhase,
   HealthResponse,
   PhoneThemeStateDto,
+  QrPairingSession,
   WebCompanionPreferencesDto,
   WsStatus,
 } from '../types/companion'
@@ -38,6 +39,8 @@ interface CompanionContextValue {
   overview: CompanionOverviewDto | null
   isRefreshingOverview: boolean
   connect: (credentials: ConnectionCredentials) => Promise<void>
+  initQrPairing: (baseUrl: string) => Promise<QrPairingSession>
+  completeQrPairing: (baseUrl: string, session: QrPairingSession, rememberMe: boolean) => Promise<void>
   disconnect: () => Promise<void>
   cancelRestore: () => void
   refreshOverview: () => Promise<void>
@@ -166,6 +169,22 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
     enabled: phase === 'connected' && client.isAuthenticated(),
   })
 
+  const finalizeAuthenticatedOverview = useCallback(
+    async (targetUrl: string, overview: CompanionOverviewDto) => {
+      setBaseUrl(targetUrl)
+      queryClient.setQueryData(['companion', 'overview'], overview)
+
+      // Fetch phone-stored web preferences + current Android theme state
+      const bootstrap = await api.getSettings().catch(() => null)
+      if (bootstrap) {
+        hydrateFromPhoneSettings(bootstrap)
+      }
+
+      setPhase('connected')
+    },
+    [api, hydrateFromPhoneSettings, queryClient],
+  )
+
   const connect = useCallback(
     async (credentials: ConnectionCredentials) => {
       const targetUrl = credentials.baseUrl.trim().replace(/\/$/, '')
@@ -178,21 +197,40 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
           ...credentials,
           baseUrl: targetUrl,
         })
-        queryClient.setQueryData(['companion', 'overview'], overview)
-
-        // Fetch phone-stored web preferences + current Android theme state
-        const bootstrap = await api.getSettings().catch(() => null)
-        if (bootstrap) {
-          hydrateFromPhoneSettings(bootstrap)
-        }
-
-        setPhase('connected')
+        await finalizeAuthenticatedOverview(targetUrl, overview)
       } catch (err) {
         setPhase('error')
         setErrorMessage(err instanceof Error ? err.message : 'Could not connect to your phone.')
       }
     },
-    [api, client, hydrateFromPhoneSettings, queryClient],
+    [client, finalizeAuthenticatedOverview],
+  )
+
+  const initQrPairing = useCallback(
+    async (rawUrl: string) => {
+      const targetUrl = rawUrl.trim().replace(/\/$/, '')
+      setBaseUrl(targetUrl)
+      return client.initQrPairing(targetUrl)
+    },
+    [client],
+  )
+
+  const completeQrPairing = useCallback(
+    async (rawUrl: string, session: QrPairingSession, rememberMe: boolean) => {
+      const targetUrl = rawUrl.trim().replace(/\/$/, '')
+      setBaseUrl(targetUrl)
+      setErrorMessage(null)
+      setPhase('connecting')
+
+      try {
+        const overview = await session.completeClaim(rememberMe)
+        await finalizeAuthenticatedOverview(targetUrl, overview)
+      } catch (err) {
+        setPhase('error')
+        setErrorMessage(err instanceof Error ? err.message : 'Could not complete QR sign-in.')
+      }
+    },
+    [finalizeAuthenticatedOverview],
   )
 
   const disconnect = useCallback(async () => {
@@ -254,6 +292,8 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
       overview: overviewQuery.data ?? null,
       isRefreshingOverview: overviewQuery.isFetching,
       connect,
+      initQrPairing,
+      completeQrPairing,
       disconnect,
       cancelRestore,
       refreshOverview,
@@ -265,10 +305,12 @@ export function CompanionProvider({ children }: { children: ReactNode }) {
       cancelRestore,
       clearError,
       client,
+      completeQrPairing,
       connect,
       disconnect,
       errorMessage,
       healthQuery.data,
+      initQrPairing,
       isRestoringSession,
       overviewQuery.data,
       overviewQuery.isFetching,

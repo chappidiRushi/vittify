@@ -5,8 +5,11 @@ import com.reddy.vittify.webcompanion.contract.WebCompanionGateway
 import com.reddy.vittify.webcompanion.crypto.CompanionCryptoEngine
 import com.reddy.vittify.webcompanion.network.KtorCompanionServer
 import com.reddy.vittify.webcompanion.network.LanNetworkGuard
+import com.reddy.vittify.webcompanion.network.MdnsPacketCodec
+import com.reddy.vittify.webcompanion.network.MdnsResponder
 import com.reddy.vittify.webcompanion.session.CompanionSessionManager
 import com.reddy.vittify.webcompanion.session.ConnectedClientInfo
+import com.reddy.vittify.webcompanion.session.QrApprovalResult
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +36,7 @@ sealed interface WebCompanionServerState {
         val password: String,
         val startedAtMs: Long,
         val idleTimeoutMinutes: Int,
+        val mdnsHostname: String? = null,
     ) : WebCompanionServerState
 
     data class Error(val message: String) : WebCompanionServerState
@@ -46,6 +50,7 @@ class WebCompanionController @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val crypto: CompanionCryptoEngine,
     private val networkGuard: LanNetworkGuard,
+    private val mdnsResponder: MdnsResponder,
     private val sessionManager: CompanionSessionManager,
     private val server: KtorCompanionServer,
     private val gateway: WebCompanionGateway,
@@ -101,6 +106,10 @@ class WebCompanionController @Inject constructor(
                     lastActivityMs = System.currentTimeMillis()
                 }
                 sessionManager.configurePassword(password)
+                val mdnsStarted = mdnsResponder.start(
+                    lanInfo = lanInfo,
+                    hostname = MdnsPacketCodec.DEFAULT_HOSTNAME,
+                )
                 WebCompanionService.start(context, lanInfo.hostAddress, port)
                 startIdleWatcher(idleTimeoutMinutes)
                 startPhoneThemeWatcher()
@@ -110,9 +119,11 @@ class WebCompanionController @Inject constructor(
                     password = password,
                     startedAtMs = System.currentTimeMillis(),
                     idleTimeoutMinutes = idleTimeoutMinutes,
+                    mdnsHostname = if (mdnsStarted) MdnsPacketCodec.DEFAULT_HOSTNAME else null,
                 )
             }.onFailure { err ->
                 themeObserverJob?.cancel()
+                mdnsResponder.stop()
                 server.stop()
                 sessionManager.clearAll()
                 WebCompanionService.stop(context)
@@ -121,6 +132,11 @@ class WebCompanionController @Inject constructor(
                 )
             }
         }
+    }
+
+    fun approveQrPairing(rawPayload: String): QrApprovalResult {
+        lastActivityMs = System.currentTimeMillis()
+        return sessionManager.approveQrPairing(rawPayload)
     }
 
     fun regeneratePassword(): String? {
@@ -145,6 +161,7 @@ class WebCompanionController @Inject constructor(
         themeObserverJob?.cancel()
         themeObserverJob = null
         scope.launch {
+            mdnsResponder.stop()
             server.stop()
             sessionManager.clearAll()
             WebCompanionService.stop(context)
