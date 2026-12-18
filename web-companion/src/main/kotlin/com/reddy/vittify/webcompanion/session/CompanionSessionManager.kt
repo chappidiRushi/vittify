@@ -63,7 +63,9 @@ class CompanionSessionManager @Inject constructor(
         val createdAtMs: Long,
         var lastSeenAtMs: Long,
         val expiresAtMs: Long,
-        val lastClientSeq: AtomicLong = AtomicLong(0L),
+        val replayLock: Any = Any(),
+        var highestClientSeq: Long = 0L,
+        var clientReplayBitmap: Long = 0L,
         val nextServerSeq: AtomicLong = AtomicLong(0L),
     )
 
@@ -236,21 +238,55 @@ class CompanionSessionManager @Inject constructor(
             return null
         }
 
-        val prev = session.lastClientSeq.get()
-        if (envelope.seq <= prev) {
-            return null // Replay or out-of-order rejected
+        if (envelope.seq <= 0L) {
+            return null
+        }
+
+        // Pre-check 64-sequence sliding replay window before crypto work
+        synchronized(session.replayLock) {
+            if (isReplayOrTooOldLocked(session, envelope.seq)) {
+                return null
+            }
         }
 
         val decrypted = runCatching {
             crypto.decryptEnvelope(envelope, direction = "c2s", sessionKey = session.sessionKey)
         }.getOrNull() ?: return null
 
-        if (!session.lastClientSeq.compareAndSet(prev, envelope.seq)) {
-            return null
+        // Atomically commit sequence into sliding window after AEAD verification
+        synchronized(session.replayLock) {
+            if (isReplayOrTooOldLocked(session, envelope.seq)) {
+                return null
+            }
+            markSeqAcceptedLocked(session, envelope.seq)
         }
         session.lastSeenAtMs = nowMs
         publishClients()
         return decrypted
+    }
+
+    private fun isReplayOrTooOldLocked(session: ActiveSession, seq: Long): Boolean {
+        val highest = session.highestClientSeq
+        if (seq > highest) return false
+        val diff = highest - seq
+        if (diff >= 64L) return true
+        return ((session.clientReplayBitmap ushr diff.toInt()) and 1L) != 0L
+    }
+
+    private fun markSeqAcceptedLocked(session: ActiveSession, seq: Long) {
+        val highest = session.highestClientSeq
+        if (seq > highest) {
+            val shift = seq - highest
+            session.clientReplayBitmap = if (shift >= 64L) {
+                1L
+            } else {
+                (session.clientReplayBitmap shl shift.toInt()) or 1L
+            }
+            session.highestClientSeq = seq
+        } else {
+            val diff = highest - seq
+            session.clientReplayBitmap = session.clientReplayBitmap or (1L shl diff.toInt())
+        }
     }
 
     fun encryptServerPayload(

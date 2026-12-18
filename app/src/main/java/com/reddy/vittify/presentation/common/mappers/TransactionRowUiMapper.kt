@@ -77,7 +77,8 @@ fun mapTransactionToRowModel(
         TransactionType.TRANSFER -> VittifyBadgeTone.PURPLE
         TransactionType.INVESTMENT -> VittifyBadgeTone.CYAN
         TransactionType.CREDIT -> VittifyBadgeTone.ORANGE
-        TransactionType.BALANCE_UPDATE -> VittifyBadgeTone.BLUE
+        TransactionType.BALANCE_UPDATE,
+        TransactionType.INITIAL_BALANCE -> VittifyBadgeTone.BLUE
     }
 
     val categoryLabel = transaction.subcategory?.takeIf { it.isNotBlank() } ?: transaction.category
@@ -95,9 +96,7 @@ fun mapTransactionToRowModel(
         convertedMoney = convertedAmounts[transaction.id]?.let { converted ->
             MoneyFormatter.forTransaction(converted, baseCurrency, transaction.transactionType)
         },
-        balanceAfter = transaction.balanceAfter?.let { balanceAfter ->
-            MoneyFormatter.format(balanceAfter, transaction.currency)
-        },
+        balanceAfter = null,
         badges = badges,
         partnerLabel = partnerName?.ifBlank { null } ?: "Partner"
     )

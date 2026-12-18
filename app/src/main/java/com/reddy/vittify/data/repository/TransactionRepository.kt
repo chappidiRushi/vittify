@@ -27,7 +27,7 @@ class TransactionRepository @Inject constructor(
     private val accountBalanceDao: dagger.Lazy<com.reddy.vittify.data.database.dao.AccountBalanceDao>? = null
 ) {
     fun getAllTransactions(): Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
-        .map { list -> list.filter { it.transactionType != TransactionType.BALANCE_UPDATE } }
+        .map { list -> list.filter { !it.transactionType.isBalanceMarker() } }
 
     fun getTransactionCount(): Flow<Int> = transactionDao.getTransactionCount()
 
@@ -513,7 +513,7 @@ class TransactionRepository @Inject constructor(
         return transactionDao.getAllTransactions().map { transactions ->
             val effectiveList = if (filter != null) transactions.filter(filter) else transactions
             effectiveList
-                .filter { it.transactionType != TransactionType.BALANCE_UPDATE }
+                .filter { !it.transactionType.isBalanceMarker() }
                 .sortedByDescending { it.dateTime }
                 .take(limit)
         }

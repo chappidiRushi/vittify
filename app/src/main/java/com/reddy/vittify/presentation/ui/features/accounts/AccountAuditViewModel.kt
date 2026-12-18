@@ -46,6 +46,7 @@ data class AccountAuditUiState(
     val allTransactions: List<TransactionEntity> = emptyList(),
     /** Chronological (oldest → newest) bank-statement rows with running balance. */
     val ledgerRows: List<LedgerRow> = emptyList(),
+    val flaggedMissingCount: Int = 0,
     val successMessage: String? = null,
     val errorMessage: String? = null
 )
@@ -99,6 +100,10 @@ class AccountAuditViewModel @Inject constructor(
                     balance = BigDecimal.ZERO
                 )
 
+                if (latestBalance != null) {
+                    accountBalanceRepository.ensureInitialBalanceForAccount(latestBalance)
+                }
+
                 val currency = account.currency
                 val isCreditCard = account.isCreditCard
                 val creditLimit = account.creditLimit
@@ -118,11 +123,11 @@ class AccountAuditViewModel @Inject constructor(
                 // 4. Find suspected duplicates using unified method
                 val duplicateSuspects = BalanceCalculator.findDuplicateTransactions(transactions)
 
-                // 5. Build chronological ledger rows with running balance
+                // 5. Build chronological ledger rows starting from BigDecimal.ZERO (INITIAL_BALANCE is row #1)
                 val ledgerRows = BalanceCalculator.buildLedgerRows(
                     account = account,
                     chronologicalTransactions = audit.chronologicalTransactions,
-                    initialBalance = audit.initialBalance,
+                    initialBalance = BigDecimal.ZERO,
                     convertedAmounts = convertedAmounts
                 )
 
@@ -147,7 +152,8 @@ class AccountAuditViewModel @Inject constructor(
                         transactionCount = transactions.size,
                         duplicateSuspects = duplicateSuspects,
                         allTransactions = transactions,
-                        ledgerRows = ledgerRows
+                        ledgerRows = ledgerRows,
+                        flaggedMissingCount = audit.flaggedMissingCount
                     )
                 }
             } catch (e: Exception) {

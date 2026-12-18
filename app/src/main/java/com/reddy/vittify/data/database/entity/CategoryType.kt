@@ -22,6 +22,7 @@ enum class CategoryType(@StringRes val labelRes: Int) {
                 TransactionType.INVESTMENT -> INVESTMENT
                 TransactionType.TRANSFER -> null
                 TransactionType.BALANCE_UPDATE -> null
+                TransactionType.INITIAL_BALANCE -> null
             }
         }
     }

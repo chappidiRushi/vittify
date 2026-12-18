@@ -726,7 +726,10 @@ class RandomDataGeneratorService @Inject constructor(
         var cardsCount = 0
 
         database.withTransaction {
-            // A) Insert AccountBalanceEntities with final verified runningBalance
+            // A) Batch insert all generated transactions FIRST so insertBalance computes initialAmt = balance - netFlow = 0
+            transactionRepository.insertTransactions(generatedTransactions)
+
+            // B) Insert AccountBalanceEntities with final verified runningBalance
             simAccounts.forEach { acc ->
                 accountBalanceRepository.insertBalance(
                     AccountBalanceEntity(
@@ -749,9 +752,6 @@ class RandomDataGeneratorService @Inject constructor(
                     )
                 )
             }
-
-            // B) Batch insert all generated transactions
-            transactionRepository.insertTransactions(generatedTransactions)
 
             // C) Insert Cards if enabled
             if (config.includeCards) {

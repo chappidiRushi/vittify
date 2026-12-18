@@ -158,7 +158,7 @@ class PdfReportViewModel @Inject constructor(
                             (tx.fromAccount in selectedLast4s || tx.toAccount in selectedLast4s)) ||
                         tx.accountId == null
                     belongsToSelected &&
-                        tx.transactionType != TransactionType.BALANCE_UPDATE &&
+                        !tx.transactionType.isBalanceMarker() &&
                         state.transactionTypeFilter.matches(tx.transactionType)
                 }
 

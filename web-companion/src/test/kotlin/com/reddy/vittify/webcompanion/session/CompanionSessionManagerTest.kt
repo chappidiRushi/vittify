@@ -64,9 +64,24 @@ class CompanionSessionManagerTest {
         assertEquals(1, manager.connectedClients.value.size)
 
         val env1 = crypto.encryptEnvelope(sid, seq = 1L, direction = "c2s", plaintextUtf8 = "ping", sessionKey = keys.sessionKey)
-        assertEquals("ping", manager.decryptClientEnvelope(env1, nowMs = 3_000L))
-        // Replay with same seq must fail
+        val env2 = crypto.encryptEnvelope(sid, seq = 2L, direction = "c2s", plaintextUtf8 = "second", sessionKey = keys.sessionKey)
+        val env3 = crypto.encryptEnvelope(sid, seq = 3L, direction = "c2s", plaintextUtf8 = "third", sessionKey = keys.sessionKey)
+
+        // Concurrent HTTP calls may arrive out of order within the 64-seq sliding window
+        assertEquals("third", manager.decryptClientEnvelope(env3, nowMs = 3_000L))
+        assertEquals("ping", manager.decryptClientEnvelope(env1, nowMs = 3_100L))
+        assertEquals("second", manager.decryptClientEnvelope(env2, nowMs = 3_200L))
+
+        // Duplicate replay of any already-processed sequence must fail
         assertNull(manager.decryptClientEnvelope(env1, nowMs = 4_000L))
+        assertNull(manager.decryptClientEnvelope(env2, nowMs = 4_100L))
+        assertNull(manager.decryptClientEnvelope(env3, nowMs = 4_200L))
+
+        // Sequence older than 64-message window after seq 70 must fail
+        val env70 = crypto.encryptEnvelope(sid, seq = 70L, direction = "c2s", plaintextUtf8 = "latest", sessionKey = keys.sessionKey)
+        val env5Stale = crypto.encryptEnvelope(sid, seq = 5L, direction = "c2s", plaintextUtf8 = "stale", sessionKey = keys.sessionKey)
+        assertEquals("latest", manager.decryptClientEnvelope(env70, nowMs = 4_500L))
+        assertNull(manager.decryptClientEnvelope(env5Stale, nowMs = 4_600L))
 
         val serverEnv = manager.encryptServerPayload(sid, "pong", nowMs = 5_000L)
         assertNotNull(serverEnv)

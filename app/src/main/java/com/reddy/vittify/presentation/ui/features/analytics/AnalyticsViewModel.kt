@@ -252,7 +252,7 @@ class AnalyticsViewModel @Inject constructor(
 
         val viewModeFiltered = rawTransactions
             .asSequence()
-            .filter { it.transactionType != TransactionType.BALANCE_UPDATE }
+            .filter { !it.transactionType.isBalanceMarker() }
             .toList()
             .filterByViewMode(
                 coupleState.viewMode,

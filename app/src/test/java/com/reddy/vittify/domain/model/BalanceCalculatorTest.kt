@@ -133,6 +133,28 @@ class BalanceCalculatorTest {
             isCreditCard = false,
             currentBalance = BigDecimal("1500")
         )
+        assertEquals(BigDecimal.ZERO, result.initialBalance)
+        assertEquals(BigDecimal.ZERO, result.expectedBalance)
+    }
+
+    @Test
+    fun testCalculateAuditBalances_WithInitialBalanceTransaction() {
+        val now = LocalDateTime.now()
+        val initTx = TransactionEntity(
+            id = 1,
+            amount = BigDecimal("1500"),
+            merchantName = "Initial Balance",
+            category = "Initial Balance",
+            transactionType = TransactionType.INITIAL_BALANCE,
+            dateTime = now.minusDays(5),
+            fromAccount = "1234"
+        )
+        val result = BalanceCalculator.calculateAuditBalances(
+            transactions = listOf(initTx),
+            accountLast4 = "1234",
+            isCreditCard = false,
+            currentBalance = BigDecimal("1500")
+        )
         assertEquals(BigDecimal("1500"), result.initialBalance)
         assertEquals(BigDecimal("1500"), result.expectedBalance)
     }
@@ -182,49 +204,61 @@ class BalanceCalculatorTest {
     }
 
     @Test
-    fun testCalculateAuditBalances_RegularAccount_WithAnchor() {
+    fun testCalculateAuditBalances_InitialBalanceAndMissingFlag() {
         val now = LocalDateTime.now()
+        val account = com.reddy.vittify.data.database.entity.AccountBalanceEntity(
+            id = "acc_1",
+            bankName = "HDFC",
+            accountLast4 = "1234",
+            balance = BigDecimal("3000")
+        )
         val txs = listOf(
             TransactionEntity(
                 id = 1,
-                amount = BigDecimal("100"),
-                merchantName = "Food",
-                category = "Food",
-                transactionType = TransactionType.EXPENSE,
-                dateTime = now.minusDays(3),
+                amount = BigDecimal("5000"),
+                merchantName = "Initial Balance",
+                category = "Initial Balance",
+                transactionType = TransactionType.INITIAL_BALANCE,
+                dateTime = now.minusDays(5),
+                accountId = "acc_1",
                 fromAccount = "1234"
             ),
             TransactionEntity(
                 id = 2,
-                amount = BigDecimal("200"),
-                merchantName = "Groceries",
-                category = "Groceries",
+                amount = BigDecimal("1000"),
+                merchantName = "Dinner",
+                category = "Food",
                 transactionType = TransactionType.EXPENSE,
-                dateTime = now.minusDays(2),
+                dateTime = now.minusDays(3),
+                accountId = "acc_1",
                 fromAccount = "1234",
-                balanceAfter = BigDecimal("5000")
+                balanceAfter = BigDecimal("4000")
             ),
             TransactionEntity(
                 id = 3,
-                amount = BigDecimal("1000"),
-                merchantName = "Salary",
-                category = "Salary",
-                transactionType = TransactionType.INCOME,
+                amount = BigDecimal("500"),
+                merchantName = "Coffee",
+                category = "Food",
+                transactionType = TransactionType.EXPENSE,
                 dateTime = now.minusDays(1),
-                toAccount = "1234"
+                accountId = "acc_1",
+                fromAccount = "1234",
+                // Bank says 3000, but 4000 - 500 = 3500 -> ₹500 missing before tx3!
+                balanceAfter = BigDecimal("3000")
             )
         )
-        val result = BalanceCalculator.calculateAuditBalances(
-            transactions = txs,
-            accountLast4 = "1234",
-            isCreditCard = false,
-            currentBalance = BigDecimal("5000")
-        )
-        // Anchor is at tx2 (balanceAfter = 5000)
-        // Tx3 (+1000) happened after anchor -> expectedBalance = 5000 + 1000 = 6000
-        assertEquals(BigDecimal("6000"), result.expectedBalance)
-        // Tx1 (-100) and Tx2 (-200) led to anchor 5000 -> initialBalance = 5000 - (-300) = 5300
-        assertEquals(BigDecimal("5300"), result.initialBalance)
+        val audit = BalanceCalculator.computeAccountAudit(account, txs)
+        assertEquals(BigDecimal("5000"), audit.initialBalance)
+        // Expected strictly from Initial Balance: 5000 - 1000 - 500 = 3500 (NOT snapped to 3000)
+        assertEquals(BigDecimal("3500"), audit.expectedBalance)
+        assertEquals(1, audit.flaggedMissingCount)
+        assertEquals(false, audit.isHealthy)
+
+        val ledger = BalanceCalculator.buildLedgerRows(account, audit.chronologicalTransactions)
+        assertEquals(false, ledger[0].hasMissingTransactionsBefore)
+        assertEquals(false, ledger[1].hasMissingTransactionsBefore)
+        assertEquals(true, ledger[2].hasMissingTransactionsBefore)
+        assertEquals(BigDecimal("3000"), ledger[2].balanceAfterSnapshot)
     }
 
     @Test

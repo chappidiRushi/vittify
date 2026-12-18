@@ -1,6 +1,7 @@
 package com.reddy.vittify.webcompanion.service
 
 import android.content.Context
+import com.reddy.vittify.webcompanion.contract.WebCompanionGateway
 import com.reddy.vittify.webcompanion.crypto.CompanionCryptoEngine
 import com.reddy.vittify.webcompanion.network.KtorCompanionServer
 import com.reddy.vittify.webcompanion.network.LanNetworkGuard
@@ -15,8 +16,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,15 +39,17 @@ sealed interface WebCompanionServerState {
 }
 
 /**
- * Coordinates the local Wi-Fi server lifecycle, foreground service, and idle timeout.
+ * Coordinates the local Wi-Fi server lifecycle, foreground service, live theme broadcasts, and idle timeout.
  */
 @Singleton
 class WebCompanionController @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val crypto: CompanionCryptoEngine,
     private val networkGuard: LanNetworkGuard,
     private val sessionManager: CompanionSessionManager,
     private val server: KtorCompanionServer,
+    private val gateway: WebCompanionGateway,
+    private val configStore: WebCompanionConfigStore,
 ) {
     companion object {
         const val DEFAULT_PORT = 8443
@@ -51,7 +57,9 @@ class WebCompanionController @Inject constructor(
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val json = Json { encodeDefaults = true }
     private var idleWatchJob: Job? = null
+    private var themeObserverJob: Job? = null
 
     @Volatile
     private var lastActivityMs: Long = System.currentTimeMillis()
@@ -82,6 +90,9 @@ class WebCompanionController @Inject constructor(
         val password = customPassword?.trim()?.takeIf { it.length >= 6 }
             ?: crypto.generatePairingPassword()
 
+        configStore.savePort(port)
+        configStore.savePassword(password)
+
         _serverState.value = WebCompanionServerState.Starting
         scope.launch {
             runCatching {
@@ -92,6 +103,7 @@ class WebCompanionController @Inject constructor(
                 sessionManager.configurePassword(password)
                 WebCompanionService.start(context, lanInfo.hostAddress, port)
                 startIdleWatcher(idleTimeoutMinutes)
+                startPhoneThemeWatcher()
                 _serverState.value = WebCompanionServerState.Running(
                     hostIp = lanInfo.hostAddress,
                     port = port,
@@ -100,6 +112,7 @@ class WebCompanionController @Inject constructor(
                     idleTimeoutMinutes = idleTimeoutMinutes,
                 )
             }.onFailure { err ->
+                themeObserverJob?.cancel()
                 server.stop()
                 sessionManager.clearAll()
                 WebCompanionService.stop(context)
@@ -110,12 +123,14 @@ class WebCompanionController @Inject constructor(
         }
     }
 
-    fun regeneratePassword() {
-        val current = _serverState.value as? WebCompanionServerState.Running ?: return
+    fun regeneratePassword(): String? {
+        val current = _serverState.value as? WebCompanionServerState.Running ?: return null
         val nextPassword = crypto.generatePairingPassword()
+        configStore.savePassword(nextPassword)
         sessionManager.configurePassword(nextPassword)
         lastActivityMs = System.currentTimeMillis()
         _serverState.value = current.copy(password = nextPassword)
+        return nextPassword
     }
 
     fun revokeClient(sessionId: String) {
@@ -127,11 +142,27 @@ class WebCompanionController @Inject constructor(
     fun stopServer() {
         idleWatchJob?.cancel()
         idleWatchJob = null
+        themeObserverJob?.cancel()
+        themeObserverJob = null
         scope.launch {
             server.stop()
             sessionManager.clearAll()
             WebCompanionService.stop(context)
             _serverState.value = WebCompanionServerState.Stopped
+        }
+    }
+
+    private fun startPhoneThemeWatcher() {
+        themeObserverJob?.cancel()
+        themeObserverJob = scope.launch {
+            gateway.observePhoneTheme()
+                .drop(1)
+                .collect { phoneTheme ->
+                    server.broadcastEvent(
+                        type = "THEME_CHANGED",
+                        dataJson = json.encodeToString(phoneTheme),
+                    )
+                }
         }
     }
 

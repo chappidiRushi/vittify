@@ -41,15 +41,129 @@ interface ActiveClientSession {
   sessionKey: Uint8Array
   deviceName: string
   txSeq: number
-  lastRxSeq: number
+  highestRxSeq: number
+  seenRxSeqs: Set<number>
+  rememberMe: boolean
 }
+
+interface PersistedClientSession {
+  baseUrl: string
+  sessionId: string
+  sessionKeyB64: string
+  deviceName: string
+  txSeq: number
+  highestRxSeq: number
+  seenRxSeqs: number[]
+}
+
+const PERSISTED_SESSION_KEY = 'vittify.web.session.v1'
+const REMEMBER_ME_PREF_KEY = 'vittify.web.rememberMe.v1'
+const RX_WINDOW_SIZE = 128
 
 export type WsEventHandler = (event: WsFramePayload) => void
 export type WsStatusHandler = (status: WsStatus) => void
 
+export function isLocalDevOrigin(): boolean {
+  if (typeof window === 'undefined') return false
+  const { hostname, port } = window.location
+  return hostname === 'localhost' || hostname === '127.0.0.1' || port === '5173'
+}
+
 export function resolveDefaultBaseUrl(): string {
   if (typeof window === 'undefined') return 'http://127.0.0.1:8443'
+  if (isLocalDevOrigin()) return 'http://192.168.1.'
   return window.location.origin
+}
+
+export function isCompleteLanUrl(raw: string): boolean {
+  const clean = raw.trim().replace(/\/$/, '')
+  if (!clean.startsWith('http://') && !clean.startsWith('https://')) return false
+  try {
+    const parsed = new URL(clean)
+    if (!parsed.hostname || parsed.hostname.endsWith('.')) return false
+    const parts = parsed.hostname.split('.')
+    if (parts.length === 4 && parts.some((p) => p.length === 0)) return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadRememberMePreference(): boolean {
+  if (typeof window === 'undefined') return true
+  try {
+    const raw = window.localStorage.getItem(REMEMBER_ME_PREF_KEY)
+    return raw === null ? true : raw === 'true'
+  } catch {
+    return true
+  }
+}
+
+export function saveRememberMePreference(rememberMe: boolean): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(REMEMBER_ME_PREF_KEY, String(rememberMe))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function loadPersistedSession(): PersistedClientSession | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PersistedClientSession>
+    if (
+      typeof parsed.baseUrl !== 'string' ||
+      typeof parsed.sessionId !== 'string' ||
+      typeof parsed.sessionKeyB64 !== 'string' ||
+      typeof parsed.txSeq !== 'number'
+    ) {
+      return null
+    }
+    return {
+      baseUrl: parsed.baseUrl,
+      sessionId: parsed.sessionId,
+      sessionKeyB64: parsed.sessionKeyB64,
+      deviceName: typeof parsed.deviceName === 'string' ? parsed.deviceName : 'Android Device',
+      txSeq: parsed.txSeq,
+      highestRxSeq: typeof parsed.highestRxSeq === 'number' ? parsed.highestRxSeq : 0,
+      seenRxSeqs: Array.isArray(parsed.seenRxSeqs)
+        ? parsed.seenRxSeqs.filter((n): n is number => typeof n === 'number')
+        : [],
+    }
+  } catch {
+    return null
+  }
+}
+
+function savePersistedSession(session: ActiveClientSession): void {
+  if (typeof window === 'undefined' || !session.rememberMe) return
+  try {
+    const minKeep = Math.max(1, session.highestRxSeq - RX_WINDOW_SIZE + 1)
+    const payload: PersistedClientSession = {
+      baseUrl: session.baseUrl,
+      sessionId: session.sessionId,
+      sessionKeyB64: toBase64(session.sessionKey),
+      deviceName: session.deviceName,
+      txSeq: session.txSeq,
+      highestRxSeq: session.highestRxSeq,
+      seenRxSeqs: Array.from(session.seenRxSeqs).filter((n) => n >= minKeep),
+    }
+    window.localStorage.setItem(PERSISTED_SESSION_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearPersistedSession(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(PERSISTED_SESSION_KEY)
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 function toWsBaseUrl(httpBaseUrl: string): string {
@@ -69,6 +183,7 @@ export class CompanionTransportClient {
   private eventListeners = new Set<WsEventHandler>()
   private statusListeners = new Set<WsStatusHandler>()
   private wsStatus: WsStatus = 'offline'
+  private txChain: Promise<unknown> = Promise.resolve()
 
   isAuthenticated(): boolean {
     return this.session !== null
@@ -106,6 +221,8 @@ export class CompanionTransportClient {
   async connect(credentials: ConnectionCredentials): Promise<CompanionOverviewDto> {
     const baseUrl = credentials.baseUrl.trim().replace(/\/$/, '')
     const wsBaseUrl = toWsBaseUrl(baseUrl)
+    const rememberMe = Boolean(credentials.rememberMe)
+    saveRememberMePreference(rememberMe)
 
     const health = await this.checkHealth(baseUrl)
 
@@ -152,6 +269,7 @@ export class CompanionTransportClient {
       )
     }
 
+    this.txChain = Promise.resolve()
     this.session = {
       baseUrl,
       wsBaseUrl,
@@ -159,75 +277,172 @@ export class CompanionTransportClient {
       sessionKey: keys.sessionKey,
       deviceName: health.deviceName,
       txSeq: 0,
-      lastRxSeq: 0,
+      highestRxSeq: 0,
+      seenRxSeqs: new Set<number>(),
+      rememberMe,
+    }
+    if (rememberMe) {
+      savePersistedSession(this.session)
+    } else {
+      clearPersistedSession()
     }
 
     this.openWebSocket()
     return this.fetchOverview()
   }
 
-  async fetchOverview(): Promise<CompanionOverviewDto> {
+  async restoreSession(): Promise<{ overview: CompanionOverviewDto; baseUrl: string } | null> {
+    if (!loadRememberMePreference()) {
+      clearPersistedSession()
+      return null
+    }
+    const saved = loadPersistedSession()
+    if (!saved) return null
+
+    try {
+      const wsBaseUrl = toWsBaseUrl(saved.baseUrl)
+      this.txChain = Promise.resolve()
+      this.session = {
+        baseUrl: saved.baseUrl,
+        wsBaseUrl,
+        sessionId: saved.sessionId,
+        sessionKey: fromBase64(saved.sessionKeyB64),
+        deviceName: saved.deviceName,
+        txSeq: saved.txSeq,
+        highestRxSeq: saved.highestRxSeq,
+        seenRxSeqs: new Set(saved.seenRxSeqs),
+        rememberMe: true,
+      }
+      const overview = await this.fetchOverview(3_500)
+      this.openWebSocket()
+      return { overview, baseUrl: saved.baseUrl }
+    } catch {
+      this.session = null
+      clearPersistedSession()
+      return null
+    }
+  }
+
+  closeWebSocketOnly() {
+    this.stopHeartbeat()
+    if (this.ws) {
+      this.ws.onopen = null
+      this.ws.onmessage = null
+      this.ws.onclose = null
+      this.ws.onerror = null
+      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+        this.ws.close(1000, 'Client closed')
+      }
+      this.ws = null
+    }
+    this.setWsStatus('offline')
+  }
+
+  async fetchOverview(timeoutMs?: number): Promise<CompanionOverviewDto> {
     return this.requestEncrypted<Record<string, never>, CompanionOverviewDto>(
       'POST',
       '/api/v1/session/overview',
       {},
+      timeoutMs,
     )
+  }
+
+  private acceptRxSequence(session: ActiveClientSession, seq: number): boolean {
+    if (!Number.isFinite(seq) || seq <= 0) return false
+    if (session.seenRxSeqs.has(seq)) return false
+    if (session.highestRxSeq > 0 && seq <= session.highestRxSeq - RX_WINDOW_SIZE) {
+      return false
+    }
+    session.seenRxSeqs.add(seq)
+    if (seq > session.highestRxSeq) {
+      session.highestRxSeq = seq
+      const minKeep = seq - RX_WINDOW_SIZE + 1
+      for (const existing of session.seenRxSeqs) {
+        if (existing < minKeep) {
+          session.seenRxSeqs.delete(existing)
+        }
+      }
+    }
+    return true
   }
 
   async requestEncrypted<TReq, TRes>(
     method: 'POST' | 'PUT' | 'DELETE',
     path: string,
     body: TReq,
+    timeoutMs?: number,
   ): Promise<TRes> {
-    const active = this.session
-    if (!active) {
-      throw new CompanionClientError('NOT_CONNECTED', 'Not connected to a phone session.')
-    }
-
-    active.txSeq += 1
-    const envelope = encryptEnvelope(
-      active.sessionId,
-      active.txSeq,
-      'c2s',
-      JSON.stringify(body),
-      active.sessionKey,
-    )
-
-    const response = await fetch(`${active.baseUrl}${path}`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(envelope),
-    })
-
-    if (!response.ok) {
-      const err = (await response.json().catch(() => null)) as ApiErrorResponse | null
-      if (response.status === 401) {
-        await this.disconnect(false)
+    const run = async (): Promise<TRes> => {
+      const active = this.session
+      if (!active) {
+        throw new CompanionClientError('NOT_CONNECTED', 'Not connected to a phone session.')
       }
-      throw new CompanionClientError(
-        err?.code ?? 'REQUEST_FAILED',
-        err?.message ?? `Request failed (${response.status}).`,
+
+      active.txSeq += 1
+      savePersistedSession(active)
+
+      const envelope = encryptEnvelope(
+        active.sessionId,
+        active.txSeq,
+        'c2s',
+        JSON.stringify(body),
+        active.sessionKey,
       )
+
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+      const timerId =
+        controller && timeoutMs && timeoutMs > 0
+          ? window.setTimeout(() => controller.abort(), timeoutMs)
+          : null
+
+      let response: Response
+      try {
+        response = await fetch(`${active.baseUrl}${path}`, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(envelope),
+          signal: controller?.signal,
+        })
+      } catch {
+        throw new CompanionClientError(
+          'UNREACHABLE',
+          'Lost connection to your phone. Make sure Web Companion stays active on Wi-Fi.',
+        )
+      } finally {
+        if (timerId !== null) window.clearTimeout(timerId)
+      }
+
+      if (!response.ok) {
+        const err = (await response.json().catch(() => null)) as ApiErrorResponse | null
+        if (response.status === 401) {
+          clearPersistedSession()
+          await this.disconnect(false)
+        }
+        throw new CompanionClientError(
+          err?.code ?? 'REQUEST_FAILED',
+          err?.message ?? `Request failed (${response.status}).`,
+        )
+      }
+
+      const resEnvelope = (await response.json()) as EncryptedEnvelope
+      if (resEnvelope.sid !== active.sessionId || !this.acceptRxSequence(active, resEnvelope.seq)) {
+        throw new CompanionClientError('REPLAY_DETECTED', 'Invalid response sequence.')
+      }
+      savePersistedSession(active)
+
+      const plaintext = decryptEnvelope(resEnvelope, 's2c', active.sessionKey)
+      return JSON.parse(plaintext) as TRes
     }
 
-    const resEnvelope = (await response.json()) as EncryptedEnvelope
-    if (resEnvelope.sid !== active.sessionId || resEnvelope.seq <= active.lastRxSeq) {
-      throw new CompanionClientError('REPLAY_DETECTED', 'Invalid response sequence.')
-    }
-    active.lastRxSeq = resEnvelope.seq
-
-    const plaintext = decryptEnvelope(resEnvelope, 's2c', active.sessionKey)
-    return JSON.parse(plaintext) as TRes
+    const queued = this.txChain.then(run, run)
+    this.txChain = queued.catch(() => {})
+    return queued
   }
 
   async disconnect(notifyServer = true): Promise<void> {
     const active = this.session
-    this.stopHeartbeat()
-    if (this.ws) {
-      this.ws.close(1000, 'Client disconnected')
-      this.ws = null
-    }
-    this.setWsStatus('offline')
+    this.closeWebSocketOnly()
+    clearPersistedSession()
 
     if (notifyServer && active) {
       try {
@@ -255,6 +470,7 @@ export class CompanionTransportClient {
     const active = this.session
     if (!active) return
 
+    this.closeWebSocketOnly()
     this.setWsStatus('connecting')
     const socket = new WebSocket(
       `${active.wsBaseUrl}/api/v1/ws?sid=${encodeURIComponent(active.sessionId)}`,
@@ -271,8 +487,8 @@ export class CompanionTransportClient {
       if (!current || typeof event.data !== 'string') return
       try {
         const env = JSON.parse(event.data) as EncryptedEnvelope
-        if (env.sid !== current.sessionId || env.seq <= current.lastRxSeq) return
-        current.lastRxSeq = env.seq
+        if (env.sid !== current.sessionId || !this.acceptRxSequence(current, env.seq)) return
+        savePersistedSession(current)
         const plaintext = decryptEnvelope(env, 's2c', current.sessionKey)
         const payload = JSON.parse(plaintext) as WsFramePayload
         this.eventListeners.forEach((listener) => listener(payload))
@@ -295,24 +511,30 @@ export class CompanionTransportClient {
     this.stopHeartbeat()
     this.heartbeatTimer = window.setInterval(() => {
       const active = this.session
-      if (!active || !this.ws || this.ws.readyState !== WebSocket.OPEN) return
-      try {
-        active.txSeq += 1
+      const socket = this.ws
+      if (!active || !socket || socket.readyState !== WebSocket.OPEN) return
+
+      const sendPing = async () => {
+        const current = this.session
+        if (!current || this.ws !== socket || socket.readyState !== WebSocket.OPEN) return
+        current.txSeq += 1
+        savePersistedSession(current)
         const payload: WsFramePayload = {
           type: 'PING',
           timestampEpochMs: Date.now(),
         }
         const env = encryptEnvelope(
-          active.sessionId,
-          active.txSeq,
+          current.sessionId,
+          current.txSeq,
           'c2s',
           JSON.stringify(payload),
-          active.sessionKey,
+          current.sessionKey,
         )
-        this.ws.send(JSON.stringify(env))
-      } catch {
-        // Ignore send errors on closing socket
+        socket.send(JSON.stringify(env))
       }
+
+      const queued = this.txChain.then(sendPing, sendPing)
+      this.txChain = queued.catch(() => {})
     }, 20_000)
   }
 

@@ -61,5 +61,9 @@ enum class TransactionType(@StringRes val labelRes: Int) {
     CREDIT(R.string.type_credit),
     TRANSFER(R.string.type_transfer),
     INVESTMENT(R.string.type_investment),
-    BALANCE_UPDATE(R.string.type_balance_update)
+    BALANCE_UPDATE(R.string.type_balance_update),
+    INITIAL_BALANCE(R.string.type_initial_balance);
+
+    /** Non-cashflow markers that must be excluded from Income/Spending analytics and totals. */
+    fun isBalanceMarker(): Boolean = this == BALANCE_UPDATE || this == INITIAL_BALANCE
 }

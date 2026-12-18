@@ -477,7 +477,7 @@ class HomeViewModel @Inject constructor(
                     coupleState.coupleEnabled,
                     accountsList
                 )
-                    .filter { it.transactionType != TransactionType.BALANCE_UPDATE }
+                    .filter { !it.transactionType.isBalanceMarker() }
                     .sortedByDescending { it.dateTime }
                     .take(3)
                     .toImmutableList()

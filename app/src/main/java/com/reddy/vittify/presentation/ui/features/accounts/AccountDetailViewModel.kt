@@ -137,9 +137,9 @@ class AccountDetailViewModel @Inject constructor(
                         } else if (isSender) {
                             totalExpenses += convertedAmount
                         }
-                    } else if (transaction.transactionType == TransactionType.CREDIT || transaction.transactionType == TransactionType.BALANCE_UPDATE) {
-                        // Optional: do credit or balance update affect total income/expenses? 
-                        // Currently everything not INCOME goes to EXPENSE, but leaving it as-is for backward compatibility
+                    } else if (transaction.transactionType.isBalanceMarker()) {
+                        // Balance markers (INITIAL_BALANCE / BALANCE_UPDATE) do not count as period income/spending
+                    } else if (transaction.transactionType == TransactionType.CREDIT) {
                         totalExpenses += convertedAmount
                     } else {
                         totalExpenses += convertedAmount

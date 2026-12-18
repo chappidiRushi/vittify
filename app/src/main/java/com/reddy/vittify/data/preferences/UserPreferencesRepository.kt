@@ -136,6 +136,8 @@ constructor(@ApplicationContext private val context: Context) {
         val BACKGROUND_OPACITY = androidx.datastore.preferences.core.floatPreferencesKey("background_opacity")
         val ENABLED_HOME_SHORTCUTS = androidx.datastore.preferences.core.stringSetPreferencesKey("enabled_home_shortcuts")
         val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
+        val WEB_COMPANION_PREFS_JSON = stringPreferencesKey("web_companion_prefs_json")
+        val WEB_COMPANION_SHORTCUTS_JSON = stringPreferencesKey("web_companion_shortcuts_json")
     }
 
     val userPreferences: Flow<UserPreferences> =
@@ -1144,6 +1146,28 @@ constructor(@ApplicationContext private val context: Context) {
     suspend fun clearSkippedUpdateVersion() {
         context.dataStore.edit { preferences ->
             preferences.remove(PreferencesKeys.SKIPPED_UPDATE_VERSION)
+        }
+    }
+
+    val webCompanionPrefsJson: Flow<String?> =
+        context.dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.WEB_COMPANION_PREFS_JSON]
+        }
+
+    suspend fun saveWebCompanionPrefsJson(jsonValue: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.WEB_COMPANION_PREFS_JSON] = jsonValue
+        }
+    }
+
+    val webCompanionShortcutsJson: Flow<String?> =
+        context.dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.WEB_COMPANION_SHORTCUTS_JSON]
+        }
+
+    suspend fun saveWebCompanionShortcutsJson(jsonValue: String) {
+        context.dataStore.edit { preferences ->
+            preferences[PreferencesKeys.WEB_COMPANION_SHORTCUTS_JSON] = jsonValue
         }
     }
 }
