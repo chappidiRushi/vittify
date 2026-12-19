@@ -790,8 +790,11 @@ class TransactionDetailViewModel @Inject constructor(
         date: LocalDate,
         fallbackAmount: BigDecimal? = null
     ): BigDecimal? {
-        val toAcc = toAccountId?.let { accountBalanceRepository.getAccountById(it) }
-            ?: toAccountLast4?.let { accountBalanceRepository.getAccountByLast4(it) }
+        val toAcc = if (!toAccountId.isNullOrBlank()) {
+            accountBalanceRepository.getAccountById(toAccountId)
+        } else {
+            toAccountLast4?.ifBlank { null }?.let { accountBalanceRepository.getAccountByLast4(it) }
+        }
         return if (toAcc != null && !toAcc.currency.equals(fromCurrency, ignoreCase = true)) {
             currencyConversionService.convertAmountOrNull(
                 amount = amount,

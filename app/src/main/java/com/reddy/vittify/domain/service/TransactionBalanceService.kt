@@ -33,8 +33,7 @@ class TransactionBalanceService @Inject constructor(
     suspend fun resolvePrimaryAccount(transaction: TransactionEntity): AccountBalanceEntity? {
         val id = transaction.accountId?.ifBlank { null } ?: transaction.fromAccountId?.ifBlank { null }
         if (id != null) {
-            val account = accountBalanceRepository.getAccountById(id)
-            if (account != null) return account
+            return accountBalanceRepository.getAccountById(id)
         }
         val last4 = transaction.fromAccount?.ifBlank { null }
         if (last4 != null) {
@@ -49,8 +48,7 @@ class TransactionBalanceService @Inject constructor(
     suspend fun resolveTargetAccount(transaction: TransactionEntity): AccountBalanceEntity? {
         val id = transaction.toAccountId?.ifBlank { null }
         if (id != null) {
-            val account = accountBalanceRepository.getAccountById(id)
-            if (account != null) return account
+            return accountBalanceRepository.getAccountById(id)
         }
         val last4 = transaction.toAccount?.ifBlank { null }
         if (last4 != null) {

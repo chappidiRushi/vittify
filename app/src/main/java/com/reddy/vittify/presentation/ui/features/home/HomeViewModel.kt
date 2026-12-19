@@ -334,7 +334,8 @@ class HomeViewModel @Inject constructor(
 
         val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
         val visible = viewModeFiltered.filter { account ->
-            !hiddenAccounts.contains("${account.bankName}_${account.accountLast4}")
+            !hiddenAccounts.contains(account.id) &&
+                !hiddenAccounts.contains("${account.bankName}_${account.accountLast4}")
         }
 
         val regularAccounts = visible.filter { !it.isCreditCard && it.balance.compareTo(BigDecimal.ZERO) != 0 }
@@ -608,7 +609,10 @@ class HomeViewModel @Inject constructor(
 
                 val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
                 val hiddenAccountIds = allBalances
-                    .filter { hiddenAccounts.contains("${it.bankName}_${it.accountLast4}") }
+                    .filter {
+                        hiddenAccounts.contains(it.id) ||
+                            hiddenAccounts.contains("${it.bankName}_${it.accountLast4}")
+                    }
                     .map { it.id }
                     .toSet()
 

@@ -155,10 +155,15 @@ object BalanceCalculator {
             return TransferDirection.NONE
         }
 
-        // 1. Direct ID matching (most reliable)
+        // 1. Direct ID matching (most reliable).
+        // When both sides carry explicit account IDs, never fall back to fuzzy last-4/name matching
+        // so a deleted or unrelated account sharing the same last-4 digits is never matched.
+        val hasExplicitSourceId = !transaction.fromAccountId.isNullOrBlank() || !transaction.accountId.isNullOrBlank()
+        val hasExplicitDestId = !transaction.toAccountId.isNullOrBlank()
+
         val isSourceById = accountId != null && (
             transaction.fromAccountId == accountId ||
-            (transaction.fromAccountId == null && transaction.accountId == accountId)
+            (transaction.fromAccountId.isNullOrBlank() && transaction.accountId == accountId)
         )
         val isDestById = accountId != null && transaction.toAccountId == accountId
 
@@ -169,12 +174,15 @@ object BalanceCalculator {
                 else -> TransferDirection.NONE
             }
         }
+        if (hasExplicitSourceId && hasExplicitDestId) {
+            return TransferDirection.NONE
+        }
 
-        // 2. Account last-4 suffix matching (if last-4 is present and not blank)
+        // 2. Account last-4 suffix matching (only for sides without an explicit ID)
         val cleanLast4 = accountLast4?.trim() ?: ""
         if (cleanLast4.isNotEmpty()) {
-            val isSourceByLast4 = isAccountMatch(cleanLast4, transaction.fromAccount)
-            val isDestByLast4 = isAccountMatch(cleanLast4, transaction.toAccount)
+            val isSourceByLast4 = !hasExplicitSourceId && isAccountMatch(cleanLast4, transaction.fromAccount)
+            val isDestByLast4 = !hasExplicitDestId && isAccountMatch(cleanLast4, transaction.toAccount)
 
             if (isSourceByLast4 || isDestByLast4) {
                 return when {
@@ -185,11 +193,15 @@ object BalanceCalculator {
             }
         }
 
-        // 3. Bank name & Account name matching
-        val isSourceByName = (!bankName.isNullOrBlank() && transaction.fromAccount?.trim().equals(bankName.trim(), ignoreCase = true)) ||
+        // 3. Bank name & Account name matching (only for sides without an explicit ID)
+        val isSourceByName = !hasExplicitSourceId && (
+            (!bankName.isNullOrBlank() && transaction.fromAccount?.trim().equals(bankName.trim(), ignoreCase = true)) ||
                 (!accountName.isNullOrBlank() && transaction.fromAccount?.trim().equals(accountName.trim(), ignoreCase = true))
-        val isDestByName = (!bankName.isNullOrBlank() && transaction.toAccount?.trim().equals(bankName.trim(), ignoreCase = true)) ||
+            )
+        val isDestByName = !hasExplicitDestId && (
+            (!bankName.isNullOrBlank() && transaction.toAccount?.trim().equals(bankName.trim(), ignoreCase = true)) ||
                 (!accountName.isNullOrBlank() && transaction.toAccount?.trim().equals(accountName.trim(), ignoreCase = true))
+            )
 
         return when {
             isSourceByName && !isDestByName -> TransferDirection.SOURCE
@@ -552,9 +564,14 @@ object BalanceCalculator {
         if (last4A != null && last4B != null && !last4A.equals(last4B, ignoreCase = true)) return false
 
         if (a.transactionType == TransactionType.TRANSFER) {
-            val toA = a.toAccountId?.ifBlank { null } ?: a.toAccount?.trim()?.ifBlank { null }
-            val toB = b.toAccountId?.ifBlank { null } ?: b.toAccount?.trim()?.ifBlank { null }
-            if (toA != null && toB != null && !toA.equals(toB, ignoreCase = true)) return false
+            val toIdA = a.toAccountId?.ifBlank { null }
+            val toIdB = b.toAccountId?.ifBlank { null }
+            if (toIdA != null && toIdB != null && toIdA != toIdB) return false
+            if (toIdA == null && toIdB == null) {
+                val toLast4A = a.toAccount?.trim()?.ifBlank { null }
+                val toLast4B = b.toAccount?.trim()?.ifBlank { null }
+                if (toLast4A != null && toLast4B != null && !toLast4A.equals(toLast4B, ignoreCase = true)) return false
+            }
         }
         return true
     }

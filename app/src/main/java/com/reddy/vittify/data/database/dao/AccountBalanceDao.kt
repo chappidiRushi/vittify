@@ -19,6 +19,9 @@ abstract class AccountBalanceDao {
     abstract suspend fun getAccountById(id: String): AccountBalanceEntity?
 
     @Query("SELECT * FROM account_balances WHERE id = :id LIMIT 1")
+    abstract fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?>
+
+    @Query("SELECT * FROM account_balances WHERE id = :id LIMIT 1")
     abstract suspend fun getBalanceById(id: String): AccountBalanceEntity?
 
     @Query("""

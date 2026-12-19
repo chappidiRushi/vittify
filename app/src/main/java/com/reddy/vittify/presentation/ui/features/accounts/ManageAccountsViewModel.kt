@@ -149,16 +149,17 @@ constructor(
             ) { allCards, coupleState ->
                 val myDeviceId = p2pPreferences.getDeviceId()
                 val filteredCards = allCards.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
-                // Group cards by linked account
+                // Group cards by linked account ID (with legacy fallback to accountLast4)
                 val linkedCardsMap = mutableMapOf<String, MutableList<CardEntity>>()
                 val orphaned = mutableListOf<CardEntity>()
 
                 for (card in filteredCards) {
+                    val linkKey = card.accountId?.ifBlank { null } ?: card.accountLast4?.ifBlank { null }
                     when {
-                        card.cardType == CardType.DEBIT && card.accountLast4 != null -> {
-                            linkedCardsMap.getOrPut(card.accountLast4) { mutableListOf() }.add(card)
+                        card.cardType == CardType.DEBIT && linkKey != null -> {
+                            linkedCardsMap.getOrPut(linkKey) { mutableListOf() }.add(card)
                         }
-                        card.cardType == CardType.DEBIT && card.accountLast4 == null -> {
+                        card.cardType == CardType.DEBIT -> {
                             orphaned.add(card)
                         }
                     // Credit cards are not orphaned, they're standalone
@@ -185,12 +186,12 @@ constructor(
         val accounts = state.accounts
         val hidden = state.hiddenAccounts
 
-        // 1. Detect duplicate accounts by last4
-        // 1. Detect duplicate accounts by last4 (excluding wallets)
+        // 1. Detect duplicate accounts by bank + last4 (excluding wallets),
+        // so two different banks sharing the same last 4 digits are not flagged as duplicates.
         val duplicates = accounts
             .filter { !it.isWallet && !it.accountLast4.equals("wallet", ignoreCase = true) }
-            .groupBy { it.accountLast4.trim().lowercase() }
-            .filter { (last4, list) -> last4.isNotBlank() && list.size > 1 }
+            .groupBy { "${it.bankName.trim().lowercase()}|${it.accountLast4.trim().lowercase()}" }
+            .filter { (key, list) -> key.isNotBlank() && list.size > 1 }
 
         // 2. Detect bad / malformed accounts
         // 2. Detect bad / malformed accounts (excluding wallets)
@@ -241,15 +242,19 @@ constructor(
         _uiState.update { it.copy(mainAccountKey = main) }
     }
 
-    fun setAsMainAccount(bankName: String, accountLast4: String) {
-        val key = "${bankName}_${accountLast4}"
-        sharedPrefs.edit { putString("main_account", key) }
-        _uiState.update { it.copy(mainAccountKey = key, successMessage = "Main account set successfully") }
+    fun setAsMainAccount(bankName: String, accountLast4: String, accountId: String? = null) {
         viewModelScope.launch {
-            // Persist this account's currency as the app-wide base currency
-            val account = _uiState.value.accounts.find {
-                it.bankName == bankName && it.accountLast4 == accountLast4
+            val account = if (!accountId.isNullOrBlank()) {
+                _uiState.value.accounts.find { it.id == accountId }
+                    ?: accountBalanceRepository.getAccountById(accountId)
+            } else {
+                _uiState.value.accounts.find {
+                    it.bankName == bankName && it.accountLast4 == accountLast4
+                }
             }
+            val key = account?.id ?: "${bankName}_${accountLast4}"
+            sharedPrefs.edit { putString("main_account", key) }
+            _uiState.update { it.copy(mainAccountKey = key, successMessage = "Main account set successfully") }
             if (account != null) {
                 userPreferencesRepository.updateBaseCurrency(account.currency)
                 
@@ -297,14 +302,13 @@ constructor(
         customId: String? = null
     ) {
         viewModelScope.launch {
-            // Check for duplicates by bank+last4 as well as last4 across all banks
+            // Check for duplicates by bank+last4 only so different banks can share the same last 4 digits
             val existingAccount = accountBalanceRepository.getLatestBalance(bankName, accountLast4)
-                ?: accountBalanceRepository.getAccountByLast4(accountLast4)
 
             if (existingAccount != null) {
                 _uiState.update {
                     it.copy(
-                        errorMessage = "An account with number ending in '$accountLast4' already exists (${existingAccount.bankName})"
+                        errorMessage = "An account with $bankName ending in '$accountLast4' already exists"
                     )
                 }
                 return@launch
@@ -405,14 +409,18 @@ constructor(
         }
     }
 
-    fun toggleAccountVisibility(bankName: String, accountLast4: String) {
-        val key = "${bankName}_${accountLast4}"
+    fun toggleAccountVisibility(bankName: String, accountLast4: String, accountId: String? = null) {
+        val legacyKey = "${bankName}_${accountLast4}"
+        val idKey = accountId?.ifBlank { null }
+            ?: _uiState.value.accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 }?.id
+            ?: legacyKey
         val hidden = _uiState.value.hiddenAccounts.toMutableSet()
 
-        if (hidden.contains(key)) {
-            hidden.remove(key)
+        if (hidden.contains(idKey) || hidden.contains(legacyKey)) {
+            hidden.remove(idKey)
+            hidden.remove(legacyKey)
         } else {
-            hidden.add(key)
+            hidden.add(idKey)
         }
 
         // Save to SharedPreferences
@@ -422,9 +430,23 @@ constructor(
         _uiState.update { it.copy(hiddenAccounts = hidden) }
     }
 
-    fun isAccountHidden(bankName: String, accountLast4: String): Boolean {
-        val key = "${bankName}_${accountLast4}"
-        return _uiState.value.hiddenAccounts.contains(key)
+    fun isAccountHidden(bankName: String, accountLast4: String, accountId: String? = null): Boolean {
+        val legacyKey = "${bankName}_${accountLast4}"
+        val hidden = _uiState.value.hiddenAccounts
+        return (!accountId.isNullOrBlank() && hidden.contains(accountId)) || hidden.contains(legacyKey)
+    }
+
+    fun isMainAccount(account: AccountBalanceEntity): Boolean {
+        val mainKey = _uiState.value.mainAccountKey ?: return false
+        return mainKey == account.id || mainKey == "${account.bankName}_${account.accountLast4}"
+    }
+
+    fun getLinkedCardsForAccount(account: AccountBalanceEntity): List<CardEntity> {
+        val byId = _uiState.value.linkedCards[account.id].orEmpty()
+        val legacyByLast4 = _uiState.value.linkedCards[account.accountLast4]
+            .orEmpty()
+            .filter { it.accountId.isNullOrBlank() && it.bankName.equals(account.bankName, ignoreCase = true) }
+        return (byId + legacyByLast4).distinctBy { it.id }
     }
 
     fun clearError() {
@@ -470,20 +492,22 @@ constructor(
         _uiState.update { it.copy(balanceHistory = emptyList()) }
     }
 
-    fun linkCardToAccount(cardId: Long, accountLast4: String) {
+    fun linkCardToAccount(cardId: Long, accountLast4: String, accountId: String? = null) {
         viewModelScope.launch {
             try {
                 Log.d(
                         "ManageAccountsViewModel",
-                        "Starting to link card $cardId to account $accountLast4"
+                        "Starting to link card $cardId to account $accountId / $accountLast4"
                 )
 
                 // Get card info first to know if there's a balance to copy
                 val card = cardRepository.getCardById(cardId)
                 val hasBalance = card?.lastBalance != null
+                val resolvedAccountId = accountId?.ifBlank { null }
+                    ?: card?.let { accountBalanceRepository.getLatestBalance(it.bankName, accountLast4)?.id }
 
-                // Link the card to the account
-                cardRepository.linkCardToAccount(cardId, accountLast4)
+                // Link the card to the account using ID (and keep last4 for legacy compatibility)
+                cardRepository.linkCardToAccount(cardId, resolvedAccountId, accountLast4)
 
                 // If card had a balance, copy it to the account
                 if (card != null && hasBalance) {
@@ -574,33 +598,38 @@ constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isDeletingAccount = true) }
             try {
-                // Unlink any cards matching BOTH bankName and accountLast4
-                val linkedCards = (_uiState.value.linkedCards[accountLast4] ?: emptyList())
-                    .filter { it.bankName.equals(bankName, ignoreCase = true) }
-                linkedCards.forEach { card -> cardRepository.unlinkCard(card.id) }
+                // Unlink any cards linked to this account by ID (or legacy bankName + accountLast4)
+                val history = accountBalanceRepository.getBalanceHistoryForAccount(bankName, accountLast4)
+                val accountIds = history.map { it.id }.toSet()
+                val cardsById = accountIds.flatMap { id -> _uiState.value.linkedCards[id].orEmpty() }
+                val legacyCards = _uiState.value.linkedCards[accountLast4].orEmpty()
+                    .filter { it.accountId.isNullOrBlank() && it.bankName.equals(bankName, ignoreCase = true) }
+                (cardsById + legacyCards).distinctBy { it.id }.forEach { card -> cardRepository.unlinkCard(card.id) }
 
                 // Clean up transactions: convert transfers and delete account transactions
-                val history = accountBalanceRepository.getBalanceHistoryForAccount(bankName, accountLast4)
-                transactionRepository.handleAccountDeletion(bankName, accountLast4, history.map { it.id })
+                transactionRepository.handleAccountDeletion(bankName, accountLast4, accountIds.toList())
 
                 // Delete all balance records for this account
                 val deletedCount = accountBalanceRepository.deleteAccount(bankName, accountLast4)
 
-                // Remove from hidden accounts if present
+                // Remove from hidden accounts if present (both ID and legacy key)
                 val key = "${bankName}_${accountLast4}"
                 val hidden = _uiState.value.hiddenAccounts.toMutableSet()
                 hidden.remove(key)
+                accountIds.forEach { hidden.remove(it) }
                 sharedPrefs.edit().putStringSet("hidden_accounts", hidden).apply()
 
-                // Remove from main account if present
-                if (_uiState.value.mainAccountKey == key) {
+                // Remove from main account if present (both ID and legacy key)
+                val currentMain = _uiState.value.mainAccountKey
+                val clearMain = currentMain == key || (currentMain != null && currentMain in accountIds)
+                if (clearMain) {
                     sharedPrefs.edit().remove("main_account").apply()
                 }
 
                 _uiState.update {
                     it.copy(
                             hiddenAccounts = hidden,
-                            mainAccountKey = if (it.mainAccountKey == key) null else it.mainAccountKey,
+                            mainAccountKey = if (clearMain) null else it.mainAccountKey,
                             successMessage =
                                     "Account deleted successfully ($deletedCount balance records removed)"
                     )
@@ -923,9 +952,8 @@ constructor(
 
                 // Delete source accounts
                 sourceAccounts.forEach { source ->
-                    // Unlink cards matching BOTH bankName and accountLast4
-                    val linkedCards = (_uiState.value.linkedCards[source.accountLast4] ?: emptyList())
-                        .filter { it.bankName.equals(source.bankName, ignoreCase = true) }
+                    // Unlink cards by account ID (and legacy bankName + accountLast4)
+                    val linkedCards = getLinkedCardsForAccount(source)
                     linkedCards.forEach { card -> cardRepository.unlinkCard(card.id) }
 
                     // Delete account balances

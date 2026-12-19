@@ -18,6 +18,7 @@ import com.reddy.vittify.data.database.MIGRATION_61_62
 import com.reddy.vittify.data.database.MIGRATION_62_63
 import com.reddy.vittify.data.database.MIGRATION_63_64
 import com.reddy.vittify.data.database.MIGRATION_64_65
+import com.reddy.vittify.data.database.MIGRATION_65_66
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.dao.SyncChangeDao
 import com.reddy.vittify.data.database.entity.CategoryType
@@ -93,7 +94,8 @@ object DatabaseModule {
                     MIGRATION_61_62,
                     MIGRATION_62_63,
                     MIGRATION_63_64,
-                    MIGRATION_64_65
+                    MIGRATION_64_65,
+                    MIGRATION_65_66
                 )
 
                 // Enable auto-migrations

@@ -131,8 +131,8 @@ fun NavGraphBuilder.financeNavGraph(
     slideComposable<ManageAccounts> {
         ManageAccountsScreen(
             onNavigateBack = { navController.safePopBackStack() },
-            onNavigateToAccountDetail = { bankName, last4 ->
-                navController.safeNavigate(AccountDetail(bankName, last4))
+            onNavigateToAccountDetail = { bankName, last4, accountId ->
+                navController.safeNavigate(AccountDetail(bankName, last4, accountId))
             },
             onNavigateToAccountAudit = { bankName, last4, accountId ->
                 navController.safeNavigate(AccountAudit(bankName, last4, accountId))
@@ -154,6 +154,7 @@ fun NavGraphBuilder.financeNavGraph(
                 navController = navController,
                 bankName = accountDetail.bankName,
                 accountLast4 = accountDetail.accountLast4,
+                accountId = accountDetail.accountId,
                 animatedContentScope = this@slideComposable
             )
         }

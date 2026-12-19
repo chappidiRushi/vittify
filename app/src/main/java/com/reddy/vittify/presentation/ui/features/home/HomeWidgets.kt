@@ -232,7 +232,7 @@ internal fun BudgetCarouselWidget(
 internal fun AccountCarouselWidget(
     uiState: HomeUiState,
     onManageAccounts: () -> Unit,
-    onAccountClick: (bankName: String, accountLast4: String) -> Unit,
+    onAccountClick: (bankName: String, accountLast4: String, accountId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -269,7 +269,7 @@ internal fun AccountCarouselWidget(
             VittifyAccountCard(
                 model = cardModel,
                 isCompactCarouselTile = true,
-                onClick = { onAccountClick(account.bankName, account.accountLast4) }
+                onClick = { onAccountClick(account.bankName, account.accountLast4, account.id) }
             )
         }
     }

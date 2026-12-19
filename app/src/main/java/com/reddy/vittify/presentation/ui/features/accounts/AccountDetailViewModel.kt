@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
@@ -38,6 +39,21 @@ class AccountDetailViewModel @Inject constructor(
     
     private val bankName: String = savedStateHandle.get<String>("bankName") ?: ""
     private val accountLast4: String = savedStateHandle.get<String>("accountLast4") ?: ""
+    private val accountIdParam: String = savedStateHandle.get<String>("accountId") ?: ""
+
+    private fun latestBalanceFlow(): Flow<AccountBalanceEntity?> =
+        if (accountIdParam.isNotBlank()) {
+            accountBalanceRepository.getAccountByIdFlow(accountIdParam)
+        } else {
+            accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4)
+        }
+
+    private fun accountTransactionsFlow(): Flow<List<TransactionEntity>> =
+        if (accountIdParam.isNotBlank()) {
+            transactionRepository.getTransactionsByAccountId(accountIdParam, accountLast4)
+        } else {
+            transactionRepository.getTransactionsByAccount(bankName, accountLast4)
+        }
     
     private val _uiState = MutableStateFlow(AccountDetailUiState())
     val uiState: StateFlow<AccountDetailUiState> = _uiState.asStateFlow()
@@ -81,9 +97,9 @@ class AccountDetailViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 selectedDateRange,
-                transactionRepository.getTransactionsByAccount(bankName, accountLast4),
+                accountTransactionsFlow(),
                 currencyRepository.effectiveBaseCurrencyCode,
-                accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4),
+                latestBalanceFlow(),
                 currencyConversionService.rateChangeTrigger
             ) { dateRange, allTransactions, mainCurrency, latestBalance, _ ->
                 val (startDate, endDate) = getDateRangeValues(dateRange)
@@ -208,7 +224,7 @@ class AccountDetailViewModel @Inject constructor(
     
     private fun observeBalanceHistory() {
         viewModelScope.launch {
-            accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4)
+            latestBalanceFlow()
                 .collect { latestBalance ->
                     _uiState.update { state ->
                         state.copy(currentBalance = latestBalance)
@@ -237,8 +253,8 @@ class AccountDetailViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 selectedDateRange,
-                accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4),
-                transactionRepository.getTransactionsByAccount(bankName, accountLast4),
+                latestBalanceFlow(),
+                accountTransactionsFlow(),
                 currencyRepository.effectiveBaseCurrencyCode,
                 currencyConversionService.rateChangeTrigger
             ) { dateRange, latestBalanceEntity, transactions, effectiveCurrency, _ ->

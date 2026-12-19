@@ -89,8 +89,8 @@ class DataSanitizationRepository @Inject constructor(
         // 3. Account Health Issues
         val duplicateAccountGroups = allAccounts
             .filter { !it.isWallet && !it.accountLast4.equals("wallet", ignoreCase = true) }
-            .groupBy { it.accountLast4.trim().lowercase() }
-            .filter { (last4, list) -> last4.isNotBlank() && list.size > 1 }
+            .groupBy { "${it.bankName.trim().lowercase()}|${it.accountLast4.trim().lowercase()}" }
+            .filter { (key, list) -> key.isNotBlank() && list.size > 1 }
 
         val badAccounts = allAccounts.filter { acc ->
             if (acc.isWallet || acc.accountLast4.equals("wallet", ignoreCase = true)) false
@@ -104,15 +104,21 @@ class DataSanitizationRepository @Inject constructor(
 
         val orphanedCards = allCards.filter { card ->
             if (card.cardType == com.reddy.vittify.data.database.entity.CardType.DEBIT) {
-                val cardAccLast4 = card.accountLast4?.trim()?.lowercase() ?: ""
-                cardAccLast4.isBlank() || cardAccLast4 !in accountLast4Set
+                val cardAccId = card.accountId?.ifBlank { null }
+                if (cardAccId != null) {
+                    cardAccId !in accountMapById
+                } else {
+                    val cardAccLast4 = card.accountLast4?.trim()?.lowercase() ?: ""
+                    cardAccLast4.isBlank() || cardAccLast4 !in accountLast4Set
+                }
             } else {
                 false
             }
         }
 
         val hiddenAccounts = allAccounts.filter { acc ->
-            hiddenAccountKeys.contains("${acc.bankName}_${acc.accountLast4}")
+            hiddenAccountKeys.contains(acc.id) ||
+                hiddenAccountKeys.contains("${acc.bankName}_${acc.accountLast4}")
         }
 
         // Account Discrepancies (Unified with AccountAudit single source of truth)

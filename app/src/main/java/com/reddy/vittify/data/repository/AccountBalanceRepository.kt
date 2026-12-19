@@ -145,6 +145,10 @@ class AccountBalanceRepository @Inject constructor(
         return accountBalanceDao.getAccountById(id)
     }
 
+    fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> {
+        return accountBalanceDao.getAccountByIdFlow(id)
+    }
+
     suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? {
         return accountBalanceDao.getLatestBalance(bankName, accountLast4)
     }

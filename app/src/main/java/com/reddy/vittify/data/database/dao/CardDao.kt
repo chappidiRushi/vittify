@@ -52,6 +52,16 @@ interface CardDao {
         WHERE id = :cardId
     """)
     suspend fun linkCardToAccount(cardId: Long, accountLast4: String?)
+
+    @Query("""
+        UPDATE cards 
+        SET account_id = :accountId, account_last4 = :accountLast4
+        WHERE id = :cardId
+    """)
+    suspend fun linkCardToAccountById(cardId: Long, accountId: String?, accountLast4: String?)
+
+    @Query("SELECT * FROM cards WHERE account_id = :accountId AND is_active = 1")
+    suspend fun getCardsForAccountById(accountId: String): List<CardEntity>
     
     @Query("""
         UPDATE cards 

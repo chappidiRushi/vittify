@@ -335,7 +335,11 @@ data class Transactions(
     val nlpDate: String? = null,
 )
 
-@Serializable data class AccountDetail(val bankName: String, val accountLast4: String)
+@Serializable data class AccountDetail(
+    val bankName: String,
+    val accountLast4: String,
+    val accountId: String = ""
+)
 
 @Serializable object UnrecognizedSms
 

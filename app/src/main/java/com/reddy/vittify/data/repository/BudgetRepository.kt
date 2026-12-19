@@ -225,14 +225,10 @@ class BudgetRepository @Inject constructor(
             transactions = transactions.filter { it.smsBody.isNullOrBlank() }
         }
         
-        // Filter by accounts if specified
+        // Filter by accounts if specified (supports account IDs and legacy "BankName:Last4" keys)
         if (budget.accountIds.isNotEmpty()) {
             transactions = transactions.filter { txn ->
-                val account = txn.accountId?.let { accountsById[it] }
-                if (account != null) {
-                    val key = "${account.bankName}:${account.accountLast4}"
-                    budget.accountIds.contains(key) || budget.accountIds.contains(txn.accountId)
-                } else false
+                matchesBudgetAccounts(txn, budget.accountIds, accountsById)
             }
         }
         
@@ -285,16 +281,34 @@ class BudgetRepository @Inject constructor(
         )
     }
 
+    private fun matchesBudgetAccounts(
+        txn: TransactionEntity,
+        budgetAccountIds: List<String>,
+        accountsById: Map<String, com.reddy.vittify.data.database.entity.AccountBalanceEntity>
+    ): Boolean {
+        val primaryId = txn.accountId?.ifBlank { null } ?: txn.fromAccountId?.ifBlank { null }
+        if (primaryId != null) {
+            if (budgetAccountIds.contains(primaryId)) return true
+            val account = accountsById[primaryId] ?: return false
+            val legacyKey = "${account.bankName}:${account.accountLast4}"
+            return budgetAccountIds.contains(legacyKey)
+        }
+        val last4 = txn.fromAccount?.trim()?.ifBlank { null } ?: return false
+        val matched = accountsById.values.firstOrNull { it.accountLast4.equals(last4, ignoreCase = true) } ?: return false
+        return budgetAccountIds.contains(matched.id) ||
+            budgetAccountIds.contains("${matched.bankName}:${matched.accountLast4}")
+    }
+
     private fun isCreditCardTransaction(
         tx: TransactionEntity,
         accountsById: Map<String, com.reddy.vittify.data.database.entity.AccountBalanceEntity>
     ): Boolean {
-        val acc = tx.accountId?.let { accountsById[it] }
-            ?: tx.fromAccountId?.let { accountsById[it] }
-            ?: tx.fromAccount?.trim()?.takeIf { it.isNotEmpty() }?.let { last4 ->
-                accountsById.values.firstOrNull { it.accountLast4.equals(last4, ignoreCase = true) }
-            }
-        return acc?.isCreditCard == true
+        val explicitId = tx.accountId?.ifBlank { null } ?: tx.fromAccountId?.ifBlank { null }
+        if (explicitId != null) {
+            return accountsById[explicitId]?.isCreditCard == true
+        }
+        val last4 = tx.fromAccount?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        return accountsById.values.firstOrNull { it.accountLast4.equals(last4, ignoreCase = true) }?.isCreditCard == true
     }
 
     fun getBudgetsWithSpendingForMonth(year: Int, month: Int): Flow<List<BudgetWithSpending>> {
@@ -361,14 +375,10 @@ class BudgetRepository @Inject constructor(
             transactions = transactions.filter { it.smsBody.isNullOrBlank() }
         }
         
-        // Filter by accounts if specified
+        // Filter by accounts if specified (supports account IDs and legacy "BankName:Last4" keys)
         if (budget.accountIds.isNotEmpty()) {
             transactions = transactions.filter { txn ->
-                val account = txn.accountId?.let { accountsById[it] }
-                if (account != null) {
-                    val key = "${account.bankName}:${account.accountLast4}"
-                    budget.accountIds.contains(key) || budget.accountIds.contains(txn.accountId)
-                } else false
+                matchesBudgetAccounts(txn, budget.accountIds, accountsById)
             }
         }
 
@@ -500,14 +510,10 @@ class BudgetRepository @Inject constructor(
                 filtered = filtered.filter { it.smsBody.isNullOrBlank() }
             }
             
-            // Filter by accounts if specified
+            // Filter by accounts if specified (supports account IDs and legacy "BankName:Last4" keys)
             if (budget.accountIds.isNotEmpty()) {
                 filtered = filtered.filter { txn ->
-                    val account = txn.accountId?.let { accountsMap[it] }
-                    if (account != null) {
-                        val key = "${account.bankName}:${account.accountLast4}"
-                        budget.accountIds.contains(key) || budget.accountIds.contains(txn.accountId)
-                    } else false
+                    matchesBudgetAccounts(txn, budget.accountIds, accountsMap)
                 }
             }
 

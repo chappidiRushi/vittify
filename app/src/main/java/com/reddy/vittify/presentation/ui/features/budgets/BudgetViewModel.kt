@@ -352,8 +352,10 @@ class BudgetViewModel @Inject constructor(
                 currencyRepository.baseCurrencyCode.first()
             } else {
                 val accountKey = accountIds.first()
-                val matchedAccount = _uiState.value.allAccounts.find { 
-                    accountKey.contains(it.bankName) && accountKey.contains(it.accountLast4) 
+                val matchedAccount = _uiState.value.allAccounts.find {
+                    it.id == accountKey
+                } ?: _uiState.value.allAccounts.find {
+                    "${it.bankName}:${it.accountLast4}" == accountKey
                 }
                 matchedAccount?.currency ?: currencyRepository.baseCurrencyCode.first()
             }

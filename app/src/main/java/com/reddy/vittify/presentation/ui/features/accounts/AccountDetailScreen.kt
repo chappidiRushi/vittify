@@ -93,6 +93,7 @@ fun SharedTransitionScope.AccountDetailScreen(
     navController: NavController,
     bankName: String = "",
     accountLast4: String = "",
+    accountId: String = "",
     accountDetailViewModel: AccountDetailViewModel = hiltViewModel(),
     animatedContentScope: AnimatedVisibilityScope? = null
 ) {

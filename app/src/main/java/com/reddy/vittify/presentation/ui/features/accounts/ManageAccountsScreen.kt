@@ -123,7 +123,7 @@ import java.math.BigDecimal
 @Composable
 fun ManageAccountsScreen(
     onNavigateBack: () -> Unit,
-    onNavigateToAccountDetail: (String, String) -> Unit,
+    onNavigateToAccountDetail: (String, String, String) -> Unit,
     onNavigateToAccountAudit: (String, String, String?) -> Unit,
     onNavigateToDataSanitization: (String?) -> Unit = {},
     manageAccountsViewModel: ManageAccountsViewModel = hiltViewModel()
@@ -172,17 +172,17 @@ fun ManageAccountsScreen(
     val wallets = remember(uiState.accounts) { uiState.accounts.filter { it.isWallet } }
     val visibleBankAccounts = remember(uiState.accounts, uiState.hiddenAccounts) {
         uiState.accounts.filter {
-            !it.isCreditCard && !it.isWallet && !manageAccountsViewModel.isAccountHidden(it.bankName, it.accountLast4)
+            !it.isCreditCard && !it.isWallet && !manageAccountsViewModel.isAccountHidden(it.bankName, it.accountLast4, it.id)
         }
     }
     val visibleCreditCards = remember(uiState.accounts, uiState.hiddenAccounts) {
         uiState.accounts.filter {
-            it.isCreditCard && !manageAccountsViewModel.isAccountHidden(it.bankName, it.accountLast4)
+            it.isCreditCard && !manageAccountsViewModel.isAccountHidden(it.bankName, it.accountLast4, it.id)
         }
     }
     val hiddenAccounts = remember(uiState.accounts, uiState.hiddenAccounts) {
         uiState.accounts.filter {
-            !it.isWallet && manageAccountsViewModel.isAccountHidden(it.bankName, it.accountLast4)
+            !it.isWallet && manageAccountsViewModel.isAccountHidden(it.bankName, it.accountLast4, it.id)
         }
     }
     val allRegularAccounts = remember(uiState.accounts) {
@@ -307,8 +307,8 @@ fun ManageAccountsScreen(
                         account = wallet,
                         linkedCards = emptyList(),
                         isHidden = false,
-                        isPrimary = uiState.mainAccountKey == "${wallet.bankName}_${wallet.accountLast4}",
-                        onClick = { onNavigateToAccountDetail(wallet.bankName, wallet.accountLast4) },
+                        isPrimary = manageAccountsViewModel.isMainAccount(wallet),
+                        onClick = { onNavigateToAccountDetail(wallet.bankName, wallet.accountLast4, wallet.id) },
                         onOpenActions = { accountForActions = wallet },
                         onUnlinkCard = {}
                     )
@@ -327,10 +327,10 @@ fun ManageAccountsScreen(
                 items(visibleBankAccounts, key = { "bank_${it.id}" }) { account ->
                     AccountPlatterRow(
                         account = account,
-                        linkedCards = uiState.linkedCards[account.accountLast4].orEmpty(),
+                        linkedCards = manageAccountsViewModel.getLinkedCardsForAccount(account),
                         isHidden = false,
-                        isPrimary = uiState.mainAccountKey == "${account.bankName}_${account.accountLast4}",
-                        onClick = { onNavigateToAccountDetail(account.bankName, account.accountLast4) },
+                        isPrimary = manageAccountsViewModel.isMainAccount(account),
+                        onClick = { onNavigateToAccountDetail(account.bankName, account.accountLast4, account.id) },
                         onOpenActions = { accountForActions = account },
                         onUnlinkCard = manageAccountsViewModel::unlinkCard
                     )
@@ -370,8 +370,8 @@ fun ManageAccountsScreen(
                         account = card,
                         linkedCards = emptyList(),
                         isHidden = false,
-                        isPrimary = uiState.mainAccountKey == "${card.bankName}_${card.accountLast4}",
-                        onClick = { onNavigateToAccountDetail(card.bankName, card.accountLast4) },
+                        isPrimary = manageAccountsViewModel.isMainAccount(card),
+                        onClick = { onNavigateToAccountDetail(card.bankName, card.accountLast4, card.id) },
                         onOpenActions = { accountForActions = card },
                         onUnlinkCard = {}
                     )
@@ -391,10 +391,10 @@ fun ManageAccountsScreen(
                                 hiddenAccounts.forEach { account ->
                                     AccountPlatterRow(
                                         account = account,
-                                        linkedCards = if (account.isCreditCard) emptyList() else uiState.linkedCards[account.accountLast4].orEmpty(),
+                                        linkedCards = if (account.isCreditCard) emptyList() else manageAccountsViewModel.getLinkedCardsForAccount(account),
                                         isHidden = true,
-                                        isPrimary = uiState.mainAccountKey == "${account.bankName}_${account.accountLast4}",
-                                        onClick = { onNavigateToAccountDetail(account.bankName, account.accountLast4) },
+                                        isPrimary = manageAccountsViewModel.isMainAccount(account),
+                                        onClick = { onNavigateToAccountDetail(account.bankName, account.accountLast4, account.id) },
                                         onOpenActions = { accountForActions = account },
                                         onUnlinkCard = manageAccountsViewModel::unlinkCard
                                     )
@@ -408,8 +408,8 @@ fun ManageAccountsScreen(
     }
 
     accountForActions?.let { target ->
-        val isHidden = manageAccountsViewModel.isAccountHidden(target.bankName, target.accountLast4)
-        val isPrimary = uiState.mainAccountKey == "${target.bankName}_${target.accountLast4}"
+        val isHidden = manageAccountsViewModel.isAccountHidden(target.bankName, target.accountLast4, target.id)
+        val isPrimary = manageAccountsViewModel.isMainAccount(target)
         AccountActionsBottomSheet(
             account = target,
             isHidden = isHidden,
@@ -424,8 +424,8 @@ fun ManageAccountsScreen(
                 manageAccountsViewModel.loadBalanceHistory(target.bankName, target.accountLast4)
             },
             onAuditBalance = { onNavigateToAccountAudit(target.bankName, target.accountLast4, target.id) },
-            onToggleVisibility = { manageAccountsViewModel.toggleAccountVisibility(target.bankName, target.accountLast4) },
-            onSetAsPrimary = { manageAccountsViewModel.setAsMainAccount(target.bankName, target.accountLast4) },
+            onToggleVisibility = { manageAccountsViewModel.toggleAccountVisibility(target.bankName, target.accountLast4, target.id) },
+            onSetAsPrimary = { manageAccountsViewModel.setAsMainAccount(target.bankName, target.accountLast4, target.id) },
             onDeleteAccount = { accountToDelete = target }
         )
     }
@@ -698,7 +698,7 @@ fun ManageAccountsScreen(
         val options = remember(matchingAccounts, context) {
             matchingAccounts.map { account ->
                 VittifySelectionOption(
-                    key = account.accountLast4,
+                    key = account.id,
                     title = "${account.bankName} ••${account.accountLast4}",
                     trailingText = MoneyFormatter.format(account.balance, account.currency).formattedFull,
                     iconSpec = resolveAccountIconSpec(
@@ -719,9 +719,12 @@ fun ManageAccountsScreen(
             selectedKeys = persistentSetOf(),
             emptySearchTitle = stringResource(R.string.no_accounts_found_link, card.bankName),
             emptySearchMessage = stringResource(R.string.add_account_prompt),
-            onSingleSelect = { accountLast4 ->
+            onSingleSelect = { selectedAccountId ->
                 scope.launch {
-                    manageAccountsViewModel.linkCardToAccount(card.id, accountLast4)
+                    val pickedAcc = matchingAccounts.find { it.id == selectedAccountId }
+                    if (pickedAcc != null) {
+                        manageAccountsViewModel.linkCardToAccount(card.id, pickedAcc.accountLast4, pickedAcc.id)
+                    }
                     selectedCardForLink = null
                 }
             },
