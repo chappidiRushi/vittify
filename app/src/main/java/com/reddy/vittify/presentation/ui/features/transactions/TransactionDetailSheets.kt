@@ -376,8 +376,13 @@ internal fun TransactionDetailOverlaysHost(
         }
 
         DetailOverlay.AccountSheet -> {
-            val options = remember(availableAccounts, context) {
-                availableAccounts.map { account ->
+            val activeTxn = if (uiState.isEditMode) uiState.editableTransaction else transaction
+            val excludedTargetId = if (activeTxn?.transactionType == TransactionType.TRANSFER) targetAccount?.id else null
+            val selectableAccounts = remember(availableAccounts, excludedTargetId) {
+                if (excludedTargetId == null) availableAccounts else availableAccounts.filter { it.id != excludedTargetId }
+            }
+            val options = remember(selectableAccounts, context) {
+                selectableAccounts.map { account ->
                     VittifySelectionOption(
                         key = account.id,
                         title = account.bankName,
@@ -400,7 +405,7 @@ internal fun TransactionDetailOverlaysHost(
                 selectedKeys = selectedAccount?.let { persistentSetOf(it.id) } ?: persistentSetOf(),
                 searchable = options.size > 6,
                 onSingleSelect = { accountId ->
-                    val picked = availableAccounts.find { it.id == accountId }
+                    val picked = selectableAccounts.find { it.id == accountId }
                     if (uiState.isEditMode) {
                         viewModel.updateTransactionAccount(picked)
                     } else {
@@ -412,8 +417,12 @@ internal fun TransactionDetailOverlaysHost(
         }
 
         DetailOverlay.TargetAccountSheet -> {
-            val options = remember(availableAccounts, context) {
-                availableAccounts.map { account ->
+            val excludedSourceId = selectedAccount?.id
+            val selectableAccounts = remember(availableAccounts, excludedSourceId) {
+                if (excludedSourceId == null) availableAccounts else availableAccounts.filter { it.id != excludedSourceId }
+            }
+            val options = remember(selectableAccounts, context) {
+                selectableAccounts.map { account ->
                     VittifySelectionOption(
                         key = account.id,
                         title = account.bankName,
@@ -436,7 +445,7 @@ internal fun TransactionDetailOverlaysHost(
                 selectedKeys = targetAccount?.let { persistentSetOf(it.id) } ?: persistentSetOf(),
                 searchable = options.size > 6,
                 onSingleSelect = { accountId ->
-                    val picked = availableAccounts.find { it.id == accountId }
+                    val picked = selectableAccounts.find { it.id == accountId }
                     if (uiState.isEditMode) {
                         viewModel.updateTransactionTargetAccount(picked)
                     } else {

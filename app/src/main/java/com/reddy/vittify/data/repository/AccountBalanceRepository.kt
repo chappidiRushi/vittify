@@ -30,7 +30,8 @@ class AccountBalanceRepository @Inject constructor(
     private val cardDao: CardDao? = null,
     private val syncChangeTracker: dagger.Lazy<com.reddy.vittify.data.sync.SyncChangeTracker>? = null,
     private val p2pPreferences: dagger.Lazy<com.reddy.vittify.data.sync.P2pSyncPreferencesRepository>? = null,
-    private val transactionDao: dagger.Lazy<TransactionDao>? = null
+    private val transactionDao: dagger.Lazy<TransactionDao>? = null,
+    private val currencyConversionService: dagger.Lazy<com.reddy.vittify.data.currency.CurrencyConversionService>? = null
 ) {
     suspend fun insertBalance(balance: AccountBalanceEntity): String {
         val owner = if (balance.ownerId.isBlank()) {
@@ -65,6 +66,23 @@ class AccountBalanceRepository @Inject constructor(
             return
         }
 
+        val fxService = currencyConversionService?.get()
+        val convertedAmounts = mutableMapOf<Long, BigDecimal>()
+        for (tx in activeTxns) {
+            if (!tx.transactionType.isBalanceMarker() &&
+                tx.currency.isNotBlank() &&
+                account.currency.isNotBlank() &&
+                !tx.currency.equals(account.currency, ignoreCase = true)
+            ) {
+                fxService?.convertAmountOrNull(
+                    amount = tx.amount,
+                    fromCurrency = tx.currency,
+                    toCurrency = account.currency,
+                    date = tx.dateTime.toLocalDate()
+                )?.let { convertedAmounts[tx.id] = it }
+            }
+        }
+
         val netFlow = activeTxns
             .filter { !it.transactionType.isBalanceMarker() }
             .fold(BigDecimal.ZERO) { acc, tx ->
@@ -79,12 +97,13 @@ class AccountBalanceRepository @Inject constructor(
                 } else {
                     BalanceCalculator.TransferDirection.NONE
                 }
-                val eff = BalanceCalculator.getEffectiveAmount(tx, dir)
+                val eff = BalanceCalculator.getEffectiveAmount(tx, dir, convertedAmounts)
                 acc + BalanceCalculator.balanceEffect(eff, tx.transactionType, account.isCreditCard, dir)
             }
 
         val initialAmount = account.balance - netFlow
-        val earliestDate = activeTxns.minOfOrNull { it.dateTime }?.minusSeconds(1) ?: account.createdAt
+        val accountAnchorDate = if (account.timestamp.isBefore(account.createdAt)) account.timestamp else account.createdAt
+        val earliestDate = activeTxns.minOfOrNull { it.dateTime }?.minusSeconds(1) ?: accountAnchorDate
         val now = LocalDateTime.now()
         val owner = account.ownerId.ifBlank { p2pPreferences?.get()?.getDeviceId() ?: "" }
 
@@ -124,6 +143,10 @@ class AccountBalanceRepository @Inject constructor(
     
     suspend fun getAccountById(id: String): AccountBalanceEntity? {
         return accountBalanceDao.getAccountById(id)
+    }
+
+    fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> {
+        return accountBalanceDao.getAccountByIdFlow(id)
     }
 
     suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? {

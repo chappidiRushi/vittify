@@ -146,6 +146,20 @@ class RuleEngine @Inject constructor(
         smsText: String?,
         condition: RuleCondition
     ): Boolean {
+        // Support both Account ID and legacy "BankName|Last4" values for ACCOUNT conditions
+        if (condition.field == TransactionField.ACCOUNT &&
+            (condition.operator == ConditionOperator.EQUALS || condition.operator == ConditionOperator.NOT_EQUALS)
+        ) {
+            val account = transaction.accountId?.let { accountBalanceRepository.getAccountById(it) }
+            val matches = if (account != null) {
+                account.id == condition.value ||
+                    "${account.bankName}|${account.accountLast4}".equals(condition.value, ignoreCase = true)
+            } else {
+                false
+            }
+            return if (condition.operator == ConditionOperator.EQUALS) matches else !matches
+        }
+
         val fieldValue = getFieldValue(transaction, smsText, condition.field)
 
         return when (condition.operator) {
@@ -188,7 +202,7 @@ class RuleEngine @Inject constructor(
             TransactionField.SUBCATEGORY -> transaction.subcategory ?: ""
             TransactionField.ACCOUNT -> {
                 val account = transaction.accountId?.let { accountBalanceRepository.getAccountById(it) }
-                "${account?.bankName ?: ""}|${account?.accountLast4 ?: ""}"
+                account?.id ?: ""
             }
         }
     }
@@ -303,14 +317,19 @@ class RuleEngine @Inject constructor(
                 transaction.copy(transactionType = newType) to newType.name
             }
             TransactionField.ACCOUNT -> {
-                val parts = action.value.split("|")
-                if (parts.size == 2) {
-                    val bankName = parts[0]
-                    val accountNumber = parts[1]
-                    val account = accountBalanceRepository.getLatestBalance(bankName, accountNumber)
-                    transaction.copy(accountId = account?.id?.toString()) to action.value
+                val accountById = accountBalanceRepository.getAccountById(action.value)
+                if (accountById != null) {
+                    transaction.copy(accountId = accountById.id, fromAccountId = accountById.id, fromAccount = accountById.accountLast4) to accountById.id
                 } else {
-                    transaction to action.value
+                    val parts = action.value.split("|")
+                    if (parts.size == 2) {
+                        val bankName = parts[0]
+                        val accountNumber = parts[1]
+                        val account = accountBalanceRepository.getLatestBalance(bankName, accountNumber)
+                        transaction.copy(accountId = account?.id, fromAccountId = account?.id, fromAccount = account?.accountLast4 ?: transaction.fromAccount) to (account?.id ?: action.value)
+                    } else {
+                        transaction to action.value
+                    }
                 }
             }
             else -> transaction to getFieldValue(transaction, null, action.field)

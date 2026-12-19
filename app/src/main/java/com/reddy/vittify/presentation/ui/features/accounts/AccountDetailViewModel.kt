@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
@@ -11,6 +12,7 @@ import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyListState
 import com.reddy.vittify.utils.CurrencyFormatter
@@ -37,6 +39,21 @@ class AccountDetailViewModel @Inject constructor(
     
     private val bankName: String = savedStateHandle.get<String>("bankName") ?: ""
     private val accountLast4: String = savedStateHandle.get<String>("accountLast4") ?: ""
+    private val accountIdParam: String = savedStateHandle.get<String>("accountId") ?: ""
+
+    private fun latestBalanceFlow(): Flow<AccountBalanceEntity?> =
+        if (accountIdParam.isNotBlank()) {
+            accountBalanceRepository.getAccountByIdFlow(accountIdParam)
+        } else {
+            accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4)
+        }
+
+    private fun accountTransactionsFlow(): Flow<List<TransactionEntity>> =
+        if (accountIdParam.isNotBlank()) {
+            transactionRepository.getTransactionsByAccountId(accountIdParam, accountLast4)
+        } else {
+            transactionRepository.getTransactionsByAccount(bankName, accountLast4)
+        }
     
     private val _uiState = MutableStateFlow(AccountDetailUiState())
     val uiState: StateFlow<AccountDetailUiState> = _uiState.asStateFlow()
@@ -80,9 +97,9 @@ class AccountDetailViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 selectedDateRange,
-                transactionRepository.getTransactionsByAccount(bankName, accountLast4),
+                accountTransactionsFlow(),
                 currencyRepository.effectiveBaseCurrencyCode,
-                accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4),
+                latestBalanceFlow(),
                 currencyConversionService.rateChangeTrigger
             ) { dateRange, allTransactions, mainCurrency, latestBalance, _ ->
                 val (startDate, endDate) = getDateRangeValues(dateRange)
@@ -97,6 +114,9 @@ class AccountDetailViewModel @Inject constructor(
                 }
 
                 val accountPrimaryCurrency = latestBalance?.currency ?: getPrimaryCurrencyForAccount(bankName)
+                val isCreditCard = latestBalance?.isCreditCard == true
+                val accountId = latestBalance?.id
+                val fullAccountName = latestBalance?.accountName
                 val hasMultipleCurrencies = filteredTransactions
                     .map { it.currency }
                     .distinct()
@@ -123,26 +143,55 @@ class AccountDetailViewModel @Inject constructor(
                         transaction.amount
                     }
 
-                    if (transaction.transactionType == TransactionType.INCOME) {
-                        totalIncome += convertedAmount
-                    } else if (transaction.transactionType == TransactionType.TRANSFER) {
-                        val isSender = transaction.fromAccount == accountLast4
-                        
-                        // If it's a transfer and we are not the sender, but this transaction was fetched 
-                        // for our account, we must be the receiver.
-                        val isReceiver = !isSender && transaction.toAccount == accountLast4
-
-                        if (isReceiver) {
+                    when {
+                        transaction.transactionType.isBalanceMarker() -> {
+                            // Balance markers (INITIAL_BALANCE / BALANCE_UPDATE) do not count as period income/spending
+                        }
+                        transaction.transactionType == TransactionType.INCOME -> {
                             totalIncome += convertedAmount
-                        } else if (isSender) {
+                        }
+                        transaction.transactionType == TransactionType.CREDIT -> {
+                            if (isCreditCard) {
+                                totalExpenses += convertedAmount
+                            } else {
+                                totalIncome += convertedAmount
+                            }
+                        }
+                        transaction.transactionType == TransactionType.TRANSFER -> {
+                            val direction = BalanceCalculator.resolveTransferDirection(
+                                transaction = transaction,
+                                accountId = accountId,
+                                accountLast4 = accountLast4,
+                                bankName = bankName,
+                                accountName = fullAccountName
+                            )
+                            when (direction) {
+                                BalanceCalculator.TransferDirection.DESTINATION -> {
+                                    val targetAmt = transaction.targetAmount
+                                    val incomingConverted = if (targetAmt != null) {
+                                        if (accountPrimaryCurrency != mainCurrency) {
+                                            currencyConversionService.convertAmount(
+                                                amount = targetAmt,
+                                                fromCurrency = accountPrimaryCurrency,
+                                                toCurrency = mainCurrency
+                                            )
+                                        } else {
+                                            targetAmt
+                                        }
+                                    } else {
+                                        convertedAmount
+                                    }
+                                    totalIncome += incomingConverted
+                                }
+                                BalanceCalculator.TransferDirection.SOURCE -> {
+                                    totalExpenses += convertedAmount
+                                }
+                                BalanceCalculator.TransferDirection.NONE -> Unit
+                            }
+                        }
+                        else -> {
                             totalExpenses += convertedAmount
                         }
-                    } else if (transaction.transactionType.isBalanceMarker()) {
-                        // Balance markers (INITIAL_BALANCE / BALANCE_UPDATE) do not count as period income/spending
-                    } else if (transaction.transactionType == TransactionType.CREDIT) {
-                        totalExpenses += convertedAmount
-                    } else {
-                        totalExpenses += convertedAmount
                     }
                 }
 
@@ -175,7 +224,7 @@ class AccountDetailViewModel @Inject constructor(
     
     private fun observeBalanceHistory() {
         viewModelScope.launch {
-            accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4)
+            latestBalanceFlow()
                 .collect { latestBalance ->
                     _uiState.update { state ->
                         state.copy(currentBalance = latestBalance)
@@ -204,26 +253,41 @@ class AccountDetailViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 selectedDateRange,
-                accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4),
-                transactionRepository.getTransactionsByAccount(bankName, accountLast4),
+                latestBalanceFlow(),
+                accountTransactionsFlow(),
+                currencyRepository.effectiveBaseCurrencyCode,
                 currencyConversionService.rateChangeTrigger
-            ) { dateRange, latestBalanceEntity, transactions, _ ->
+            ) { dateRange, latestBalanceEntity, transactions, effectiveCurrency, _ ->
                 val (startDate, endDate) = getDateRangeValues(dateRange)
+                val validTransactions = transactions.filter { !it.isDeleted }
 
                 val chartStartDate = when (dateRange) {
-                    DateRange.LAST_7_DAYS -> endDate.minusDays(14)
-                    DateRange.LAST_30_DAYS -> endDate.minusMonths(2)
-                    DateRange.LAST_3_MONTHS -> endDate.minusMonths(4)
-                    DateRange.LAST_6_MONTHS -> endDate.minusMonths(8)
-                    DateRange.LAST_YEAR -> endDate.minusMonths(15)
-                    DateRange.ALL_TIME -> LocalDateTime.of(2000, 1, 1, 0, 0)
+                    DateRange.LAST_7_DAYS -> endDate.minusDays(7)
+                    DateRange.LAST_30_DAYS -> endDate.minusDays(30)
+                    DateRange.LAST_3_MONTHS -> endDate.minusMonths(3)
+                    DateRange.LAST_6_MONTHS -> endDate.minusMonths(6)
+                    DateRange.LAST_YEAR -> endDate.minusYears(1)
+                    DateRange.ALL_TIME -> validTransactions.minOfOrNull { it.dateTime }
+                        ?.toLocalDate()?.atStartOfDay()
+                        ?: endDate.minusDays(30)
                 }
 
-                val effectiveCurrency = currencyRepository.effectiveBaseCurrencyCode.first()
                 val currentBalance = latestBalanceEntity?.balance ?: BigDecimal.ZERO
                 val accountCurrency = latestBalanceEntity?.currency ?: "INR"
+                val isCreditCard = latestBalanceEntity?.isCreditCard == true
+                val accountId = latestBalanceEntity?.id
+                val fullAccountName = latestBalanceEntity?.accountName
 
-                val validTransactions = transactions.filter { !it.isDeleted }
+                val convertedToAccountCurrency = validTransactions
+                    .filter { it.currency.isNotBlank() && !it.currency.equals(accountCurrency, ignoreCase = true) }
+                    .associate { tx ->
+                        tx.id to currencyConversionService.convertAmount(
+                            amount = tx.amount,
+                            fromCurrency = tx.currency,
+                            toCurrency = accountCurrency,
+                            date = tx.dateTime.toLocalDate()
+                        )
+                    }
                 val txByDate = validTransactions.groupBy { it.dateTime.toLocalDate() }
 
                 val startLocalDate = chartStartDate.toLocalDate()
@@ -240,17 +304,25 @@ class AccountDetailViewModel @Inject constructor(
                     var dayNetChange = BigDecimal.ZERO
 
                     for (tx in dayTransactions) {
-                        val isTransferIn = tx.transactionType == TransactionType.TRANSFER && tx.toAccount == accountLast4
-                        val isTransferOut = tx.transactionType == TransactionType.TRANSFER && tx.fromAccount == accountLast4
-
-                        when {
-                            tx.transactionType == TransactionType.INCOME || tx.transactionType == TransactionType.CREDIT || isTransferIn -> {
-                                dayNetChange = dayNetChange.add(tx.amount)
-                            }
-                            tx.transactionType == TransactionType.EXPENSE || tx.transactionType == TransactionType.INVESTMENT || isTransferOut -> {
-                                dayNetChange = dayNetChange.subtract(tx.amount)
-                            }
+                        val direction = if (tx.transactionType == TransactionType.TRANSFER) {
+                            BalanceCalculator.resolveTransferDirection(
+                                transaction = tx,
+                                accountId = accountId,
+                                accountLast4 = accountLast4,
+                                bankName = bankName,
+                                accountName = fullAccountName
+                            )
+                        } else {
+                            BalanceCalculator.TransferDirection.NONE
                         }
+                        val effectiveAmount = BalanceCalculator.getEffectiveAmount(tx, direction, convertedToAccountCurrency)
+                        val delta = BalanceCalculator.balanceEffect(
+                            amount = effectiveAmount,
+                            transactionType = tx.transactionType,
+                            isCreditCard = isCreditCard,
+                            direction = direction
+                        )
+                        dayNetChange = dayNetChange.add(delta)
                     }
 
                     runningBalance = runningBalance.subtract(dayNetChange)

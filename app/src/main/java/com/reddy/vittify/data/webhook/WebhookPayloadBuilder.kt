@@ -196,7 +196,7 @@ class WebhookPayloadBuilder @Inject constructor(
             .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) }
         return accounts.map { account ->
             WebhookAccountPayload(
-                id = "account_${account.bankName}_${account.accountLast4}",
+                id = account.id,
                 bankName = account.bankName,
                 accountLast4 = account.accountLast4,
                 balance = account.balance.asPlainStringSafe(),

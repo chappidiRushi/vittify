@@ -32,6 +32,7 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifyListState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -425,11 +426,34 @@ class TransactionsViewModel @Inject constructor(
 
     fun setCategoryFilter(category: String) {
         val current = _categoryFilter.value
-        _categoryFilter.value = if (current.contains(category)) current - category else current + category
+        val updated = if (current.contains(category)) current - category else current + category
+        _categoryFilter.value = updated
+        pruneOrphanedSubcategories(updated)
     }
 
     fun clearCategoryFilter() {
         _categoryFilter.value = emptySet()
+        _subcategoryFilter.value = emptySet()
+    }
+
+    private fun pruneOrphanedSubcategories(selectedCategories: Set<String>) {
+        if (selectedCategories.isEmpty()) {
+            _subcategoryFilter.value = emptySet()
+            return
+        }
+        val categoriesMap = categories.value
+        val subcategoriesMap = subcategories.value
+        if (categoriesMap.isEmpty() || subcategoriesMap.isEmpty()) return
+
+        val allowedCategoryIds = selectedCategories.mapNotNull { categoriesMap[it]?.id }.toSet()
+        val allowedSubcategories = subcategoriesMap.values
+            .filter { it.categoryId in allowedCategoryIds }
+            .map { it.name }
+            .toSet()
+
+        _subcategoryFilter.update { current ->
+            current.filter { it in allowedSubcategories }.toSet()
+        }
     }
 
     fun setSubcategoryFilter(subcategory: String?) {
@@ -637,7 +661,7 @@ class TransactionsViewModel @Inject constructor(
         clearCategoryFilter()
         clearExtendedFilters()
         updateSearchQuery("")
-        selectPeriod(TimePeriod.THIS_MONTH)
+        clearCustomDateRange()
         setTransactionTypeFilter(TransactionTypeFilter.ALL)
         setSortOption(SortOption.DATE_NEWEST)
 
@@ -650,15 +674,14 @@ class TransactionsViewModel @Inject constructor(
             updateSearchQuery(decodeUrlParam(it))
         }
 
-        period?.let { periodName ->
-            when (periodName) {
-                "THIS_MONTH" -> TimePeriod.THIS_MONTH
-                "LAST_MONTH" -> TimePeriod.LAST_MONTH
-                "CURRENT_FY" -> TimePeriod.CURRENT_FY
-                "ALL" -> TimePeriod.ALL
-                else -> null
-            }?.let(::selectPeriod)
+        val targetPeriod = when (period) {
+            "THIS_MONTH" -> TimePeriod.THIS_MONTH
+            "LAST_MONTH" -> TimePeriod.LAST_MONTH
+            "CURRENT_FY" -> TimePeriod.CURRENT_FY
+            "ALL" -> TimePeriod.ALL
+            else -> TimePeriod.THIS_MONTH
         }
+        _selectedPeriod.value = targetPeriod
 
         type?.let { typeName ->
             val mappedType = when (typeName) {
@@ -866,53 +889,77 @@ class TransactionsViewModel @Inject constructor(
         )
 
         val partnerName = p2pPreferences.getPartnerName()
-        val grouped = groupTransactionsByDate(sorted)
-        val groupOrder = listOf(
-            DateGroup.TODAY,
-            DateGroup.YESTERDAY,
-            DateGroup.THIS_WEEK,
-            DateGroup.EARLIER
+        fun toListRow(tx: TransactionEntity, showDate: Boolean) = TransactionListRow(
+            transaction = tx,
+            model = mapTransactionToRowModel(
+                context = context,
+                transaction = tx,
+                categoriesMap = categoriesMap,
+                subcategoriesMap = subcategoriesMap,
+                accountsMap = accountsMap,
+                convertedAmounts = convertedAmounts,
+                splitTransactionIds = splitIds,
+                baseCurrency = baseCurrencyCode,
+                isCoupleTrackingEnabled = coupleState.coupleEnabled,
+                activeViewMode = coupleState.viewMode,
+                myUserId = myDeviceId,
+                partnerName = partnerName,
+                showDate = showDate
+            )
         )
-        val listGroups = groupOrder.mapNotNull { group ->
-            val groupTransactions = grouped[group]
-            if (groupTransactions.isNullOrEmpty()) {
-                null
-            } else {
-                val title = when (group) {
-                    DateGroup.TODAY -> todayLabel
-                    DateGroup.YESTERDAY -> yesterdayLabel
-                    DateGroup.THIS_WEEK -> thisWeekLabel
-                    DateGroup.EARLIER -> earlierLabel
+
+        val listGroups = when (criteria.sortOption) {
+            SortOption.DATE_NEWEST, SortOption.DATE_OLDEST -> {
+                val grouped = groupTransactionsByDate(sorted)
+                val groupOrder = if (criteria.sortOption == SortOption.DATE_OLDEST) {
+                    listOf(DateGroup.EARLIER, DateGroup.THIS_WEEK, DateGroup.YESTERDAY, DateGroup.TODAY)
+                } else {
+                    listOf(DateGroup.TODAY, DateGroup.YESTERDAY, DateGroup.THIS_WEEK, DateGroup.EARLIER)
                 }
-                val rows = groupTransactions.map { tx ->
-                    TransactionListRow(
-                        transaction = tx,
-                        model = mapTransactionToRowModel(
-                            context = context,
-                            transaction = tx,
-                            categoriesMap = categoriesMap,
-                            subcategoriesMap = subcategoriesMap,
-                            accountsMap = accountsMap,
-                            convertedAmounts = convertedAmounts,
-                            splitTransactionIds = splitIds,
-                            baseCurrency = baseCurrencyCode,
-                            isCoupleTrackingEnabled = coupleState.coupleEnabled,
-                            activeViewMode = coupleState.viewMode,
-                            myUserId = myDeviceId,
-                            partnerName = partnerName,
-                            showDate = group == DateGroup.EARLIER
+                groupOrder.mapNotNull { group ->
+                    val groupTransactions = grouped[group]
+                    if (groupTransactions.isNullOrEmpty()) {
+                        null
+                    } else {
+                        val title = when (group) {
+                            DateGroup.TODAY -> todayLabel
+                            DateGroup.YESTERDAY -> yesterdayLabel
+                            DateGroup.THIS_WEEK -> thisWeekLabel
+                            DateGroup.EARLIER -> earlierLabel
+                        }
+                        val rows = groupTransactions.map { tx ->
+                            toListRow(tx, showDate = group == DateGroup.EARLIER)
+                        }.toImmutableList()
+                        VittifyListGroup(
+                            id = group,
+                            title = title,
+                            items = rows,
+                            keyOf = { entry -> entry.transaction.id },
+                            badgeText = rows.size.toString()
+                        )
+                    }
+                }.toImmutableList()
+            }
+            SortOption.AMOUNT_HIGHEST,
+            SortOption.AMOUNT_LOWEST,
+            SortOption.MERCHANT_AZ,
+            SortOption.MERCHANT_ZA -> {
+                if (sorted.isEmpty()) {
+                    persistentListOf()
+                } else {
+                    val rows = sorted.map { tx -> toListRow(tx, showDate = true) }.toImmutableList()
+                    persistentListOf(
+                        VittifyListGroup(
+                            id = DateGroup.EARLIER,
+                            title = "",
+                            items = rows,
+                            keyOf = { entry -> entry.transaction.id },
+                            badgeText = rows.size.toString()
                         )
                     )
-                }.toImmutableList()
-                VittifyListGroup(
-                    id = group,
-                    title = title,
-                    items = rows,
-                    keyOf = { entry -> entry.transaction.id },
-                    badgeText = rows.size.toString()
-                )
+                }
             }
-        }.toImmutableList()
+        }
 
         return ComputedTransactionsSnapshot(
             transactions = sorted,

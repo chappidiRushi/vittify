@@ -3,6 +3,7 @@ package com.reddy.vittify.data.webcompanion
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.BudgetEntity
 import com.reddy.vittify.data.database.entity.CardEntity
@@ -86,6 +87,7 @@ class AppWebCompanionGateway @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val nlpTransactionParser: NlpTransactionParser,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val currencyConversionService: CurrencyConversionService,
 ) : WebCompanionGateway {
 
     private val json = Json {
@@ -254,8 +256,16 @@ class AppWebCompanionGateway @Inject constructor(
 
     override suspend fun deleteAccount(id: String): MutationResultDto {
         require(id.isNotBlank()) { "Account ID is required." }
+        val existing = accountBalanceRepository.getAccountById(id)
+        if (existing != null) {
+            transactionRepository.handleAccountDeletion(
+                bankName = existing.bankName,
+                accountLast4 = existing.accountLast4,
+                accountIds = listOf(existing.id)
+            )
+        }
         accountBalanceRepository.deleteAccountById(id)
-        return MutationResultDto(success = true, id = id, affectedCount = 1)
+        return MutationResultDto(success = true, id = id, affectedCount = if (existing != null) 1 else 0)
     }
 
     // --- Cards CRUD ---
@@ -417,6 +427,26 @@ class AppWebCompanionGateway @Inject constructor(
         }
 
         return if (existing != null && !existing.isDeleted) {
+            val resolvedToAccountId = targetAcc?.id ?: if (txType == TransactionType.TRANSFER) request.toAccountId else null
+            val resolvedTargetAmount = if (txType == TransactionType.TRANSFER) {
+                val transferInputsChanged = existing.transactionType != TransactionType.TRANSFER ||
+                    existing.amount.compareTo(amount) != 0 ||
+                    !existing.currency.equals(currency, ignoreCase = true) ||
+                    existing.toAccountId != resolvedToAccountId
+                when {
+                    !transferInputsChanged && existing.targetAmount != null -> existing.targetAmount
+                    targetAcc != null && !targetAcc.currency.equals(currency, ignoreCase = true) -> {
+                        currencyConversionService.convertAmountOrNull(
+                            amount = amount,
+                            fromCurrency = currency,
+                            toCurrency = targetAcc.currency,
+                            date = dateTime.toLocalDate()
+                        ) ?: if (!transferInputsChanged) existing.targetAmount else null
+                    }
+                    else -> amount
+                }
+            } else null
+
             val updated = existing.copy(
                 amount = amount,
                 merchantName = merchant,
@@ -428,15 +458,28 @@ class AppWebCompanionGateway @Inject constructor(
                 currency = currency,
                 accountId = sourceAcc?.id ?: request.accountId,
                 fromAccountId = sourceAcc?.id ?: request.accountId,
-                toAccountId = targetAcc?.id ?: if (txType == TransactionType.TRANSFER) request.toAccountId else null,
+                toAccountId = resolvedToAccountId,
                 fromAccount = sourceAcc?.accountLast4 ?: existing.fromAccount,
                 toAccount = targetAcc?.accountLast4 ?: if (txType == TransactionType.TRANSFER) existing.toAccount else null,
+                targetAmount = resolvedTargetAmount,
                 updatedAt = LocalDateTime.now(),
             )
             transactionRepository.updateTransaction(updated)
             transactionBalanceService.updateTransaction(existing, updated)
             updated.toDto()
         } else {
+            val newTargetAmount = if (txType == TransactionType.TRANSFER && targetAcc != null) {
+                if (!targetAcc.currency.equals(currency, ignoreCase = true)) {
+                    currencyConversionService.convertAmountOrNull(
+                        amount = amount,
+                        fromCurrency = currency,
+                        toCurrency = targetAcc.currency,
+                        date = dateTime.toLocalDate()
+                    )
+                } else {
+                    amount
+                }
+            } else null
             val newId = addTransactionUseCase.execute(
                 amount = amount,
                 merchant = merchant,
@@ -451,6 +494,8 @@ class AppWebCompanionGateway @Inject constructor(
                 accountLast4 = sourceAcc?.accountLast4,
                 targetAccountBankName = targetAcc?.bankName,
                 targetAccountLast4 = targetAcc?.accountLast4,
+                targetAccountId = targetAcc?.id,
+                targetAmount = newTargetAmount,
             )
             transactionRepository.getTransactionById(newId)?.toDto()
                 ?: throw IllegalStateException("Saved transaction could not be loaded.")
@@ -479,13 +524,18 @@ class AppWebCompanionGateway @Inject constructor(
                 if (base.contains(tag)) base else listOf(base, tag).filter { it.isNotEmpty() }.joinToString(" ")
             } else old.description
 
+            val resolvedType = newType ?: old.transactionType
+            val isTransfer = resolvedType == TransactionType.TRANSFER
             val updated = old.copy(
                 category = newCat ?: old.category,
                 subcategory = newSub ?: old.subcategory,
-                transactionType = newType ?: old.transactionType,
+                transactionType = resolvedType,
                 accountId = targetAcc?.id ?: old.accountId,
                 fromAccountId = targetAcc?.id ?: old.fromAccountId,
                 fromAccount = targetAcc?.accountLast4 ?: old.fromAccount,
+                toAccountId = if (isTransfer) old.toAccountId else null,
+                toAccount = if (isTransfer) old.toAccount else null,
+                targetAmount = if (isTransfer) old.targetAmount else null,
                 description = mergedDesc,
                 updatedAt = LocalDateTime.now(),
             )

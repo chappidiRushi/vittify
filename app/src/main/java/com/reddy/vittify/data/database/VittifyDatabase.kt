@@ -85,7 +85,7 @@ import com.reddy.vittify.data.sync.dao.SyncChangeDao
             TransactionItemEntity::class,
             SyncChangeEntity::class
         ],
-    version = 65,
+    version = 66,
     exportSchema = true,
     autoMigrations =
         [
@@ -1747,6 +1747,26 @@ val MIGRATION_63_64 = object : Migration(63, 64) {
 val MIGRATION_64_65 = object : Migration(64, 65) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `transactions` ADD COLUMN `is_duplicate_dismissed` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_65_66 = object : Migration(65, 66) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `cards` ADD COLUMN `account_id` TEXT")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_cards_account_id` ON `cards` (`account_id`)")
+        db.execSQL(
+            """
+            UPDATE `cards`
+            SET `account_id` = (
+                SELECT a.`id`
+                FROM `account_balances` a
+                WHERE a.`bank_name` = `cards`.`bank_name`
+                  AND a.`account_last4` = `cards`.`account_last4`
+                LIMIT 1
+            )
+            WHERE `account_last4` IS NOT NULL AND `account_last4` != ''
+            """.trimIndent()
+        )
     }
 }
 

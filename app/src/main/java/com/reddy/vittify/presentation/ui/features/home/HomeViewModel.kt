@@ -42,6 +42,7 @@ import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import com.reddy.vittify.presentation.ui.util.ToastManager
 import com.reddy.vittify.presentation.ui.util.ToastType
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.vittify.widget.FinancialOverviewWidgetProvider
 import com.reddy.vittify.worker.OptimizedSmsReaderWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -333,7 +334,8 @@ class HomeViewModel @Inject constructor(
 
         val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
         val visible = viewModeFiltered.filter { account ->
-            !hiddenAccounts.contains("${account.bankName}_${account.accountLast4}")
+            !hiddenAccounts.contains(account.id) &&
+                !hiddenAccounts.contains("${account.bankName}_${account.accountLast4}")
         }
 
         val regularAccounts = visible.filter { !it.isCreditCard && it.balance.compareTo(BigDecimal.ZERO) != 0 }
@@ -526,7 +528,10 @@ class HomeViewModel @Inject constructor(
 
                 var totalAmount = BigDecimal.ZERO
                 for (subscription in subscriptions) {
-                    totalAmount = totalAmount.add(convertIfNeeded(subscription.amount, subscription.currency, targetCurrency))
+                    val converted = convertIfNeeded(subscription.amount, subscription.currency, targetCurrency)
+                    totalAmount = totalAmount.add(
+                        SubscriptionUtils.monthlyEquivalent(converted, subscription.billingCycle)
+                    )
                 }
 
                 _uiState.update {
@@ -602,6 +607,15 @@ class HomeViewModel @Inject constructor(
                     refreshRates = false
                 )
 
+                val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
+                val hiddenAccountIds = allBalances
+                    .filter {
+                        hiddenAccounts.contains(it.id) ||
+                            hiddenAccounts.contains("${it.bankName}_${it.accountLast4}")
+                    }
+                    .map { it.id }
+                    .toSet()
+
                 val validTransactions = filterTransactionsByViewMode(
                     allTransactions,
                     coupleState.viewMode,
@@ -609,6 +623,18 @@ class HomeViewModel @Inject constructor(
                     allBalances
                 )
                     .filter { !it.isDeleted }
+                    .filter { tx ->
+                        val primaryId = tx.accountId ?: tx.fromAccountId
+                        if (primaryId != null && primaryId in hiddenAccountIds) {
+                            false
+                        } else if (hiddenAccountIds.isNotEmpty() && tx.transactionType == TransactionType.TRANSFER) {
+                            // Keep transfers crossing between visible and hidden accounts
+                            val toId = tx.toAccountId
+                            !(primaryId in hiddenAccountIds && toId in hiddenAccountIds)
+                        } else {
+                            true
+                        }
+                    }
                     .sortedBy { it.dateTime }
 
                 val txByDate = validTransactions.groupBy { it.dateTime.toLocalDate() }
@@ -628,7 +654,16 @@ class HomeViewModel @Inject constructor(
                     for (tx in (txByDate[currentDate] ?: emptyList()).sortedByDescending { it.dateTime }) {
                         val convertedAmt = convertIfNeeded(tx.amount, tx.currency, selectedCurrency)
                         when (tx.transactionType) {
-                            TransactionType.INCOME, TransactionType.CREDIT -> dayNetChange = dayNetChange.add(convertedAmt)
+                            TransactionType.INCOME -> dayNetChange = dayNetChange.add(convertedAmt)
+                            TransactionType.CREDIT -> {
+                                val isCreditCard = isCreditCardTransaction(tx, allBalances)
+                                // Credit-card CREDIT increases debt (reduces net worth); regular-account CREDIT increases balance
+                                dayNetChange = if (isCreditCard) {
+                                    dayNetChange.subtract(convertedAmt)
+                                } else {
+                                    dayNetChange.add(convertedAmt)
+                                }
+                            }
                             TransactionType.EXPENSE, TransactionType.INVESTMENT -> dayNetChange = dayNetChange.subtract(convertedAmt)
                             else -> {}
                         }
@@ -665,11 +700,10 @@ class HomeViewModel @Inject constructor(
         val lastTotal = _uiState.value.lastMonthTotal
         val totalChange = currentTotal - lastTotal
 
-        val monthlyChangePercent = if (lastTotal != BigDecimal.ZERO) {
-            ((totalChange.toDouble() / lastTotal.toDouble()) * 100).toInt()
-        } else if (totalChange != BigDecimal.ZERO) {
-            100
+        val monthlyChangePercent = if (lastTotal.compareTo(BigDecimal.ZERO) != 0) {
+            ((totalChange.toDouble() / lastTotal.abs().toDouble()) * 100).toInt()
         } else {
+            // Avoid misleading "-100% vs Last Month" when last month has no baseline data.
             0
         }
 
@@ -1011,6 +1045,15 @@ class HomeViewModel @Inject constructor(
                 ViewMode.COMBINED -> "Shared"
                 ViewMode.PERSONAL -> userName
             }
+        }
+
+        fun isCreditCardTransaction(
+            tx: TransactionEntity,
+            balances: List<AccountBalanceEntity>
+        ): Boolean {
+            return balances.firstOrNull { acc ->
+                BalanceCalculator.matchesPrimaryAccount(acc, tx)
+            }?.isCreditCard == true
         }
 
         fun abbreviateName(name: String): String {

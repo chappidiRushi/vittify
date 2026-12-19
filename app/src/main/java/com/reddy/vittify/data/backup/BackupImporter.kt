@@ -657,7 +657,11 @@ class BackupImporter @Inject constructor(
                     val needsBalanceUpdate = (primaryId != null && primaryId !in accountsWithBackupBalance) ||
                         (inserted.transactionType == TransactionType.TRANSFER && toId != null && toId !in accountsWithBackupBalance)
                     if (needsBalanceUpdate) {
-                        transactionBalanceService.get().applyTransaction(inserted, inserted.id)
+                        transactionBalanceService.get().applyTransaction(
+                            transaction = inserted,
+                            transactionId = inserted.id,
+                            skipAccounts = accountsWithBackupBalance
+                        )
                     }
                 }
 

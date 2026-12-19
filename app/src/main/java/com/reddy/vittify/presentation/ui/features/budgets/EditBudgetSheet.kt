@@ -151,14 +151,14 @@ fun EditBudgetSheet(
 
     if (showStartDatePicker) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = budgetState.startDate.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            initialSelectedDateMillis = budgetState.startDate.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
         )
         VittifyDatePickerDialog(
             state = datePickerState,
             onDismiss = { showStartDatePicker = false },
             onConfirm = {
                 datePickerState.selectedDateMillis?.let {
-                    onStartDateChange(LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()))
+                    onStartDateChange(Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().atStartOfDay())
                 }
                 showStartDatePicker = false
             }
@@ -167,14 +167,14 @@ fun EditBudgetSheet(
 
     if (showEndDatePicker) {
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = budgetState.endDate.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            initialSelectedDateMillis = budgetState.endDate.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
         )
         VittifyDatePickerDialog(
             state = datePickerState,
             onDismiss = { showEndDatePicker = false },
             onConfirm = {
                 datePickerState.selectedDateMillis?.let {
-                    onEndDateChange(LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()))
+                    onEndDateChange(Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().atTime(java.time.LocalTime.MAX))
                 }
                 showEndDatePicker = false
             }
@@ -375,7 +375,7 @@ fun EditBudgetSheet(
     }
 
     val daysCount = remember(budgetState.startDate, budgetState.endDate) {
-        ChronoUnit.DAYS.between(budgetState.startDate.toLocalDate(), budgetState.endDate.toLocalDate()).coerceAtLeast(1)
+        (ChronoUnit.DAYS.between(budgetState.startDate.toLocalDate(), budgetState.endDate.toLocalDate()) + 1L).coerceAtLeast(1L)
     }
     val previewCardModel = remember(budgetState, parsedColor, daysCount) {
         BudgetCardUiModel(

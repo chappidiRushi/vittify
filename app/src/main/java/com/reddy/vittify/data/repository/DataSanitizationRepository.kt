@@ -89,8 +89,8 @@ class DataSanitizationRepository @Inject constructor(
         // 3. Account Health Issues
         val duplicateAccountGroups = allAccounts
             .filter { !it.isWallet && !it.accountLast4.equals("wallet", ignoreCase = true) }
-            .groupBy { it.accountLast4.trim().lowercase() }
-            .filter { (last4, list) -> last4.isNotBlank() && list.size > 1 }
+            .groupBy { "${it.bankName.trim().lowercase()}|${it.accountLast4.trim().lowercase()}" }
+            .filter { (key, list) -> key.isNotBlank() && list.size > 1 }
 
         val badAccounts = allAccounts.filter { acc ->
             if (acc.isWallet || acc.accountLast4.equals("wallet", ignoreCase = true)) false
@@ -104,15 +104,21 @@ class DataSanitizationRepository @Inject constructor(
 
         val orphanedCards = allCards.filter { card ->
             if (card.cardType == com.reddy.vittify.data.database.entity.CardType.DEBIT) {
-                val cardAccLast4 = card.accountLast4?.trim()?.lowercase() ?: ""
-                cardAccLast4.isBlank() || cardAccLast4 !in accountLast4Set
+                val cardAccId = card.accountId?.ifBlank { null }
+                if (cardAccId != null) {
+                    cardAccId !in accountMapById
+                } else {
+                    val cardAccLast4 = card.accountLast4?.trim()?.lowercase() ?: ""
+                    cardAccLast4.isBlank() || cardAccLast4 !in accountLast4Set
+                }
             } else {
                 false
             }
         }
 
         val hiddenAccounts = allAccounts.filter { acc ->
-            hiddenAccountKeys.contains("${acc.bankName}_${acc.accountLast4}")
+            hiddenAccountKeys.contains(acc.id) ||
+                hiddenAccountKeys.contains("${acc.bankName}_${acc.accountLast4}")
         }
 
         // Account Discrepancies (Unified with AccountAudit single source of truth)
@@ -177,7 +183,7 @@ class DataSanitizationRepository @Inject constructor(
         }
 
         val corruptedTxns = activeTransactions.filter { tx ->
-            tx.amount <= BigDecimal.ZERO
+            tx.amount <= BigDecimal.ZERO && !tx.transactionType.isBalanceMarker()
         }
 
         val blankMerchantTxns = activeTransactions.filter { tx ->
@@ -344,7 +350,7 @@ class DataSanitizationRepository @Inject constructor(
     suspend fun deleteCorruptedTransactions(): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
             val corrupted = transactionDao.getAllTransactions().first()
-                .filter { !it.isDeleted && it.amount <= BigDecimal.ZERO }
+                .filter { !it.isDeleted && it.amount <= BigDecimal.ZERO && !it.transactionType.isBalanceMarker() }
             if (corrupted.isNotEmpty()) {
                 transactionRepository.get().deleteTransactions(corrupted, hardDelete = true)
             }
@@ -413,19 +419,62 @@ class DataSanitizationRepository @Inject constructor(
         newBalance: BigDecimal?
     ): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            val mergedSourcesBalance = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
+            val latestTarget = accountBalanceDao.getAccountById(targetAccount.id) ?: targetAccount
+            val targetSigned = if (latestTarget.isCreditCard) latestTarget.balance.negate() else latestTarget.balance
+            val mergedSourcesSigned = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
                 val latestSrc = accountBalanceDao.getLatestBalance(src.bankName, src.accountLast4) ?: src
-                acc + latestSrc.balance
+                val converted = if (!latestSrc.currency.equals(latestTarget.currency, ignoreCase = true)) {
+                    currencyConversionService.convertAmount(
+                        amount = latestSrc.balance,
+                        fromCurrency = latestSrc.currency,
+                        toCurrency = latestTarget.currency
+                    )
+                } else {
+                    latestSrc.balance
+                }
+                val signed = if (latestSrc.isCreditCard) converted.negate() else converted
+                acc + signed
             }
+            val combinedSigned = targetSigned + mergedSourcesSigned
+            val combinedBalance = if (latestTarget.isCreditCard) combinedSigned.negate() else combinedSigned
+
             sourceAccounts.forEach { source ->
+                val latestSrc = accountBalanceDao.getLatestBalance(source.bankName, source.accountLast4) ?: source
+                if (latestSrc.isCreditCard != latestTarget.isCreditCard) {
+                    val srcTxns = transactionRepository.get().getTransactionsForAccount(
+                        accountId = latestSrc.id,
+                        bankName = latestSrc.bankName,
+                        accountLast4 = latestSrc.accountLast4
+                    )
+                    srcTxns.forEach { tx ->
+                        if (!BalanceCalculator.matchesPrimaryAccount(latestSrc, tx)) return@forEach
+                        when (tx.transactionType) {
+                            com.reddy.vittify.data.database.entity.TransactionType.INITIAL_BALANCE -> {
+                                transactionRepository.get().updateTransaction(
+                                    tx.copy(amount = tx.amount.negate(), updatedAt = LocalDateTime.now())
+                                )
+                            }
+                            com.reddy.vittify.data.database.entity.TransactionType.CREDIT -> {
+                                val mapped = if (latestSrc.isCreditCard) {
+                                    com.reddy.vittify.data.database.entity.TransactionType.EXPENSE
+                                } else {
+                                    com.reddy.vittify.data.database.entity.TransactionType.INCOME
+                                }
+                                transactionRepository.get().updateTransaction(
+                                    tx.copy(transactionType = mapped, updatedAt = LocalDateTime.now())
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
                 transactionDao.updateAccountIdForTransactions(
                     oldAccountId = source.id,
                     newAccountId = targetAccount.id
                 )
                 accountBalanceDao.deleteAccount(source.bankName, source.accountLast4)
             }
-            val latestTarget = accountBalanceDao.getAccountById(targetAccount.id) ?: targetAccount
-            val targetNewBalance = newBalance ?: (latestTarget.balance + mergedSourcesBalance)
+            val targetNewBalance = newBalance ?: combinedBalance
             accountBalanceDao.updateBalanceById(targetAccount.id, targetNewBalance)
             SanitizationOperationResult(true, "Accounts successfully merged into ${targetAccount.bankName}", sourceAccounts.size)
         } catch (e: Exception) {

@@ -203,6 +203,7 @@ fun TransactionTabContent(
                 currencyCode = uiState.currency,
                 tone = amountTone,
                 label = stringResource(R.string.enter_amount),
+                enabled = uiState.items.isEmpty(),
                 isRequired = true,
                 errorText = uiState.amountError,
                 onClick = { showNumberPad = true }
@@ -313,7 +314,7 @@ fun TransactionTabContent(
                 subcategoryName = uiState.subcategory,
                 selectedCategory = selectedCategoryObj,
                 selectedSubcategory = selectedSubcategoryObj,
-                isSplit = uiState.items.isNotEmpty(),
+                isSplit = uiState.items.size > 1,
                 categoryError = uiState.categoryError,
                 onOpenCategorySheet = { showCategorySheet = true }
             )
