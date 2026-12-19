@@ -98,6 +98,9 @@ class AccountDetailViewModel @Inject constructor(
                 }
 
                 val accountPrimaryCurrency = latestBalance?.currency ?: getPrimaryCurrencyForAccount(bankName)
+                val isCreditCard = latestBalance?.isCreditCard == true
+                val accountId = latestBalance?.id
+                val fullAccountName = latestBalance?.accountName
                 val hasMultipleCurrencies = filteredTransactions
                     .map { it.currency }
                     .distinct()
@@ -124,26 +127,55 @@ class AccountDetailViewModel @Inject constructor(
                         transaction.amount
                     }
 
-                    if (transaction.transactionType == TransactionType.INCOME) {
-                        totalIncome += convertedAmount
-                    } else if (transaction.transactionType == TransactionType.TRANSFER) {
-                        val isSender = transaction.fromAccount == accountLast4
-                        
-                        // If it's a transfer and we are not the sender, but this transaction was fetched 
-                        // for our account, we must be the receiver.
-                        val isReceiver = !isSender && transaction.toAccount == accountLast4
-
-                        if (isReceiver) {
+                    when {
+                        transaction.transactionType.isBalanceMarker() -> {
+                            // Balance markers (INITIAL_BALANCE / BALANCE_UPDATE) do not count as period income/spending
+                        }
+                        transaction.transactionType == TransactionType.INCOME -> {
                             totalIncome += convertedAmount
-                        } else if (isSender) {
+                        }
+                        transaction.transactionType == TransactionType.CREDIT -> {
+                            if (isCreditCard) {
+                                totalExpenses += convertedAmount
+                            } else {
+                                totalIncome += convertedAmount
+                            }
+                        }
+                        transaction.transactionType == TransactionType.TRANSFER -> {
+                            val direction = BalanceCalculator.resolveTransferDirection(
+                                transaction = transaction,
+                                accountId = accountId,
+                                accountLast4 = accountLast4,
+                                bankName = bankName,
+                                accountName = fullAccountName
+                            )
+                            when (direction) {
+                                BalanceCalculator.TransferDirection.DESTINATION -> {
+                                    val targetAmt = transaction.targetAmount
+                                    val incomingConverted = if (targetAmt != null) {
+                                        if (accountPrimaryCurrency != mainCurrency) {
+                                            currencyConversionService.convertAmount(
+                                                amount = targetAmt,
+                                                fromCurrency = accountPrimaryCurrency,
+                                                toCurrency = mainCurrency
+                                            )
+                                        } else {
+                                            targetAmt
+                                        }
+                                    } else {
+                                        convertedAmount
+                                    }
+                                    totalIncome += incomingConverted
+                                }
+                                BalanceCalculator.TransferDirection.SOURCE -> {
+                                    totalExpenses += convertedAmount
+                                }
+                                BalanceCalculator.TransferDirection.NONE -> Unit
+                            }
+                        }
+                        else -> {
                             totalExpenses += convertedAmount
                         }
-                    } else if (transaction.transactionType.isBalanceMarker()) {
-                        // Balance markers (INITIAL_BALANCE / BALANCE_UPDATE) do not count as period income/spending
-                    } else if (transaction.transactionType == TransactionType.CREDIT) {
-                        totalExpenses += convertedAmount
-                    } else {
-                        totalExpenses += convertedAmount
                     }
                 }
 
@@ -212,11 +244,11 @@ class AccountDetailViewModel @Inject constructor(
                 val (startDate, endDate) = getDateRangeValues(dateRange)
 
                 val chartStartDate = when (dateRange) {
-                    DateRange.LAST_7_DAYS -> endDate.minusDays(14)
-                    DateRange.LAST_30_DAYS -> endDate.minusMonths(2)
-                    DateRange.LAST_3_MONTHS -> endDate.minusMonths(4)
-                    DateRange.LAST_6_MONTHS -> endDate.minusMonths(8)
-                    DateRange.LAST_YEAR -> endDate.minusMonths(15)
+                    DateRange.LAST_7_DAYS -> endDate.minusDays(7)
+                    DateRange.LAST_30_DAYS -> endDate.minusDays(30)
+                    DateRange.LAST_3_MONTHS -> endDate.minusMonths(3)
+                    DateRange.LAST_6_MONTHS -> endDate.minusMonths(6)
+                    DateRange.LAST_YEAR -> endDate.minusYears(1)
                     DateRange.ALL_TIME -> LocalDateTime.of(2000, 1, 1, 0, 0)
                 }
 
@@ -228,6 +260,16 @@ class AccountDetailViewModel @Inject constructor(
                 val fullAccountName = latestBalanceEntity?.accountName
 
                 val validTransactions = transactions.filter { !it.isDeleted }
+                val convertedToAccountCurrency = validTransactions
+                    .filter { it.currency.isNotBlank() && !it.currency.equals(accountCurrency, ignoreCase = true) }
+                    .associate { tx ->
+                        tx.id to currencyConversionService.convertAmount(
+                            amount = tx.amount,
+                            fromCurrency = tx.currency,
+                            toCurrency = accountCurrency,
+                            date = tx.dateTime.toLocalDate()
+                        )
+                    }
                 val txByDate = validTransactions.groupBy { it.dateTime.toLocalDate() }
 
                 val startLocalDate = chartStartDate.toLocalDate()
@@ -255,7 +297,7 @@ class AccountDetailViewModel @Inject constructor(
                         } else {
                             BalanceCalculator.TransferDirection.NONE
                         }
-                        val effectiveAmount = BalanceCalculator.getEffectiveAmount(tx, direction)
+                        val effectiveAmount = BalanceCalculator.getEffectiveAmount(tx, direction, convertedToAccountCurrency)
                         val delta = BalanceCalculator.balanceEffect(
                             amount = effectiveAmount,
                             transactionType = tx.transactionType,

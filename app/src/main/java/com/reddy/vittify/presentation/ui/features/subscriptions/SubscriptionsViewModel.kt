@@ -84,10 +84,10 @@ class SubscriptionsViewModel @Inject constructor(
                 var conversionFailures = 0
                 val convertedAmounts = buildMap(filteredSubscriptions.size) {
                     filteredSubscriptions.forEach { sub ->
-                        val converted = if (sub.currency == targetCurrency) {
+                        val converted = if (sub.currency.equals(targetCurrency, ignoreCase = true)) {
                             sub.amount
                         } else {
-                            currencyConversionService.convertAmount(
+                            currencyConversionService.convertAmountOrNull(
                                 amount = sub.amount,
                                 fromCurrency = sub.currency,
                                 toCurrency = targetCurrency

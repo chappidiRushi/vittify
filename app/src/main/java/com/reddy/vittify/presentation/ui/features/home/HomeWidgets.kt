@@ -80,6 +80,7 @@ internal fun NetworthSummaryWidget(
         else "${if (uiState.monthlyChangePercent > 0) "+" else ""}${uiState.monthlyChangePercent}%"
     }
     val subtitleText = when {
+        deltaLabel != null -> "vs ${stringResource(R.string.time_period_last_month)}"
         uiState.balanceHistoryDays > 0L -> stringResource(R.string.last_days_format, uiState.balanceHistoryDays)
         else -> stringResource(R.string.time_period_this_month)
     }

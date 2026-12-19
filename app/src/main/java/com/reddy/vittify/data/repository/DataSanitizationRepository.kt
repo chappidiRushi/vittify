@@ -177,7 +177,7 @@ class DataSanitizationRepository @Inject constructor(
         }
 
         val corruptedTxns = activeTransactions.filter { tx ->
-            tx.amount <= BigDecimal.ZERO
+            tx.amount <= BigDecimal.ZERO && !tx.transactionType.isBalanceMarker()
         }
 
         val blankMerchantTxns = activeTransactions.filter { tx ->
@@ -344,7 +344,7 @@ class DataSanitizationRepository @Inject constructor(
     suspend fun deleteCorruptedTransactions(): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
             val corrupted = transactionDao.getAllTransactions().first()
-                .filter { !it.isDeleted && it.amount <= BigDecimal.ZERO }
+                .filter { !it.isDeleted && it.amount <= BigDecimal.ZERO && !it.transactionType.isBalanceMarker() }
             if (corrupted.isNotEmpty()) {
                 transactionRepository.get().deleteTransactions(corrupted, hardDelete = true)
             }

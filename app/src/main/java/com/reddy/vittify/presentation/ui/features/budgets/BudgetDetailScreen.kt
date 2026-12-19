@@ -240,7 +240,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                             runCatching { Color(hex.toColorInt()) }.getOrNull()
                         } ?: CategoryMapping.categories[limitWithSpending.limit.categoryName]?.color ?: fallbackColor
                         val pct = if (total > BigDecimal.ZERO) {
-                            (limitWithSpending.currentSpending.toFloat() / total.toFloat())
+                            (limitWithSpending.currentSpending.toFloat() / total.toFloat()) * 100f
                         } else 0f
                         VittifyChartSlice(
                             id = limitWithSpending.limit.categoryName,

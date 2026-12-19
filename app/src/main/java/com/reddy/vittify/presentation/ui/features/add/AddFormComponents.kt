@@ -175,6 +175,7 @@ internal fun AddHeroAmountCard(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     isRequired: Boolean = false,
     errorText: String? = null
 ) {
@@ -185,6 +186,26 @@ internal fun AddHeroAmountCard(
     val interactionSource = remember { MutableInteractionSource() }
     val currencySymbol = remember(currencyCode) {
         CurrencyFormatter.getCurrencySymbol(currencyCode)
+    }
+
+    val cardModifier = if (enabled) {
+        Modifier
+            .clip(shapes.large)
+            .vittifyPressScale(
+                interactionSource = interactionSource,
+                pressedScale = motion.cardPressScale,
+                reducedMotion = motion.reducedMotion
+            )
+            .semantics { role = Role.Button }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null
+            ) {
+                haptic.click()
+                onClick()
+            }
+    } else {
+        Modifier.clip(shapes.large)
     }
 
     Column(
@@ -198,21 +219,7 @@ internal fun AddHeroAmountCard(
             tone = tone,
             label = label,
             isRequired = isRequired,
-            modifier = Modifier
-                .clip(shapes.large)
-                .vittifyPressScale(
-                    interactionSource = interactionSource,
-                    pressedScale = motion.cardPressScale,
-                    reducedMotion = motion.reducedMotion
-                )
-                .semantics { role = Role.Button }
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null
-                ) {
-                    haptic.click()
-                    onClick()
-                }
+            modifier = cardModifier
         )
 
         if (!errorText.isNullOrBlank()) {

@@ -326,6 +326,8 @@ constructor(
 
     // Transaction Tab Functions
     fun updateTransactionAmount(amount: String) {
+        if (_transactionUiState.value.items.isNotEmpty()) return
+
         val filtered = amount.filter { it.isDigit() || it == '.' }
         val decimalCount = filtered.count { it == '.' }
         val validAmount = if (decimalCount <= 1) filtered else _transactionUiState.value.amount
@@ -472,7 +474,25 @@ constructor(
             try {
                 _transactionUiState.update { it.copy(isLoading = true) }
 
-                val amount = BigDecimal(state.amount)
+                val amount = if (state.items.isNotEmpty()) {
+                    state.items.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
+                } else {
+                    BigDecimal(state.amount)
+                }
+
+                val resolvedTargetAmount = if (state.transactionType == TransactionType.TRANSFER) {
+                    val sourceAcc = state.selectedAccount
+                    val targetAcc = state.targetAccount
+                    when {
+                        sourceAcc != null && targetAcc != null &&
+                            sourceAcc.currency.equals(targetAcc.currency, ignoreCase = true) -> amount
+                        state.transferExchangeRate != null ->
+                            amount.multiply(state.transferExchangeRate).setScale(2, RoundingMode.HALF_UP)
+                        else -> state.targetAmount ?: amount
+                    }
+                } else {
+                    null
+                }
 
                 val finalCategory = if (state.items.size > 1) "Split" else state.category
                 val finalSubcategory = if (state.items.size > 1) null else state.subcategory
@@ -493,7 +513,7 @@ constructor(
                     targetAccountBankName = state.targetAccount?.bankName,
                     targetAccountLast4 = state.targetAccount?.accountLast4,
                     attachments = attachmentService.joinAttachments(_transactionAttachments.value),
-                    targetAmount = state.targetAmount
+                    targetAmount = resolvedTargetAmount
                 )
 
                 // Insert items
@@ -622,7 +642,14 @@ constructor(
         val items = _transactionUiState.value.items
         if (items.isNotEmpty()) {
             val total = items.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
-            _transactionUiState.update { it.copy(amount = total.stripTrailingZeros().toPlainString()) }
+            val totalStr = total.stripTrailingZeros().toPlainString()
+            _transactionUiState.update {
+                it.copy(
+                    amount = totalStr,
+                    amountError = validateAmount(totalStr)
+                )
+            }
+            updateTransferRateCalculation()
         }
     }
 

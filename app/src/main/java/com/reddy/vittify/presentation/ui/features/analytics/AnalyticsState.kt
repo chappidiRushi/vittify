@@ -56,7 +56,9 @@ data class AnalyticsUiState(
     val isCoupleTrackingEnabled: Boolean = false,
     val activeViewMode: ViewMode = ViewMode.PERSONAL,
     val partnerName: String? = null,
-    val myDeviceId: String = ""
+    val myDeviceId: String = "",
+    val conversionFailureCount: Int = 0,
+    val isNetCashflowMode: Boolean = false
 )
 
 @Immutable

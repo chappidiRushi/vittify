@@ -326,7 +326,8 @@ class TransactionDetailViewModel @Inject constructor(
         items: List<TransactionItemEntity>,
         subscription: SubscriptionEntity?,
         cats: List<CategoryEntity>,
-        subMap: Map<Long, List<SubcategoryEntity>>
+        subMap: Map<Long, List<SubcategoryEntity>>,
+        isCreditCardAccount: Boolean = true
     ): ViewPresentation {
         if (transaction == null) return ViewPresentation()
         val categoryEntity = cats.find { it.name == transaction.category }
@@ -392,7 +393,8 @@ class TransactionDetailViewModel @Inject constructor(
             amountMoney = MoneyFormatter.forTransaction(
                 transaction.amount,
                 transaction.currency,
-                transaction.transactionType
+                transaction.transactionType,
+                explicitSign = if (transaction.transactionType == TransactionType.CREDIT && !isCreditCardAccount) "+" else null
             ),
             convertedMoney = convertedAmount?.takeIf {
                 transaction.currency.isNotEmpty() && !transaction.currency.equals(primaryCurrency, ignoreCase = true)
@@ -444,8 +446,8 @@ class TransactionDetailViewModel @Inject constructor(
                 val items = itemsDeferred.await()
                 val primaryCurrency = currencyDeferred.await()
 
-                val accountIconDeferred = transaction?.accountId?.let { accId ->
-                    async(Dispatchers.IO) { accountBalanceRepository.getAccountById(accId)?.iconName }
+                val accountDeferred = (transaction?.accountId ?: transaction?.fromAccountId)?.let { accId ->
+                    async(Dispatchers.IO) { accountBalanceRepository.getAccountById(accId) }
                 }
                 val convertedDeferred = if (
                     transaction != null &&
@@ -469,7 +471,8 @@ class TransactionDetailViewModel @Inject constructor(
                     }
                 } else null
 
-                val accountIconName = accountIconDeferred?.await()
+                val account = accountDeferred?.await()
+                val accountIconName = account?.iconName
                 val converted = convertedDeferred?.await()
                 val subscription = subscriptionDeferred?.await()
                 val cats = categories.value
@@ -481,7 +484,8 @@ class TransactionDetailViewModel @Inject constructor(
                     items = items,
                     subscription = subscription,
                     cats = cats,
-                    subMap = subs
+                    subMap = subs,
+                    isCreditCardAccount = account?.isCreditCard ?: true
                 )
 
                 _uiState.update {
@@ -741,6 +745,7 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun updateAmount(amountStr: String) {
+        if (_uiState.value.editableItems.isNotEmpty()) return
         val amount = amountStr.toBigDecimalOrNull()
         if (amount != null && amount > BigDecimal.ZERO) {
             _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(amount = amount), errorMessage = null) }
@@ -986,7 +991,27 @@ class TransactionDetailViewModel @Inject constructor(
         val currentItems = _uiState.value.editableItems.toMutableList()
         if (index in currentItems.indices) {
             currentItems.removeAt(index)
-            _uiState.update { it.copy(editableItems = currentItems) }
+            _uiState.update { state ->
+                val currentTxn = state.editableTransaction
+                val updatedTxn = when {
+                    currentTxn == null -> null
+                    currentItems.size == 1 && currentTxn.category == "Split" -> {
+                        val remaining = currentItems.first()
+                        val fallbackCat = remaining.category.ifBlank {
+                            defaultCategoryForType(currentTxn.transactionType, currentTxn.toAccount)
+                        }
+                        currentTxn.copy(category = fallbackCat, subcategory = remaining.subcategory)
+                    }
+                    currentItems.isEmpty() && currentTxn.category == "Split" -> {
+                        currentTxn.copy(
+                            category = defaultCategoryForType(currentTxn.transactionType, currentTxn.toAccount),
+                            subcategory = null
+                        )
+                    }
+                    else -> currentTxn
+                }
+                state.copy(editableItems = currentItems, editableTransaction = updatedTxn)
+            }
             recalculateTotalFromItems()
         }
     }
@@ -1001,7 +1026,13 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun saveChanges() {
         val state = _uiState.value
-        val toSave = state.editableTransaction ?: return
+        val baseSave = state.editableTransaction ?: return
+        val toSave = if (state.editableItems.isNotEmpty()) {
+            val itemsTotal = state.editableItems.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
+            baseSave.copy(amount = itemsTotal)
+        } else {
+            baseSave
+        }
 
         if (toSave.merchantName.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Merchant name is required") }

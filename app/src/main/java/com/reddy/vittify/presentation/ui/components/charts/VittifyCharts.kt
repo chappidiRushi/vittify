@@ -91,7 +91,12 @@ fun VittifyBalanceChart(
         val rawMax = sorted.maxOf { it.value }
         val span = (rawMax - rawMin).takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
         val pad = span * BigDecimal("0.1")
-        (rawMin - pad) to (rawMax + pad)
+        val paddedMin = if (rawMin >= BigDecimal.ZERO) {
+            (rawMin - pad).coerceAtLeast(BigDecimal.ZERO)
+        } else {
+            rawMin - pad
+        }
+        paddedMin to (rawMax + pad)
     }
 
     val minDisplay = remember(minVal, currencyCode) {

@@ -84,7 +84,8 @@ class AccountBalanceRepository @Inject constructor(
             }
 
         val initialAmount = account.balance - netFlow
-        val earliestDate = activeTxns.minOfOrNull { it.dateTime }?.minusSeconds(1) ?: account.createdAt
+        val accountAnchorDate = if (account.timestamp.isBefore(account.createdAt)) account.timestamp else account.createdAt
+        val earliestDate = activeTxns.minOfOrNull { it.dateTime }?.minusSeconds(1) ?: accountAnchorDate
         val now = LocalDateTime.now()
         val owner = account.ownerId.ifBlank { p2pPreferences?.get()?.getDeviceId() ?: "" }
 

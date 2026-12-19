@@ -508,7 +508,9 @@ fun TransactionsScreen(
                             }
                             transactionsViewModel.updateListState(nextState)
                         },
-                        onDuplicate = { transactionsViewModel.duplicateTransaction(transaction) },
+                        onDuplicate = if (transaction.transactionType.isBalanceMarker()) null else {
+                            { transactionsViewModel.duplicateTransaction(transaction) }
+                        },
                         onDelete = { transactionsViewModel.deleteTransaction(transaction) },
                         onHardDelete = { transactionPendingHardDelete = transaction },
                         onReport = {

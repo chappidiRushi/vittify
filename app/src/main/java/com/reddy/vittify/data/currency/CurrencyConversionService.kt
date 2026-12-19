@@ -94,6 +94,24 @@ open class CurrencyConversionService @Inject constructor(
     }
 
     /**
+     * Converts [amount] between currencies, returning `null` when no exchange rate is available
+     * so callers can surface missing-rate warnings instead of silently treating values as 1:1.
+     */
+    open suspend fun convertAmountOrNull(
+        amount: BigDecimal,
+        fromCurrency: String,
+        toCurrency: String,
+        date: java.time.LocalDate? = null,
+        forceRefresh: Boolean = false
+    ): BigDecimal? {
+        if (fromCurrency.equals(toCurrency, ignoreCase = true)) {
+            return amount
+        }
+        val rate = getExchangeRate(fromCurrency, toCurrency, date, forceRefresh) ?: return null
+        return amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
+    }
+
+    /**
      * Get exchange rate between two currencies
      */
     suspend fun getExchangeRate(

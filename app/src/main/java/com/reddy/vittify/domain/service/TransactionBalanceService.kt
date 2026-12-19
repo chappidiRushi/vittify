@@ -245,6 +245,10 @@ class TransactionBalanceService @Inject constructor(
 
         if (transaction.transactionType == TransactionType.TRANSFER) {
             val fromAcc = resolvePrimaryAccount(transaction)
+            val toAcc = resolveTargetAccount(transaction)
+            if (fromAcc != null && toAcc != null && fromAcc.id == toAcc.id) {
+                return
+            }
             if (fromAcc != null) {
                 val sourceAmount = getAmountForAccount(transaction, fromAcc, isTargetAccount = false)
                 val effect = BalanceCalculator.balanceEffect(
@@ -256,7 +260,6 @@ class TransactionBalanceService @Inject constructor(
                 accountBalanceRepository.updateBalance(fromAcc.copy(balance = fromAcc.balance - effect))
             }
 
-            val toAcc = resolveTargetAccount(transaction)
             if (toAcc != null && toAcc.id != fromAcc?.id) {
                 val targetAmount = getAmountForAccount(transaction, toAcc, isTargetAccount = true)
                 val effect = BalanceCalculator.balanceEffect(
@@ -302,8 +305,13 @@ class TransactionBalanceService @Inject constructor(
         transaction: TransactionEntity,
         primaryAccount: AccountBalanceEntity?
     ) {
-        // 1. Source Account
+        // 1. Resolve both accounts first so self-transfers are a true no-op
         val fromAcc = primaryAccount ?: resolvePrimaryAccount(transaction)
+        val toAcc = resolveTargetAccount(transaction)
+
+        if (fromAcc != null && toAcc != null && fromAcc.id == toAcc.id) {
+            return
+        }
 
         if (fromAcc != null) {
             val sourceAmount = getAmountForAccount(transaction, fromAcc, isTargetAccount = false)
@@ -318,8 +326,6 @@ class TransactionBalanceService @Inject constructor(
         }
 
         // 2. Destination Account
-        val toAcc = resolveTargetAccount(transaction)
-
         if (toAcc != null && toAcc.id != fromAcc?.id) {
             val targetAmount = getAmountForAccount(transaction, toAcc, isTargetAccount = true)
             val targetBalance = BalanceCalculator.apply(

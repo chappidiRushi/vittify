@@ -66,8 +66,8 @@ object BalanceCalculator {
      * - TRANSFER as DESTINATION → balance increases
      *
      * For credit cards (balance = outstanding debt):
-     * - EXPENSE / INVESTMENT → debt increases (spent more)
-     * - INCOME / CREDIT → debt decreases (repayment)
+     * - EXPENSE / INVESTMENT / CREDIT → debt increases (spent more / card charge)
+     * - INCOME → debt decreases (repayment)
      * - TRANSFER as DESTINATION → debt decreases (receiving a payment towards bill)
      * - TRANSFER as SOURCE → debt increases (cash advance or similar)
      *
@@ -636,6 +636,27 @@ object BalanceCalculator {
             if (isCreditCard) amount.negate() else amount
         }
         TransferDirection.NONE -> BigDecimal.ZERO
+    }
+
+    /**
+     * Checks if [transaction] belongs to [account] as its primary/source account,
+     * preferring explicit IDs before falling back to last-4 or bank/account names.
+     */
+    fun matchesPrimaryAccount(
+        account: AccountBalanceEntity,
+        transaction: TransactionEntity
+    ): Boolean {
+        val txAccountId = transaction.accountId ?: transaction.fromAccountId
+        if (!txAccountId.isNullOrBlank()) {
+            return txAccountId == account.id
+        }
+        val candidate = transaction.fromAccount?.trim()?.ifBlank { null } ?: return false
+        val cleanLast4 = account.accountLast4.trim()
+        if (cleanLast4.isNotEmpty() && isAccountMatch(cleanLast4, candidate)) {
+            return true
+        }
+        return candidate.equals(account.bankName.trim(), ignoreCase = true) ||
+            (!account.accountName.isNullOrBlank() && candidate.equals(account.accountName.trim(), ignoreCase = true))
     }
 
     /**

@@ -99,6 +99,67 @@ class BalanceCalculatorTest {
     }
 
     @Test
+    fun testBalanceEffect_CreditCard_Credit_IncreasesDebt() {
+        val effect = BalanceCalculator.balanceEffect(
+            amount = BigDecimal("250"),
+            transactionType = TransactionType.CREDIT,
+            isCreditCard = true,
+            direction = BalanceCalculator.TransferDirection.NONE
+        )
+        assertEquals(BigDecimal("250"), effect)
+    }
+
+    @Test
+    fun testBalanceEffect_RegularAccount_Credit_IncreasesBalance() {
+        val effect = BalanceCalculator.balanceEffect(
+            amount = BigDecimal("250"),
+            transactionType = TransactionType.CREDIT,
+            isCreditCard = false,
+            direction = BalanceCalculator.TransferDirection.NONE
+        )
+        assertEquals(BigDecimal("250"), effect)
+    }
+
+    @Test
+    fun testComputeAccountAudit_CreditSemantics_RegularVsCreditCard() {
+        val now = LocalDateTime.now()
+        val regularAcc = com.reddy.vittify.data.database.entity.AccountBalanceEntity(
+            id = "acc_reg",
+            bankName = "HDFC",
+            accountLast4 = "7762",
+            balance = BigDecimal("1000"),
+            isCreditCard = false
+        )
+        val ccAcc = com.reddy.vittify.data.database.entity.AccountBalanceEntity(
+            id = "acc_cc",
+            bankName = "Chase",
+            accountLast4 = "7643",
+            balance = BigDecimal("1000"),
+            isCreditCard = true
+        )
+        val regularTx = TransactionEntity(
+            id = 1,
+            amount = BigDecimal("1000"),
+            merchantName = "CreditInflow",
+            category = "Credit Bill",
+            transactionType = TransactionType.CREDIT,
+            dateTime = now,
+            accountId = "acc_reg"
+        )
+        val ccTx = regularTx.copy(id = 2, accountId = "acc_cc")
+
+        val regularAudit = BalanceCalculator.computeAccountAudit(regularAcc, listOf(regularTx))
+        assertEquals(BigDecimal("1000"), regularAudit.totalIncome)
+        assertEquals(BigDecimal.ZERO, regularAudit.totalExpenses)
+        assertTrue(regularAudit.isHealthy)
+
+        val ccAudit = BalanceCalculator.computeAccountAudit(ccAcc, listOf(ccTx))
+        assertEquals(BigDecimal.ZERO, ccAudit.totalIncome)
+        assertEquals(BigDecimal("1000"), ccAudit.totalExpenses)
+        assertTrue(ccAudit.isHealthy)
+    }
+
+    @Test
     fun testBalanceEffect_CreditCard_TransferDestination() {
         // Transferring money TO a credit card (e.g., paying it off) decreases the debt
         val effect = BalanceCalculator.balanceEffect(

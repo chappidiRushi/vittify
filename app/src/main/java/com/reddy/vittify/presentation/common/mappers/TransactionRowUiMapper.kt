@@ -7,6 +7,7 @@ import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.IconProvider
 import com.reddy.vittify.presentation.ui.components.financial.TransactionRowUiModel
@@ -45,7 +46,18 @@ fun mapTransactionToRowModel(
     } else {
         null
     }
-    val accountEntity = transaction.accountId?.let { accountsMap[it] }
+    val accountEntity = (transaction.accountId ?: transaction.fromAccountId)?.let { accountsMap[it] }
+        ?: accountsMap.values.firstOrNull { acc ->
+            BalanceCalculator.matchesPrimaryAccount(acc, transaction)
+        }
+    val creditDirectionOverride = if (
+        transaction.transactionType == TransactionType.CREDIT &&
+        accountEntity?.isCreditCard == false
+    ) {
+        "+"
+    } else {
+        null
+    }
     val resolvedIcon = IconProvider.getIconForTransaction(
         context = context,
         merchantName = transaction.merchantName,
@@ -90,11 +102,21 @@ fun mapTransactionToRowModel(
         id = transaction.id,
         merchantName = transaction.merchantName,
         subtitle = subtitle,
-        money = MoneyFormatter.forTransaction(transaction.amount, transaction.currency, transaction.transactionType),
+        money = MoneyFormatter.forTransaction(
+            amount = transaction.amount,
+            currencyCode = transaction.currency,
+            transactionType = transaction.transactionType,
+            explicitSign = creditDirectionOverride
+        ),
         iconSpec = resolvedIcon,
         badgeTone = badgeTone,
         convertedMoney = convertedAmounts[transaction.id]?.let { converted ->
-            MoneyFormatter.forTransaction(converted, baseCurrency, transaction.transactionType)
+            MoneyFormatter.forTransaction(
+                amount = converted,
+                currencyCode = baseCurrency,
+                transactionType = transaction.transactionType,
+                explicitSign = creditDirectionOverride
+            )
         },
         balanceAfter = null,
         badges = badges,

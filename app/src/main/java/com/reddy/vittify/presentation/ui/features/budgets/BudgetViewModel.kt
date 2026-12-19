@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDateTime
+import java.time.LocalTime
 import javax.inject.Inject
 import com.reddy.vittify.data.currency.CurrencyConversionService
 import kotlinx.coroutines.flow.combine
@@ -100,33 +101,12 @@ class BudgetViewModel @Inject constructor(
                     currencyRepository.effectiveBaseCurrencyCode,
                     p2pPreferences.coupleViewState,
                     currencyConversionService.rateChangeTrigger
-                ) { budgets, targetCurrency, coupleState, _ ->
+                ) { _, targetCurrency, coupleState, _ ->
                     val myDeviceId = p2pPreferences.getDeviceId()
-                    val filteredBudgets = budgets.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.budget.ownerId }
-                    val converted = filteredBudgets.map { budgetWithSpending ->
-                        if (budgetWithSpending.budget.currency != targetCurrency) {
-                            val convertedAmount = currencyConversionService.convertAmount(
-                                budgetWithSpending.budget.amount,
-                                budgetWithSpending.budget.currency,
-                                targetCurrency
-                            ) ?: budgetWithSpending.budget.amount
-
-                            val convertedSpending = currencyConversionService.convertAmount(
-                                budgetWithSpending.currentSpending,
-                                budgetWithSpending.budget.currency,
-                                targetCurrency
-                            ) ?: budgetWithSpending.currentSpending
-
-                            budgetWithSpending.copy(
-                                budget = budgetWithSpending.budget.copy(
-                                    amount = convertedAmount,
-                                    currency = targetCurrency
-                                ),
-                                currentSpending = convertedSpending
-                            )
-                        } else {
-                            budgetWithSpending
-                        }
+                    val allRawBudgets = budgetRepository.getAllBudgets().first()
+                    val filteredBudgets = allRawBudgets.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
+                    val converted = filteredBudgets.map { budget ->
+                        budgetRepository.getBudgetWithSpending(budget, displayCurrency = targetCurrency)
                     }
                     BudgetCombineResult(converted, coupleState.viewMode, coupleState.coupleEnabled, coupleState.partnerName, myDeviceId)
                 }.collect { result ->
@@ -156,54 +136,37 @@ class BudgetViewModel @Inject constructor(
     fun selectBudget(budgetId: Long, startDate: String? = null, endDate: String? = null) {
         selectedBudgetCollectionJob?.cancel()
         selectedBudgetCollectionJob = viewModelScope.launch {
-            val effectiveCurrency = currencyRepository.effectiveBaseCurrencyCode.first()
             combine(
-                budgetRepository.getAllBudgetsWithSpending(),
+                budgetRepository.getAllBudgets(),
+                transactionRepository.getAllTransactions(),
+                currencyRepository.effectiveBaseCurrencyCode,
                 currencyConversionService.rateChangeTrigger
-            ) { allBudgets, _ -> allBudgets }.collect { allBudgets ->
-                val found = allBudgets.find { it.budget.id == budgetId }
+            ) { allBudgets, _, effectiveCurrency, _ ->
+                allBudgets.find { it.id == budgetId } to effectiveCurrency
+            }.collect { (found, effectiveCurrency) ->
                 if (found != null) {
-                    var budgetWithSpending = found
+                    var targetBudget = found
                     
                     // If custom dates provided, recalculate spending for that period
                     if (startDate != null && endDate != null) {
                         try {
                             val start = LocalDateTime.parse(startDate)
                             val end = LocalDateTime.parse(endDate)
-                            val customBudget = budgetWithSpending.budget.copy(
+                            targetBudget = targetBudget.copy(
                                 startDate = start,
                                 endDate = end
                             )
-                            budgetWithSpending = budgetRepository.getBudgetWithSpending(customBudget)
                         } catch (e: Exception) {
                             // Fallback to normal if parsing fails
                         }
                     }
 
-                    // Convert budget data to effective currency
-                    if (effectiveCurrency != budgetWithSpending.budget.currency) {
-                        val convertedAmount = currencyConversionService.convertAmount(
-                            budgetWithSpending.budget.amount,
-                            budgetWithSpending.budget.currency,
-                            effectiveCurrency
-                        ) ?: budgetWithSpending.budget.amount
-                        val convertedSpending = currencyConversionService.convertAmount(
-                            budgetWithSpending.currentSpending,
-                            budgetWithSpending.budget.currency,
-                            effectiveCurrency
-                        ) ?: budgetWithSpending.currentSpending
-                        val convertedCategorySpending = budgetWithSpending.categorySpending.mapValues { (_, amount) ->
-                            currencyConversionService.convertAmount(amount, budgetWithSpending.budget.currency, effectiveCurrency) ?: amount
-                        }
-                        budgetWithSpending = budgetWithSpending.copy(
-                            budget = budgetWithSpending.budget.copy(
-                                amount = convertedAmount,
-                                currency = effectiveCurrency
-                            ),
-                            currentSpending = convertedSpending,
-                            categorySpending = convertedCategorySpending
-                        )
-                    }
+                    // Compute spending, budget limit, and category limits directly in effectiveCurrency
+                    // so there is zero double-FX round-trip drift or unconverted category limit.
+                    val budgetWithSpending = budgetRepository.getBudgetWithSpending(
+                        budget = targetBudget,
+                        displayCurrency = effectiveCurrency
+                    )
 
                     val categoryLimitsWithSpending = budgetWithSpending.categoryLimits.map { limit ->
                         CategoryLimitWithSpending(
@@ -238,14 +201,14 @@ class BudgetViewModel @Inject constructor(
 
             transactionCollectionJob = viewModelScope.launch {
                 combine(
-                    budgetRepository.getTransactionsForBudget(collectionBudget),
+                    budgetRepository.getTransactionsForBudget(collectionBudget, preserveOriginalCurrency = true),
                     currencyRepository.effectiveBaseCurrencyCode,
                     currencyConversionService.rateChangeTrigger
                 ) { transactions, mainCurrency, _ ->
                     val converted = transactions
-                        .filter { it.currency != mainCurrency }
+                        .filter { !it.currency.equals(mainCurrency, ignoreCase = true) }
                         .associate { tx ->
-                            tx.id to (currencyConversionService.convertAmount(tx.amount, tx.currency, mainCurrency) ?: tx.amount)
+                            tx.id to currencyConversionService.convertAmount(tx.amount, tx.currency, mainCurrency)
                         }
 
                     val splitIds = transactionRepository.getSplitTransactionIds(transactions.map { it.id }).toSet()
@@ -277,13 +240,14 @@ class BudgetViewModel @Inject constructor(
     // Edit budget state management
     fun initNewBudget() {
         val now = LocalDateTime.now()
+        val startOfToday = now.toLocalDate().atStartOfDay()
         viewModelScope.launch {
             val currency = currencyRepository.baseCurrencyCode.first()
             _editBudgetState.value = EditBudgetState(
-                year = now.year,
-                month = now.monthValue,
-                startDate = now,
-                endDate = now.plusMonths(1).minusDays(1),
+                year = startOfToday.year,
+                month = startOfToday.monthValue,
+                startDate = startOfToday,
+                endDate = calculateEndDate(startOfToday, BudgetPeriod.MONTHLY),
                 currency = currency
             )
         }
@@ -327,7 +291,7 @@ class BudgetViewModel @Inject constructor(
 
     fun updateBudgetMonth(year: Int, month: Int) {
         val startDate = LocalDateTime.of(year, month, 1, 0, 0)
-        val endDate = startDate.plusMonths(1).minusDays(1)
+        val endDate = startDate.plusMonths(1).minusDays(1).toLocalDate().atTime(LocalTime.MAX)
         
         _editBudgetState.update { 
             it.copy(
@@ -340,25 +304,28 @@ class BudgetViewModel @Inject constructor(
     }
     
     fun updateStartDate(date: LocalDateTime) {
+        val normalizedStart = date.toLocalDate().atStartOfDay()
         _editBudgetState.update { state -> 
-            val newEndDate = calculateEndDate(date, state.periodType)
+            val newEndDate = calculateEndDate(normalizedStart, state.periodType)
             state.copy(
-                startDate = date,
+                startDate = normalizedStart,
                 endDate = newEndDate,
-                year = date.year,
-                month = date.monthValue
+                year = normalizedStart.year,
+                month = normalizedStart.monthValue
             )
         }
     }
 
     fun updateEndDate(date: LocalDateTime) {
-         _editBudgetState.update { it.copy(endDate = date) }
+         _editBudgetState.update { it.copy(endDate = date.toLocalDate().atTime(LocalTime.MAX)) }
     }
 
     fun updatePeriodType(periodType: BudgetPeriod) {
         _editBudgetState.update { state ->
-            val newEndDate = calculateEndDate(state.startDate, periodType)
+            val normalizedStart = state.startDate.toLocalDate().atStartOfDay()
+            val newEndDate = calculateEndDate(normalizedStart, periodType)
             state.copy(
+                startDate = normalizedStart,
                 periodType = periodType,
                 endDate = newEndDate
             )
@@ -393,12 +360,13 @@ class BudgetViewModel @Inject constructor(
     }
 
     private fun calculateEndDate(startDate: LocalDateTime, periodType: BudgetPeriod): LocalDateTime {
+        val baseDate = startDate.toLocalDate()
         return when (periodType) {
-            BudgetPeriod.DAILY -> startDate
-            BudgetPeriod.WEEKLY -> startDate.plusDays(6)
-            BudgetPeriod.MONTHLY -> startDate.plusMonths(1).minusDays(1)
-            BudgetPeriod.YEARLY -> startDate.plusYears(1).minusDays(1)
-            BudgetPeriod.CUSTOM -> startDate // User selects end date manually
+            BudgetPeriod.DAILY -> baseDate.atTime(LocalTime.MAX)
+            BudgetPeriod.WEEKLY -> baseDate.plusDays(6).atTime(LocalTime.MAX)
+            BudgetPeriod.MONTHLY -> baseDate.plusMonths(1).minusDays(1).atTime(LocalTime.MAX)
+            BudgetPeriod.YEARLY -> baseDate.plusYears(1).minusDays(1).atTime(LocalTime.MAX)
+            BudgetPeriod.CUSTOM -> baseDate.atTime(LocalTime.MAX) // User selects end date manually
         }
     }
 

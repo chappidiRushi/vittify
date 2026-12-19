@@ -9,6 +9,7 @@ import com.reddy.vittify.data.database.entity.TransactionType
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.min
@@ -60,7 +61,7 @@ class TransactionRepository @Inject constructor(
     ): Flow<List<TransactionEntity>> =
             transactionDao.getTransactionsBetweenDates(
                     startDate.atStartOfDay(),
-                    endDate.atTime(23, 59, 59)
+                    endDate.atTime(LocalTime.MAX)
             )
 
     /**
@@ -81,7 +82,7 @@ class TransactionRepository @Inject constructor(
     ): Flow<List<TransactionEntity>> =
             transactionDao.getTransactionsFiltered(
                     startDate.atStartOfDay(),
-                    endDate.atTime(23, 59, 59),
+                    endDate.atTime(LocalTime.MAX),
                     currency,
                     transactionType
             )
@@ -158,15 +159,19 @@ class TransactionRepository @Inject constructor(
     }
 
     suspend fun deleteTransaction(transaction: TransactionEntity, hardDelete: Boolean = false) {
+        val existing = transactionDao.getTransactionById(transaction.id) ?: return
         val now = LocalDateTime.now()
         if (hardDelete) {
-            transactionDao.deleteTransaction(transaction)
+            transactionDao.deleteTransaction(existing)
         } else {
-            transactionDao.softDeleteTransaction(transaction.id, now)
+            if (existing.isDeleted) return
+            transactionDao.softDeleteTransaction(existing.id, now)
         }
-        val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
-        triggerRecalculationForTransaction(deletedEntity)
-        syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        if (!existing.isDeleted) {
+            val deletedEntity = existing.copy(isDeleted = true, updatedAt = now)
+            triggerRecalculationForTransaction(deletedEntity)
+            syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        }
     }
 
     suspend fun deleteTransactionById(id: Long, hardDelete: Boolean = false) {
@@ -175,11 +180,14 @@ class TransactionRepository @Inject constructor(
         if (hardDelete) {
             transactionDao.deleteTransactionById(id)
         } else {
+            if (transaction.isDeleted) return
             transactionDao.softDeleteTransaction(id, now)
         }
-        val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
-        triggerRecalculationForTransaction(deletedEntity)
-        syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        if (!transaction.isDeleted) {
+            val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
+            triggerRecalculationForTransaction(deletedEntity)
+            syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        }
     }
 
     suspend fun deleteAllTransactions() = transactionDao.deleteAllTransactions()
@@ -210,22 +218,30 @@ class TransactionRepository @Inject constructor(
         )
 
     suspend fun undoDeleteTransaction(transaction: TransactionEntity) {
+        val existing = transactionDao.getTransactionById(transaction.id) ?: return
+        if (!existing.isDeleted) return
         val now = LocalDateTime.now()
-        val restored = transaction.copy(isDeleted = false, updatedAt = now)
+        val restored = existing.copy(isDeleted = false, updatedAt = now)
         transactionDao.updateTransaction(restored)
         triggerRecalculationForTransaction(restored)
         syncChangeTracker?.get()?.trackTransaction(restored, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT)
     }
 
     suspend fun deleteTransactions(transactions: List<TransactionEntity>, hardDelete: Boolean = false) {
+        val existingRows = transactions
+            .mapNotNull { transactionDao.getTransactionById(it.id) }
+            .distinctBy { it.id }
+        val toMutate = if (hardDelete) existingRows else existingRows.filter { !it.isDeleted }
+        if (toMutate.isEmpty()) return
+
         val now = LocalDateTime.now()
-        val transactionIds = transactions.map { it.id }
+        val transactionIds = toMutate.map { it.id }
         if (hardDelete) {
             transactionDao.deleteTransactionsByIds(transactionIds)
         } else {
             transactionDao.softDeleteTransactions(transactionIds, now)
         }
-        transactions.forEach {
+        toMutate.filter { !it.isDeleted }.forEach {
             val deleted = it.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deleted)
             syncChangeTracker?.get()?.trackTransaction(deleted, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
@@ -237,6 +253,9 @@ class TransactionRepository @Inject constructor(
      * copies any split line items, and applies the balance effect to the affected account(s).
      */
     suspend fun duplicateTransaction(transaction: TransactionEntity): Long {
+        if (transaction.transactionType.isBalanceMarker()) {
+            return -1L
+        }
         val now = LocalDateTime.now()
         val duplicate = transaction.copy(
             id = 0,
@@ -261,9 +280,15 @@ class TransactionRepository @Inject constructor(
     }
 
     suspend fun undoDeleteTransactions(transactions: List<TransactionEntity>) {
+        val toRestore = transactions
+            .mapNotNull { transactionDao.getTransactionById(it.id) }
+            .distinctBy { it.id }
+            .filter { it.isDeleted }
+        if (toRestore.isEmpty()) return
+
         val now = LocalDateTime.now()
-        transactions.forEach { transaction ->
-            val restored = transaction.copy(isDeleted = false, updatedAt = now)
+        toRestore.forEach { existing ->
+            val restored = existing.copy(isDeleted = false, updatedAt = now)
             transactionDao.updateTransaction(restored)
             triggerRecalculationForTransaction(restored)
             syncChangeTracker?.get()?.trackTransaction(restored, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT)
@@ -382,7 +407,7 @@ class TransactionRepository @Inject constructor(
     fun getCurrentMonthBreakdown(): Flow<MonthlyBreakdown> {
         val now = LocalDate.now()
         val startDate = now.withDayOfMonth(1).atStartOfDay()
-        val endDate = now.atTime(23, 59, 59)
+        val endDate = now.atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val income =
@@ -409,7 +434,7 @@ class TransactionRepository @Inject constructor(
         // Compare same period: if today is 10th, compare 1st-10th of last month
         val startDate = lastMonth.withDayOfMonth(1).atStartOfDay()
         val lastMonthMaxDay = min(dayOfMonth, lastMonth.lengthOfMonth())
-        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(23, 59, 59)
+        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val income =
@@ -432,7 +457,7 @@ class TransactionRepository @Inject constructor(
     fun getCurrentMonthBreakdownByCurrency(filter: ((TransactionEntity) -> Boolean)? = null): Flow<Map<String, MonthlyBreakdown>> {
         val now = LocalDate.now()
         val startDate = now.withDayOfMonth(1).atStartOfDay()
-        val endDate = now.atTime(23, 59, 59)
+        val endDate = now.atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val effectiveList = if (filter != null) transactions.filter(filter) else transactions
@@ -462,7 +487,7 @@ class TransactionRepository @Inject constructor(
         // Compare same period: if today is 10th, compare 1st-10th of last month
         val startDate = lastMonth.withDayOfMonth(1).atStartOfDay()
         val lastMonthMaxDay = min(dayOfMonth, lastMonth.lengthOfMonth())
-        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(23, 59, 59)
+        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val effectiveList = if (filter != null) transactions.filter(filter) else transactions
@@ -487,7 +512,7 @@ class TransactionRepository @Inject constructor(
     fun getCurrentYearBreakdownByCurrency(filter: ((TransactionEntity) -> Boolean)? = null): Flow<Map<String, MonthlyBreakdown>> {
         val now = LocalDate.now()
         val startDate = now.withDayOfYear(1).atStartOfDay()
-        val endDate = now.atTime(23, 59, 59)
+        val endDate = now.atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val effectiveList = if (filter != null) transactions.filter(filter) else transactions
@@ -718,6 +743,7 @@ class TransactionRepository @Inject constructor(
                             toAccount = null,
                             toAccountId = null,
                             amount = tx.targetAmount ?: tx.amount,
+                            currency = if (tx.targetAmount != null) targetAcc?.currency ?: tx.currency else tx.currency,
                             description = newDesc,
                             category = if (tx.category.isBlank() || tx.category.equals("Transfer", ignoreCase = true) || tx.category.equals("Self Transfer", ignoreCase = true)) "Income" else tx.category,
                             ownerId = targetAcc?.ownerId?.takeIf { it.isNotBlank() } ?: tx.ownerId,

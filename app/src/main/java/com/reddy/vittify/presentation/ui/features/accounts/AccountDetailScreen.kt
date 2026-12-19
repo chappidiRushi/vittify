@@ -428,7 +428,9 @@ fun SharedTransitionScope.AccountDetailScreen(
                         }
                         accountDetailViewModel.updateListState(nextState)
                     },
-                    onDuplicate = { accountDetailViewModel.duplicateTransaction(transaction) },
+                    onDuplicate = if (transaction.transactionType.isBalanceMarker()) null else {
+                        { accountDetailViewModel.duplicateTransaction(transaction) }
+                    },
                     onDelete = { accountDetailViewModel.archiveTransaction(transaction) },
                     onHardDelete = { transactionPendingHardDelete = transaction }
                 )

@@ -42,6 +42,7 @@ import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import com.reddy.vittify.presentation.ui.util.ToastManager
 import com.reddy.vittify.presentation.ui.util.ToastType
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.vittify.widget.FinancialOverviewWidgetProvider
 import com.reddy.vittify.worker.OptimizedSmsReaderWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -526,7 +527,10 @@ class HomeViewModel @Inject constructor(
 
                 var totalAmount = BigDecimal.ZERO
                 for (subscription in subscriptions) {
-                    totalAmount = totalAmount.add(convertIfNeeded(subscription.amount, subscription.currency, targetCurrency))
+                    val converted = convertIfNeeded(subscription.amount, subscription.currency, targetCurrency)
+                    totalAmount = totalAmount.add(
+                        SubscriptionUtils.monthlyEquivalent(converted, subscription.billingCycle)
+                    )
                 }
 
                 _uiState.update {
@@ -628,7 +632,16 @@ class HomeViewModel @Inject constructor(
                     for (tx in (txByDate[currentDate] ?: emptyList()).sortedByDescending { it.dateTime }) {
                         val convertedAmt = convertIfNeeded(tx.amount, tx.currency, selectedCurrency)
                         when (tx.transactionType) {
-                            TransactionType.INCOME, TransactionType.CREDIT -> dayNetChange = dayNetChange.add(convertedAmt)
+                            TransactionType.INCOME -> dayNetChange = dayNetChange.add(convertedAmt)
+                            TransactionType.CREDIT -> {
+                                val isCreditCard = isCreditCardTransaction(tx, allBalances)
+                                // Credit-card CREDIT increases debt (reduces net worth); regular-account CREDIT increases balance
+                                dayNetChange = if (isCreditCard) {
+                                    dayNetChange.subtract(convertedAmt)
+                                } else {
+                                    dayNetChange.add(convertedAmt)
+                                }
+                            }
                             TransactionType.EXPENSE, TransactionType.INVESTMENT -> dayNetChange = dayNetChange.subtract(convertedAmt)
                             else -> {}
                         }
@@ -665,10 +678,10 @@ class HomeViewModel @Inject constructor(
         val lastTotal = _uiState.value.lastMonthTotal
         val totalChange = currentTotal - lastTotal
 
-        val monthlyChangePercent = if (lastTotal != BigDecimal.ZERO) {
-            ((totalChange.toDouble() / lastTotal.toDouble()) * 100).toInt()
-        } else if (totalChange != BigDecimal.ZERO) {
-            100
+        val monthlyChangePercent = if (lastTotal.compareTo(BigDecimal.ZERO) != 0) {
+            ((totalChange.toDouble() / lastTotal.abs().toDouble()) * 100).toInt()
+        } else if (totalChange.compareTo(BigDecimal.ZERO) != 0) {
+            if (totalChange > BigDecimal.ZERO) 100 else -100
         } else {
             0
         }
@@ -1011,6 +1024,15 @@ class HomeViewModel @Inject constructor(
                 ViewMode.COMBINED -> "Shared"
                 ViewMode.PERSONAL -> userName
             }
+        }
+
+        fun isCreditCardTransaction(
+            tx: TransactionEntity,
+            balances: List<AccountBalanceEntity>
+        ): Boolean {
+            return balances.firstOrNull { acc ->
+                BalanceCalculator.matchesPrimaryAccount(acc, tx)
+            }?.isCreditCard == true
         }
 
         fun abbreviateName(name: String): String {

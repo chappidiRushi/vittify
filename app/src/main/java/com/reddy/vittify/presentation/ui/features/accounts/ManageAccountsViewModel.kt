@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CardEntity
 import com.reddy.vittify.data.database.entity.CardType
@@ -68,7 +69,8 @@ constructor(
     private val transactionRepository: TransactionRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
     private val addTransactionUseCase: AddTransactionUseCase,
-    private val p2pPreferences: P2pSyncPreferencesRepository
+    private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val currencyConversionService: CurrencyConversionService
 ) : ViewModel() {
 
     private val sharedPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
@@ -251,15 +253,29 @@ constructor(
             if (account != null) {
                 userPreferencesRepository.updateBaseCurrency(account.currency)
                 
-                // Also update the in-built Cash wallet to match the main account's currency
+                // Also update the in-built Cash wallet to match the main account's currency,
+                // converting its balance when a rate exists so value is never inflated.
                 val cashWallet = accountBalanceRepository.getLatestBalance("Cash", "wallet")
-                if (cashWallet != null && cashWallet.currency != account.currency) {
-                    accountBalanceRepository.insertBalance(
-                        cashWallet.copy(
-                            currency = account.currency,
-                            timestamp = LocalDateTime.now()
+                if (cashWallet != null && !cashWallet.currency.equals(account.currency, ignoreCase = true)) {
+                    val convertedBalance = if (cashWallet.balance.compareTo(BigDecimal.ZERO) == 0) {
+                        BigDecimal.ZERO
+                    } else {
+                        val rate = currencyConversionService.getExchangeRate(cashWallet.currency, account.currency)
+                        if (rate != null) {
+                            cashWallet.balance.multiply(rate).setScale(2, java.math.RoundingMode.HALF_UP)
+                        } else {
+                            null
+                        }
+                    }
+                    if (convertedBalance != null) {
+                        accountBalanceRepository.insertBalance(
+                            cashWallet.copy(
+                                balance = convertedBalance,
+                                currency = account.currency,
+                                timestamp = LocalDateTime.now()
+                            )
                         )
-                    )
+                    }
                 }
             }
             delay(3000)
@@ -324,7 +340,7 @@ constructor(
             val currentBalance = latestBalance.balance
             val delta = newBalance - currentBalance
 
-            if (delta == BigDecimal.ZERO) return@launch
+            if (delta.compareTo(BigDecimal.ZERO) == 0) return@launch
 
             val type = if (delta > BigDecimal.ZERO) DBTransactionType.INCOME else DBTransactionType.EXPENSE
             
@@ -356,7 +372,7 @@ constructor(
             // For Credit Cards, increasing outstanding (positive delta) is an EXPENSE
             // Decreasing outstanding (negative delta) is an INCOME
 
-            if (delta != BigDecimal.ZERO) {
+            if (delta.compareTo(BigDecimal.ZERO) != 0) {
                 val type = if (delta > BigDecimal.ZERO) DBTransactionType.EXPENSE else DBTransactionType.INCOME
                 
                 addTransactionUseCase.execute(
@@ -373,7 +389,7 @@ constructor(
             }
             
             // If credit limit changed, we still need to update the balance record for the limit
-            if (newLimit != latestBalance?.creditLimit) {
+            if (newLimit.compareTo(latestBalance?.creditLimit ?: BigDecimal.ZERO) != 0 || latestBalance?.creditLimit == null) {
                 val currentLatest = accountBalanceRepository.getLatestBalance(bankName, accountLast4)
                 accountBalanceRepository.insertBalance(
                     (currentLatest ?: AccountBalanceEntity(
@@ -651,7 +667,7 @@ constructor(
 
                 // If balance changed, create correction transaction
                 val delta = newBalance - currentBalance
-                if (delta != BigDecimal.ZERO) {
+                if (delta.compareTo(BigDecimal.ZERO) != 0) {
                     val type = if (isCreditCard) {
                         if (delta > BigDecimal.ZERO) DBTransactionType.EXPENSE else DBTransactionType.INCOME
                     } else {
@@ -720,11 +736,31 @@ constructor(
                     targetAccount.bankName,
                     targetAccount.accountLast4
                 )?.balance ?: targetAccount.balance
-                val mergedSourcesBalance = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
-                    val latestSrc = accountBalanceRepository.getLatestBalance(src.bankName, src.accountLast4) ?: src
-                    acc + latestSrc.balance
+                val targetSignedBalance = if (targetAccount.isCreditCard) {
+                    currentTargetBalance.negate()
+                } else {
+                    currentTargetBalance
                 }
-                val combinedBalance = currentTargetBalance + mergedSourcesBalance
+                val mergedSourcesSigned = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
+                    val latestSrc = accountBalanceRepository.getLatestBalance(src.bankName, src.accountLast4) ?: src
+                    val converted = if (!latestSrc.currency.equals(targetAccount.currency, ignoreCase = true)) {
+                        currencyConversionService.convertAmount(
+                            amount = latestSrc.balance,
+                            fromCurrency = latestSrc.currency,
+                            toCurrency = targetAccount.currency
+                        )
+                    } else {
+                        latestSrc.balance
+                    }
+                    val signed = if (latestSrc.isCreditCard) converted.negate() else converted
+                    acc + signed
+                }
+                val combinedSigned = targetSignedBalance + mergedSourcesSigned
+                val combinedBalance = if (targetAccount.isCreditCard) {
+                    combinedSigned.negate()
+                } else {
+                    combinedSigned
+                }
 
                 if (newBalance != null) {
                     val delta = newBalance - combinedBalance

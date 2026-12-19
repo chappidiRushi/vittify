@@ -330,12 +330,14 @@ class AnalyticsViewModel @Inject constructor(
         val ratesByCurrency = foreignCurrencies.associateWith { currency ->
             currencyConversionService.getExchangeRate(currency, displayCurrency)
         }
+        var conversionFailureCount = 0
         val convertedTransactions = currencyTargetList.map { tx ->
             if (!tx.currency.equals(displayCurrency, ignoreCase = true)) {
                 val rate = ratesByCurrency[tx.currency]
                 val convertedAmt = if (rate != null) {
                     tx.amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
                 } else {
+                    conversionFailureCount++
                     tx.amount
                 }
                 tx.copy(amount = convertedAmt, currency = displayCurrency)
@@ -344,20 +346,82 @@ class AnalyticsViewModel @Inject constructor(
             }
         }
 
-        val totalSpending = convertedTransactions.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-        val dominantTone = dominantTone(filterState.typeFilter)
+        fun toneForTransaction(tx: TransactionEntity): FinancialTone = when (tx.transactionType) {
+            TransactionType.INCOME -> FinancialTone.INCOME
+            TransactionType.EXPENSE -> FinancialTone.EXPENSE
+            TransactionType.TRANSFER -> FinancialTone.TRANSFER
+            TransactionType.INVESTMENT -> FinancialTone.INVESTMENT
+            TransactionType.CREDIT -> {
+                val isCc = tx.accountId?.let { accountsById[it]?.isCreditCard } == true
+                if (isCc) FinancialTone.CREDIT else FinancialTone.INCOME
+            }
+            else -> FinancialTone.NEUTRAL
+        }
+
+        fun toneForGroup(txns: List<TransactionEntity>): FinancialTone {
+            return txns
+                .groupBy { toneForTransaction(it) }
+                .maxByOrNull { (_, group) -> group.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) } }
+                ?.key
+                ?: FinancialTone.NEUTRAL
+        }
+
+        val hasNonTransferSelected = filterState.typeFilter.contains(TransactionTypeFilter.ALL) ||
+            filterState.typeFilter.any { it != TransactionTypeFilter.TRANSFER }
+        val nonTransferTransactions = if (hasNonTransferSelected) {
+            convertedTransactions.filter { it.transactionType != TransactionType.TRANSFER }
+        } else {
+            convertedTransactions
+        }
+
+        val hasInflow = nonTransferTransactions.any { toneForTransaction(it) == FinancialTone.INCOME }
+        val hasOutflow = nonTransferTransactions.any {
+            val tone = toneForTransaction(it)
+            tone == FinancialTone.EXPENSE || tone == FinancialTone.INVESTMENT || tone == FinancialTone.CREDIT
+        }
+        val isNetCashflowMode = filterState.typeFilter.contains(TransactionTypeFilter.ALL) ||
+            (hasInflow && hasOutflow)
+        val cashflowTransactions = nonTransferTransactions
+
+        fun signedCashflowAmount(tx: TransactionEntity): BigDecimal {
+            if (!isNetCashflowMode) return tx.amount
+            return when (toneForTransaction(tx)) {
+                FinancialTone.INCOME -> tx.amount
+                FinancialTone.EXPENSE, FinancialTone.INVESTMENT, FinancialTone.CREDIT -> tx.amount.negate()
+                else -> BigDecimal.ZERO
+            }
+        }
+
+        val totalSpending = cashflowTransactions.fold(BigDecimal.ZERO) { acc, tx ->
+            acc.add(signedCashflowAmount(tx))
+        }
+        val totalMagnitude = cashflowTransactions.fold(BigDecimal.ZERO) { acc, tx ->
+            acc.add(tx.amount)
+        }
+        val dominantTone = when {
+            isNetCashflowMode -> when {
+                totalSpending.signum() > 0 -> FinancialTone.INCOME
+                totalSpending.signum() < 0 -> FinancialTone.EXPENSE
+                else -> FinancialTone.NEUTRAL
+            }
+            !hasNonTransferSelected -> FinancialTone.TRANSFER
+            filterState.typeFilter == setOf(TransactionTypeFilter.CREDIT) ->
+                if (hasInflow) FinancialTone.INCOME else FinancialTone.CREDIT
+            hasInflow && !hasOutflow -> FinancialTone.INCOME
+            else -> dominantTone(filterState.typeFilter)
+        }
         val totalDisplay = MoneyFormatter.format(
             amount = totalSpending,
             currencyCode = displayCurrency,
             tone = dominantTone
         )
 
-        val categoryBreakdown = convertedTransactions
+        val categoryGroups = cashflowTransactions
             .groupBy { it.category.ifBlank { "Miscellaneous" } }
             .map { (categoryName, txns) ->
                 val categoryTotal = txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
-                val pct = if (totalSpending.signum() > 0) {
-                    categoryTotal.divide(totalSpending, 4, RoundingMode.HALF_UP)
+                val pct = if (totalMagnitude.signum() > 0) {
+                    categoryTotal.divide(totalMagnitude, 4, RoundingMode.HALF_UP)
                         .multiply(BigDecimal(100))
                         .toFloat()
                 } else {
@@ -368,19 +432,20 @@ class AnalyticsViewModel @Inject constructor(
                     amount = categoryTotal,
                     percentage = pct,
                     transactionCount = txns.size
-                )
+                ) to toneForGroup(txns)
             }
-            .sortedByDescending { it.amount }
-            .toImmutableList()
+            .sortedByDescending { it.first.amount }
 
-        val categoryRows = categoryBreakdown.map { cat ->
+        val categoryBreakdown = categoryGroups.map { it.first }.toImmutableList()
+
+        val categoryRows = categoryGroups.map { (cat, rowTone) ->
             val entity = categoriesMap[cat.name]
             CategoryBreakdownUiModel(
                 name = cat.name,
                 amount = cat.amount,
                 percentage = cat.percentage,
                 percentageText = "${cat.percentage.roundToInt()}%",
-                money = MoneyFormatter.format(cat.amount, displayCurrency, dominantTone),
+                money = MoneyFormatter.format(cat.amount, displayCurrency, rowTone),
                 transactionCount = cat.transactionCount,
                 iconSpec = resolveCategoryIconSpec(cat.name, entity),
                 badgeTone = badgeToneForIndex(cat.name),
@@ -394,7 +459,7 @@ class AnalyticsViewModel @Inject constructor(
             null
         }
 
-        val topMerchants = convertedTransactions
+        val topMerchants = cashflowTransactions
             .groupBy { it.merchantName }
             .values
             .map { txns ->
@@ -405,19 +470,24 @@ class AnalyticsViewModel @Inject constructor(
                 val firstTxn = txns.first()
                 val accountEntity = firstTxn.accountId?.let { accountsById[it] }
                 val isSubscription = txns.any { it.isRecurring }
-                MerchantData(
-                    name = merchant,
-                    amount = totalAmount,
-                    transactionCount = txns.size,
-                    isSubscription = isSubscription,
-                    categoryName = primaryCategory,
-                    subcategoryName = primarySubcategory,
-                    accountIconName = accountEntity?.iconName
-                ) to accountEntity
+                val merchantTone = toneForGroup(txns)
+                Triple(
+                    MerchantData(
+                        name = merchant,
+                        amount = totalAmount,
+                        transactionCount = txns.size,
+                        isSubscription = isSubscription,
+                        categoryName = primaryCategory,
+                        subcategoryName = primarySubcategory,
+                        accountIconName = accountEntity?.iconName
+                    ),
+                    accountEntity,
+                    merchantTone
+                )
             }
             .sortedByDescending { it.first.amount }
             .take(10)
-            .mapIndexed { idx, (merchant, accountEntity) ->
+            .mapIndexed { idx, (merchant, accountEntity, merchantTone) ->
                 val catEntity = merchant.categoryName?.let { categoriesMap[it] }
                 val subEntity = merchant.subcategoryName?.let { subcategoriesMap[it] }
                 val iconSpec = IconProvider.getIconForTransaction(
@@ -433,10 +503,14 @@ class AnalyticsViewModel @Inject constructor(
 
                 val convertedMoney = merchantRate?.let { rate ->
                     val convertedAmt = merchant.amount.multiply(rate).setScale(2, RoundingMode.HALF_UP)
-                    MoneyFormatter.format(convertedAmt, baseCurrency, dominantTone)
+                    MoneyFormatter.format(convertedAmt, baseCurrency, merchantTone)
                 }
 
-                val countLabel = context.getString(R.string.transactions_format, merchant.transactionCount)
+                val countLabel = if (merchant.transactionCount == 1) {
+                    "1 TXN"
+                } else {
+                    context.getString(R.string.transactions_format, merchant.transactionCount)
+                }
                 val subtitle = if (merchant.isSubscription) {
                     "$countLabel • ${context.getString(R.string.subscription)}"
                 } else {
@@ -453,7 +527,7 @@ class AnalyticsViewModel @Inject constructor(
                         id = idx.toLong(),
                         merchantName = merchant.name,
                         subtitle = subtitle,
-                        money = MoneyFormatter.format(merchant.amount, displayCurrency, dominantTone),
+                        money = MoneyFormatter.format(merchant.amount, displayCurrency, merchantTone),
                         iconSpec = iconSpec,
                         badgeTone = badgeToneForIndex(merchant.categoryName ?: merchant.name),
                         convertedMoney = convertedMoney,
@@ -463,12 +537,13 @@ class AnalyticsViewModel @Inject constructor(
             }
             .toImmutableList()
 
-        val averageAmount = if (convertedTransactions.isNotEmpty()) {
-            totalSpending.divide(BigDecimal(convertedTransactions.size), 2, RoundingMode.HALF_UP)
+        val averageAmount = if (cashflowTransactions.isNotEmpty()) {
+            totalSpending.divide(BigDecimal(cashflowTransactions.size), 2, RoundingMode.HALF_UP)
         } else {
             BigDecimal.ZERO
         }
         val topCategory = categoryBreakdown.firstOrNull()
+        val topCategoryTone = categoryGroups.firstOrNull()?.second ?: dominantTone
 
         val summaryStats = buildList {
             add(
@@ -483,14 +558,19 @@ class AnalyticsViewModel @Inject constructor(
                     money = MoneyFormatter.format(
                         amount = topCategory?.amount ?: BigDecimal.ZERO,
                         currencyCode = displayCurrency,
-                        tone = dominantTone
+                        tone = topCategoryTone
                     )
                 )
             )
         }.toImmutableList()
 
+        val trendTransactions = if (isNetCashflowMode) {
+            cashflowTransactions.map { tx -> tx.copy(amount = signedCashflowAmount(tx)) }
+        } else {
+            cashflowTransactions
+        }
         val trend = computeTrendAggregation(
-            transactions = convertedTransactions,
+            transactions = trendTransactions,
             period = filterState.period,
             startDate = dateRange.first,
             endDate = dateRange.second
@@ -503,7 +583,7 @@ class AnalyticsViewModel @Inject constructor(
             categoryBreakdown = categoryBreakdown,
             categoryRows = categoryRows,
             topMerchants = topMerchants,
-            transactionCount = convertedTransactions.size,
+            transactionCount = cashflowTransactions.size,
             averageAmount = averageAmount,
             topCategory = topCategory?.name,
             topCategoryPercentage = topCategory?.percentage ?: 0f,
@@ -520,7 +600,9 @@ class AnalyticsViewModel @Inject constructor(
             isCoupleTrackingEnabled = coupleState.coupleEnabled,
             activeViewMode = coupleState.viewMode,
             partnerName = coupleState.partnerName,
-            myDeviceId = myDeviceId
+            myDeviceId = myDeviceId,
+            conversionFailureCount = conversionFailureCount,
+            isNetCashflowMode = isNetCashflowMode
         )
     }
 
@@ -531,7 +613,12 @@ class AnalyticsViewModel @Inject constructor(
         endDate: LocalDate
     ): TrendAggregation {
         val today = LocalDate.now()
-        val effectiveEndDate = minOf(endDate, today)
+        val maxTxnDate = transactions.maxOfOrNull { it.dateTime.toLocalDate() }
+        val effectiveEndDate = if (maxTxnDate != null && maxTxnDate.isAfter(minOf(endDate, today))) {
+            minOf(endDate, maxTxnDate)
+        } else {
+            minOf(endDate, today)
+        }
         val daysInRange = ChronoUnit.DAYS.between(startDate, effectiveEndDate).coerceAtLeast(0L)
         val yearsInRange = ChronoUnit.YEARS.between(startDate, effectiveEndDate).coerceAtLeast(0L)
 

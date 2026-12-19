@@ -161,7 +161,7 @@ internal fun TransactionDetailEditContent(
             tone = tone,
             label = stringResource(R.string.amount),
             isRequired = true,
-            onClick = onAmountClick
+            onClick = if (uiState.editableItems.isEmpty()) onAmountClick else null
         )
 
         VittifyPlatter {

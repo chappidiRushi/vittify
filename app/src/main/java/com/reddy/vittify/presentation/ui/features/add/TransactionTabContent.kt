@@ -203,6 +203,7 @@ fun TransactionTabContent(
                 currencyCode = uiState.currency,
                 tone = amountTone,
                 label = stringResource(R.string.enter_amount),
+                enabled = uiState.items.isEmpty(),
                 isRequired = true,
                 errorText = uiState.amountError,
                 onClick = { showNumberPad = true }
