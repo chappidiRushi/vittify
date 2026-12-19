@@ -262,16 +262,16 @@ class BudgetRepository @Inject constructor(
             rawCategoryLimits
         }
 
-        // Calculate days remaining (inclusive of end day)
-        val duration = Duration.between(startDate, endDate)
-        val totalDays = (duration.toDays().toInt() + 1).coerceAtLeast(1)
-        
+        // Calculate days remaining (inclusive of start and end calendar days)
+        val totalDays = (java.time.temporal.ChronoUnit.DAYS.between(startDate.toLocalDate(), endDate.toLocalDate()).toInt() + 1)
+            .coerceAtLeast(1)
+
         val daysRemaining = if (now.isBefore(startDate)) {
             totalDays
         } else if (now.isAfter(endDate)) {
             0
         } else {
-            (Duration.between(now, endDate).toDays().toInt() + if (now.toLocalDate() == endDate.toLocalDate()) 1 else 0)
+            (java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), endDate.toLocalDate()).toInt() + 1)
                 .coerceIn(0, totalDays)
         }
 
@@ -299,7 +299,7 @@ class BudgetRepository @Inject constructor(
 
     fun getBudgetsWithSpendingForMonth(year: Int, month: Int): Flow<List<BudgetWithSpending>> {
         val startOfMonth = YearMonth.of(year, month).atDay(1).atStartOfDay()
-        val endOfMonth = YearMonth.of(year, month).atEndOfMonth().atTime(23, 59, 59)
+        val endOfMonth = YearMonth.of(year, month).atEndOfMonth().atTime(java.time.LocalTime.MAX)
         
         return combine(
             budgetDao.getAllBudgets(),
@@ -400,16 +400,16 @@ class BudgetRepository @Inject constructor(
             rawLimits
         }
 
-        // Calculate days remaining (inclusive of end day)
-        val duration = Duration.between(startDate, endDate)
-        val totalDays = (duration.toDays().toInt() + 1).coerceAtLeast(1)
-        
+        // Calculate days remaining (inclusive of start and end calendar days)
+        val totalDays = (java.time.temporal.ChronoUnit.DAYS.between(startDate.toLocalDate(), endDate.toLocalDate()).toInt() + 1)
+            .coerceAtLeast(1)
+
         val daysRemaining = if (now.isBefore(startDate)) {
             totalDays
         } else if (now.isAfter(endDate)) {
             0
         } else {
-            (Duration.between(now, endDate).toDays().toInt() + if (now.toLocalDate() == endDate.toLocalDate()) 1 else 0)
+            (java.time.temporal.ChronoUnit.DAYS.between(now.toLocalDate(), endDate.toLocalDate()).toInt() + 1)
                 .coerceIn(0, totalDays)
         }
 

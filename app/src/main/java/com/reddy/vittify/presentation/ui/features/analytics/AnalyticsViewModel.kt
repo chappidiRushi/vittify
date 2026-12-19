@@ -315,7 +315,7 @@ class AnalyticsViewModel @Inject constructor(
         }
 
         val currencyTargetList = if (activeCurrencyFilter != null) {
-            expandedItems.filter { it.currency == activeCurrencyFilter }
+            expandedItems.filter { it.currency.equals(activeCurrencyFilter, ignoreCase = true) }
         } else {
             expandedItems
         }
@@ -368,7 +368,7 @@ class AnalyticsViewModel @Inject constructor(
 
         val hasNonTransferSelected = filterState.typeFilter.contains(TransactionTypeFilter.ALL) ||
             filterState.typeFilter.any { it != TransactionTypeFilter.TRANSFER }
-        val nonTransferTransactions = if (hasNonTransferSelected) {
+        val nonTransferTransactions = if (filterState.typeFilter.contains(TransactionTypeFilter.ALL)) {
             convertedTransactions.filter { it.transactionType != TransactionType.TRANSFER }
         } else {
             convertedTransactions
@@ -419,9 +419,19 @@ class AnalyticsViewModel @Inject constructor(
         val categoryGroups = cashflowTransactions
             .groupBy { it.category.ifBlank { "Miscellaneous" } }
             .map { (categoryName, txns) ->
-                val categoryTotal = txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
+                val categoryTotal = if (isNetCashflowMode) {
+                    val hasMixedSigns = txns.any { signedCashflowAmount(it).signum() > 0 } &&
+                        txns.any { signedCashflowAmount(it).signum() < 0 }
+                    if (hasMixedSigns) {
+                        txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(signedCashflowAmount(tx)) }
+                    } else {
+                        txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
+                    }
+                } else {
+                    txns.fold(BigDecimal.ZERO) { acc, tx -> acc.add(tx.amount) }
+                }
                 val pct = if (totalMagnitude.signum() > 0) {
-                    categoryTotal.divide(totalMagnitude, 4, RoundingMode.HALF_UP)
+                    categoryTotal.abs().divide(totalMagnitude, 4, RoundingMode.HALF_UP)
                         .multiply(BigDecimal(100))
                         .toFloat()
                 } else {
@@ -434,7 +444,7 @@ class AnalyticsViewModel @Inject constructor(
                     transactionCount = txns.size
                 ) to toneForGroup(txns)
             }
-            .sortedByDescending { it.first.amount }
+            .sortedByDescending { it.first.amount.abs() }
 
         val categoryBreakdown = categoryGroups.map { it.first }.toImmutableList()
 
@@ -632,12 +642,13 @@ class AnalyticsViewModel @Inject constructor(
         // Single-pass daily sums for both line/bar daily mode and Canvas heatmap.
         val dailyAmounts = HashMap<LocalDate, BigDecimal>(64)
         val dailyCounts = HashMap<LocalDate, Int>(64)
-        var maxDailyAmount = BigDecimal.ZERO
+        var maxAbsDailyAmount = BigDecimal.ZERO
         for (tx in transactions) {
             val d = tx.dateTime.toLocalDate()
             val updated = (dailyAmounts[d] ?: BigDecimal.ZERO).add(tx.amount)
             dailyAmounts[d] = updated
-            if (updated > maxDailyAmount) maxDailyAmount = updated
+            val updatedAbs = updated.abs()
+            if (updatedAbs > maxAbsDailyAmount) maxAbsDailyAmount = updatedAbs
             dailyCounts[d] = (dailyCounts[d] ?: 0) + 1
         }
 
@@ -693,9 +704,9 @@ class AnalyticsViewModel @Inject constructor(
             }
         }
 
-        val heatmapIntensity = if (maxDailyAmount > BigDecimal.ZERO) {
-            val maxFloat = maxDailyAmount.toFloat()
-            dailyAmounts.mapValues { (_, amt) -> (amt.toFloat() / maxFloat).coerceIn(0f, 1f) }.toImmutableMap()
+        val heatmapIntensity = if (maxAbsDailyAmount > BigDecimal.ZERO) {
+            val maxFloat = maxAbsDailyAmount.toFloat()
+            dailyAmounts.mapValues { (_, amt) -> (amt.abs().toFloat() / maxFloat).coerceIn(0f, 1f) }.toImmutableMap()
         } else {
             persistentMapOf()
         }

@@ -87,11 +87,12 @@ fun MergeAccountSelectionDialog(
 fun MergeBalanceOptionDialog(
     selectedAccounts: List<AccountBalanceEntity>,
     currentAccount: AccountBalanceEntity,
+    convertedTotalBalance: java.math.BigDecimal? = null,
     onDismiss: () -> Unit,
     onOptionSelected: (BalanceMergeOption) -> Unit
 ) {
-    val totalBalance = remember(currentAccount, selectedAccounts) {
-        currentAccount.balance + selectedAccounts.sumOfBigDecimal { it.balance }
+    val totalBalance = remember(currentAccount, selectedAccounts, convertedTotalBalance) {
+        convertedTotalBalance ?: (currentAccount.balance + selectedAccounts.sumOfBigDecimal { it.balance })
     }
     val sumDesc = stringResource(
         R.string.merge_option_sum_desc,

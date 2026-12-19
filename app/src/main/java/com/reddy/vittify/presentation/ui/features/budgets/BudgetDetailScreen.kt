@@ -231,10 +231,13 @@ fun SharedTransitionScope.BudgetDetailScreen(
                     mapBudgetToCardModel(budgetWithSpending)
                 }
                 val fallbackColor = VittifyTheme.colors.income
-                val donutSlices = remember(uiState.categoryLimitsWithSpending, categoriesMap, budgetWithSpending, context, fallbackColor) {
+                val otherColor = MaterialTheme.colorScheme.outlineVariant
+                val donutSlices = remember(uiState.categoryLimitsWithSpending, categoriesMap, budgetWithSpending, context, fallbackColor, otherColor) {
                     val limits = uiState.categoryLimitsWithSpending
-                    val total = limits.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentSpending }
-                    limits.filter { it.currentSpending > BigDecimal.ZERO }.map { limitWithSpending ->
+                    val allocatedSum = limits.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentSpending }
+                    val unallocated = (budgetWithSpending.currentSpending - allocatedSum).coerceAtLeast(BigDecimal.ZERO)
+                    val total = allocatedSum + unallocated
+                    val limitSlices = limits.filter { it.currentSpending > BigDecimal.ZERO }.map { limitWithSpending ->
                         val cat = categoriesMap[limitWithSpending.limit.categoryName]
                         val mappedColor = cat?.color?.let { hex ->
                             runCatching { Color(hex.toColorInt()) }.getOrNull()
@@ -258,11 +261,36 @@ fun SharedTransitionScope.BudgetDetailScreen(
                                 fallbackVector = Icons.Rounded.Category
                             )
                         )
-                    }.toImmutableList()
+                    }
+                    val allSlices = if (unallocated > BigDecimal.ZERO) {
+                        val otherPct = if (total > BigDecimal.ZERO) {
+                            (unallocated.toFloat() / total.toFloat()) * 100f
+                        } else 0f
+                        limitSlices + VittifyChartSlice(
+                            id = "__other__",
+                            label = "Other",
+                            formattedAmount = CurrencyFormatter.formatCurrency(
+                                unallocated,
+                                budgetWithSpending.budget.currency
+                            ),
+                            percentage = otherPct,
+                            color = otherColor,
+                            iconSpec = resolveCategoryIconSpec(
+                                context = context,
+                                iconName = null,
+                                iconResId = 0,
+                                fallbackVector = Icons.Rounded.Category
+                            )
+                        )
+                    } else {
+                        limitSlices
+                    }
+                    allSlices.toImmutableList()
                 }
                 val totalAllocatedSpent = remember(uiState.categoryLimitsWithSpending, budgetWithSpending) {
-                    val sum = uiState.categoryLimitsWithSpending.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentSpending }
-                    CurrencyFormatter.formatCurrency(sum, budgetWithSpending.budget.currency)
+                    val allocatedSum = uiState.categoryLimitsWithSpending.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentSpending }
+                    val displaySum = allocatedSum.max(budgetWithSpending.currentSpending)
+                    CurrencyFormatter.formatCurrency(displaySum, budgetWithSpending.budget.currency)
                 }
 
                 LazyColumn(

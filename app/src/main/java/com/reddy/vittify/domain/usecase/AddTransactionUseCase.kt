@@ -2,6 +2,7 @@ package com.reddy.vittify.domain.usecase
 
 import com.reddy.vittify.utils.SubscriptionUtils
 
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.SubscriptionState
@@ -22,7 +23,8 @@ constructor(
         private val transactionRepository: TransactionRepository,
         private val subscriptionRepository: SubscriptionRepository,
         private val transactionBalanceService: TransactionBalanceService,
-        private val accountBalanceRepository: AccountBalanceRepository
+        private val accountBalanceRepository: AccountBalanceRepository,
+        private val currencyConversionService: dagger.Lazy<CurrencyConversionService>? = null
 ) {
     suspend fun execute(
             amount: BigDecimal,
@@ -42,13 +44,15 @@ constructor(
             billingCycle: String? = null,
             createSubscription: Boolean = true,
             attachments: String = "",
-            targetAmount: BigDecimal? = null
+            targetAmount: BigDecimal? = null,
+            targetAccountId: String? = null,
+            isCreditCardAccount: Boolean? = null
     ): Long {
         val resolvedAccountId = sourceAccountId ?: run {
             if (bankName != null && accountLast4 != null) {
                 val existing = accountBalanceRepository.getLatestBalance(bankName, accountLast4)
                 existing?.id ?: run {
-                    val isCredit = (type == TransactionType.CREDIT)
+                    val isCredit = isCreditCardAccount ?: (type == TransactionType.CREDIT)
                     val newAccount = AccountBalanceEntity(
                         bankName = bankName,
                         accountLast4 = accountLast4,
@@ -65,7 +69,7 @@ constructor(
         }
 
         val resolvedTargetAccountId = if (type == TransactionType.TRANSFER) {
-            when {
+            targetAccountId ?: when {
                 !targetAccountBankName.isNullOrBlank() && !targetAccountLast4.isNullOrBlank() ->
                     accountBalanceRepository.getLatestBalance(targetAccountBankName, targetAccountLast4)?.id
                 !targetAccountLast4.isNullOrBlank() ->
@@ -73,6 +77,24 @@ constructor(
                 else -> null
             }
         } else null
+
+        val resolvedTargetAmount = if (type == TransactionType.TRANSFER && targetAmount == null && resolvedTargetAccountId != null) {
+            val toAcc = accountBalanceRepository.getAccountById(resolvedTargetAccountId)
+            if (toAcc != null && currency.isNotBlank() && toAcc.currency.isNotBlank() &&
+                !currency.equals(toAcc.currency, ignoreCase = true)
+            ) {
+                currencyConversionService?.get()?.convertAmountOrNull(
+                    amount = amount,
+                    fromCurrency = currency,
+                    toCurrency = toAcc.currency,
+                    date = date.toLocalDate()
+                )
+            } else {
+                amount
+            }
+        } else {
+            targetAmount
+        }
 
         // Create the transaction entity
         val transaction =
@@ -99,7 +121,7 @@ constructor(
                         currency = currency,
                         billingCycle = billingCycle,
                         attachments = attachments,
-                        targetAmount = targetAmount
+                        targetAmount = resolvedTargetAmount
                 )
 
         // Insert the transaction

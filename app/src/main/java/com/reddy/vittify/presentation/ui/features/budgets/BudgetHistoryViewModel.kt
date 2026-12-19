@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -28,7 +29,7 @@ data class BudgetPeriodHistory(
     val currency: String
 ) {
     val percentUsed: Float get() = if (amount > BigDecimal.ZERO) {
-        (spent.toFloat() / amount.toFloat()).coerceIn(0f, 1.1f)
+        (spent.toFloat() / amount.toFloat()).coerceAtLeast(0f)
     } else 0f
     
     val isOverBudget: Boolean get() = spent > amount
@@ -109,27 +110,32 @@ class BudgetHistoryViewModel @Inject constructor(
         // Add current period
         periods.add(currentStart to currentEnd)
 
-        // Go backwards until creation month
+        // Go backwards until the budget's actual creation date (or creation month for monthly/yearly)
+        val creationLocalDate = creationDate.toLocalDate()
         val creationYearMonth = YearMonth.from(creationDate)
         
         while (true) {
             val prevStart = when (budget.periodType) {
-                BudgetPeriod.DAILY -> currentStart.minusDays(1)
-                BudgetPeriod.WEEKLY -> currentStart.minusWeeks(1)
-                BudgetPeriod.MONTHLY -> currentStart.minusMonths(1)
-                BudgetPeriod.YEARLY -> currentStart.minusYears(1)
+                BudgetPeriod.DAILY -> currentStart.minusDays(1).toLocalDate().atStartOfDay()
+                BudgetPeriod.WEEKLY -> currentStart.minusWeeks(1).toLocalDate().atStartOfDay()
+                BudgetPeriod.MONTHLY -> currentStart.minusMonths(1).toLocalDate().atStartOfDay()
+                BudgetPeriod.YEARLY -> currentStart.minusYears(1).toLocalDate().atStartOfDay()
                 else -> break
             }
             
             val prevEnd = when (budget.periodType) {
-                BudgetPeriod.DAILY -> prevStart
-                BudgetPeriod.WEEKLY -> prevStart.plusDays(6).withHour(23).withMinute(59).withSecond(59)
-                BudgetPeriod.MONTHLY -> prevStart.withDayOfMonth(prevStart.toLocalDate().lengthOfMonth()).withHour(23).withMinute(59).withSecond(59)
-                BudgetPeriod.YEARLY -> prevStart.plusYears(1).minusDays(1).withHour(23).withMinute(59).withSecond(59)
+                BudgetPeriod.DAILY -> prevStart.toLocalDate().atTime(LocalTime.MAX)
+                BudgetPeriod.WEEKLY -> prevStart.toLocalDate().plusDays(6).atTime(LocalTime.MAX)
+                BudgetPeriod.MONTHLY -> prevStart.toLocalDate().plusMonths(1).minusDays(1).atTime(LocalTime.MAX)
+                BudgetPeriod.YEARLY -> prevStart.toLocalDate().plusYears(1).minusDays(1).atTime(LocalTime.MAX)
                 else -> break
             }
 
-            if (YearMonth.from(prevStart).isBefore(creationYearMonth)) {
+            val isBeforeCreation = when (budget.periodType) {
+                BudgetPeriod.DAILY, BudgetPeriod.WEEKLY -> prevEnd.toLocalDate().isBefore(creationLocalDate)
+                else -> YearMonth.from(prevStart).isBefore(creationYearMonth)
+            }
+            if (isBeforeCreation) {
                 break
             }
 

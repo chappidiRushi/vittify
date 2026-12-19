@@ -459,6 +459,13 @@ constructor(
             }
         }
 
+        if (state.items.isNotEmpty() && state.items.any { it.amount <= BigDecimal.ZERO }) {
+            _transactionUiState.update { currentState ->
+                currentState.copy(error = "Each split item must have a positive amount")
+            }
+            return
+        }
+
         if (amountError != null || merchantError != null || categoryError != null) {
             _transactionUiState.update { currentState ->
                 currentState.copy(
@@ -512,6 +519,7 @@ constructor(
                     sourceAccountId = state.selectedAccount?.id,
                     targetAccountBankName = state.targetAccount?.bankName,
                     targetAccountLast4 = state.targetAccount?.accountLast4,
+                    targetAccountId = state.targetAccount?.id,
                     attachments = attachmentService.joinAttachments(_transactionAttachments.value),
                     targetAmount = resolvedTargetAmount
                 )

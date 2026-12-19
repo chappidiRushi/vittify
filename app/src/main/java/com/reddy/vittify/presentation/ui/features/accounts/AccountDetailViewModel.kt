@@ -239,9 +239,11 @@ class AccountDetailViewModel @Inject constructor(
                 selectedDateRange,
                 accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4),
                 transactionRepository.getTransactionsByAccount(bankName, accountLast4),
+                currencyRepository.effectiveBaseCurrencyCode,
                 currencyConversionService.rateChangeTrigger
-            ) { dateRange, latestBalanceEntity, transactions, _ ->
+            ) { dateRange, latestBalanceEntity, transactions, effectiveCurrency, _ ->
                 val (startDate, endDate) = getDateRangeValues(dateRange)
+                val validTransactions = transactions.filter { !it.isDeleted }
 
                 val chartStartDate = when (dateRange) {
                     DateRange.LAST_7_DAYS -> endDate.minusDays(7)
@@ -249,17 +251,17 @@ class AccountDetailViewModel @Inject constructor(
                     DateRange.LAST_3_MONTHS -> endDate.minusMonths(3)
                     DateRange.LAST_6_MONTHS -> endDate.minusMonths(6)
                     DateRange.LAST_YEAR -> endDate.minusYears(1)
-                    DateRange.ALL_TIME -> LocalDateTime.of(2000, 1, 1, 0, 0)
+                    DateRange.ALL_TIME -> validTransactions.minOfOrNull { it.dateTime }
+                        ?.toLocalDate()?.atStartOfDay()
+                        ?: endDate.minusDays(30)
                 }
 
-                val effectiveCurrency = currencyRepository.effectiveBaseCurrencyCode.first()
                 val currentBalance = latestBalanceEntity?.balance ?: BigDecimal.ZERO
                 val accountCurrency = latestBalanceEntity?.currency ?: "INR"
                 val isCreditCard = latestBalanceEntity?.isCreditCard == true
                 val accountId = latestBalanceEntity?.id
                 val fullAccountName = latestBalanceEntity?.accountName
 
-                val validTransactions = transactions.filter { !it.isDeleted }
                 val convertedToAccountCurrency = validTransactions
                     .filter { it.currency.isNotBlank() && !it.currency.equals(accountCurrency, ignoreCase = true) }
                     .associate { tx ->

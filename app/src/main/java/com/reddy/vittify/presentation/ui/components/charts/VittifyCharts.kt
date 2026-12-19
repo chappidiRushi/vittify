@@ -153,7 +153,7 @@ fun VittifyBalanceChart(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            val range = (maxVal - minVal).toFloat().coerceAtLeast(1f)
+            val range = (maxVal - minVal).toFloat().coerceAtLeast(1e-6f)
             val stepX = if (sorted.size > 1) size.width / (sorted.size - 1) else size.width
 
             // Baseline reference gridlines
@@ -373,11 +373,21 @@ fun VittifyBarChart(
     val spacing = VittifyTheme.spacing
     val motion = VittifyTheme.motion
     val dividerColor = VittifyTheme.dividerColor()
-    val maxVal = remember(bars) {
-        bars.maxOfOrNull { it.value }?.takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
+    val colors = VittifyTheme.colors
+    val rawMax = remember(bars) { bars.maxOfOrNull { it.value } ?: BigDecimal.ZERO }
+    val rawMin = remember(bars) { bars.minOfOrNull { it.value } ?: BigDecimal.ZERO }
+    val hasNegative = rawMin < BigDecimal.ZERO
+    val maxVal = remember(rawMax, rawMin) {
+        if (rawMax > BigDecimal.ZERO) rawMax else if (rawMin < BigDecimal.ZERO) BigDecimal.ZERO else BigDecimal.ONE
+    }
+    val minVal = remember(rawMin) {
+        if (rawMin < BigDecimal.ZERO) rawMin else BigDecimal.ZERO
     }
     val maxDisplay = remember(maxVal, currencyCode) {
         MoneyFormatter.format(maxVal, currencyCode, FinancialTone.NEUTRAL)
+    }
+    val minDisplay = remember(minVal, currencyCode) {
+        MoneyFormatter.format(minVal, currencyCode, FinancialTone.NEUTRAL)
     }
 
     val progress = remember { Animatable(if (motion.reducedMotion) 1f else 0f) }
@@ -452,10 +462,12 @@ fun VittifyBarChart(
                     floatArrayOf(sizes.dashLength.toPx(), sizes.dashGap.toPx()),
                     0f
                 )
+                val span = (maxVal - minVal).toFloat().coerceAtLeast(1e-6f)
+                val zeroY = ((maxVal.toFloat() - 0f) / span).coerceIn(0f, 1f) * size.height
                 drawLine(
                     color = dividerColor,
-                    start = Offset(0f, size.height * 0.5f),
-                    end = Offset(size.width, size.height * 0.5f),
+                    start = Offset(0f, if (hasNegative) zeroY else size.height * 0.5f),
+                    end = Offset(size.width, if (hasNegative) zeroY else size.height * 0.5f),
                     strokeWidth = sizes.dividerThickness.toPx(),
                     pathEffect = dashEffect
                 )
@@ -464,21 +476,40 @@ fun VittifyBarChart(
                 val barW = minOf(sizes.barWidth.toPx(), slotWidth * 0.65f)
                 val cornerPx = (barW * 0.28f).coerceAtLeast(4f)
                 val corner = CornerRadius(cornerPx, cornerPx)
-                val maxFloat = maxVal.toFloat().coerceAtLeast(1f)
 
                 bars.forEachIndexed { index, bar ->
-                    val ratio = (bar.value.toFloat() / maxFloat).coerceIn(0f, 1f) * progress.value
-                    val barHeight = (size.height * ratio).coerceAtLeast(if (bar.value > BigDecimal.ZERO) cornerPx else 0f)
-                    if (barHeight > 0f) {
+                    val valFloat = bar.value.toFloat()
+                    if (valFloat != 0f) {
+                        val rawHeight = (kotlin.math.abs(valFloat) / span) * size.height * progress.value
+                        val barHeight = rawHeight.coerceAtLeast(cornerPx).coerceAtMost(size.height)
                         val left = index * slotWidth + (slotWidth - barW) / 2f
+                        val isNeg = valFloat < 0f
+                        val topY = if (isNeg) {
+                            zeroY.coerceAtMost(size.height - barHeight)
+                        } else {
+                            (zeroY - barHeight).coerceAtLeast(0f)
+                        }
+                        val resolvedColor = bar.color ?: if (hasNegative) {
+                            if (isNeg) colors.expense else colors.income
+                        } else {
+                            defaultBarColor
+                        }
                         drawRoundRect(
-                            color = bar.color ?: defaultBarColor,
-                            topLeft = Offset(left, size.height - barHeight),
+                            color = resolvedColor,
+                            topLeft = Offset(left, topY),
                             size = Size(barW, barHeight),
                             cornerRadius = corner
                         )
                     }
                 }
+            }
+
+            if (hasNegative) {
+                Text(
+                    text = minDisplay.formattedFull,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.height(spacing.micro))

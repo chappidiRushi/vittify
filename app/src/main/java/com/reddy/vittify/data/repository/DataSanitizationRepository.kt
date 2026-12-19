@@ -413,19 +413,62 @@ class DataSanitizationRepository @Inject constructor(
         newBalance: BigDecimal?
     ): SanitizationOperationResult = withContext(Dispatchers.IO) {
         try {
-            val mergedSourcesBalance = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
+            val latestTarget = accountBalanceDao.getAccountById(targetAccount.id) ?: targetAccount
+            val targetSigned = if (latestTarget.isCreditCard) latestTarget.balance.negate() else latestTarget.balance
+            val mergedSourcesSigned = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
                 val latestSrc = accountBalanceDao.getLatestBalance(src.bankName, src.accountLast4) ?: src
-                acc + latestSrc.balance
+                val converted = if (!latestSrc.currency.equals(latestTarget.currency, ignoreCase = true)) {
+                    currencyConversionService.convertAmount(
+                        amount = latestSrc.balance,
+                        fromCurrency = latestSrc.currency,
+                        toCurrency = latestTarget.currency
+                    )
+                } else {
+                    latestSrc.balance
+                }
+                val signed = if (latestSrc.isCreditCard) converted.negate() else converted
+                acc + signed
             }
+            val combinedSigned = targetSigned + mergedSourcesSigned
+            val combinedBalance = if (latestTarget.isCreditCard) combinedSigned.negate() else combinedSigned
+
             sourceAccounts.forEach { source ->
+                val latestSrc = accountBalanceDao.getLatestBalance(source.bankName, source.accountLast4) ?: source
+                if (latestSrc.isCreditCard != latestTarget.isCreditCard) {
+                    val srcTxns = transactionRepository.get().getTransactionsForAccount(
+                        accountId = latestSrc.id,
+                        bankName = latestSrc.bankName,
+                        accountLast4 = latestSrc.accountLast4
+                    )
+                    srcTxns.forEach { tx ->
+                        if (!BalanceCalculator.matchesPrimaryAccount(latestSrc, tx)) return@forEach
+                        when (tx.transactionType) {
+                            com.reddy.vittify.data.database.entity.TransactionType.INITIAL_BALANCE -> {
+                                transactionRepository.get().updateTransaction(
+                                    tx.copy(amount = tx.amount.negate(), updatedAt = LocalDateTime.now())
+                                )
+                            }
+                            com.reddy.vittify.data.database.entity.TransactionType.CREDIT -> {
+                                val mapped = if (latestSrc.isCreditCard) {
+                                    com.reddy.vittify.data.database.entity.TransactionType.EXPENSE
+                                } else {
+                                    com.reddy.vittify.data.database.entity.TransactionType.INCOME
+                                }
+                                transactionRepository.get().updateTransaction(
+                                    tx.copy(transactionType = mapped, updatedAt = LocalDateTime.now())
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
                 transactionDao.updateAccountIdForTransactions(
                     oldAccountId = source.id,
                     newAccountId = targetAccount.id
                 )
                 accountBalanceDao.deleteAccount(source.bankName, source.accountLast4)
             }
-            val latestTarget = accountBalanceDao.getAccountById(targetAccount.id) ?: targetAccount
-            val targetNewBalance = newBalance ?: (latestTarget.balance + mergedSourcesBalance)
+            val targetNewBalance = newBalance ?: combinedBalance
             accountBalanceDao.updateBalanceById(targetAccount.id, targetNewBalance)
             SanitizationOperationResult(true, "Accounts successfully merged into ${targetAccount.bankName}", sourceAccounts.size)
         } catch (e: Exception) {

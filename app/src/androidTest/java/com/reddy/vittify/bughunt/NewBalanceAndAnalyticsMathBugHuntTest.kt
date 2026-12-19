@@ -1030,15 +1030,17 @@ class NewBalanceAndAnalyticsMathBugHuntTest {
         org.junit.Assert.assertEquals(toneIncome, incInv.categoryRows.first { it.name == "Salary" }.money.tone)
         org.junit.Assert.assertEquals(toneInvestment, incInv.categoryRows.first { it.name == "Mutual Fund" }.money.tone)
 
-        // 4. {EXPENSE, TRANSFER} -> Transfer excluded -> 5,000 (RED)
+        // 4. {EXPENSE, TRANSFER} -> Explicitly selected Transfer is now included -> 17,000 (5k + 12k)
         val expTr = selectExact(TransactionTypeFilter.EXPENSE, TransactionTypeFilter.TRANSFER)
-        org.junit.Assert.assertEquals(0, expTr.totalSpending.compareTo(BigDecimal("5000.00")))
+        org.junit.Assert.assertEquals(0, expTr.totalSpending.compareTo(BigDecimal("17000.00")))
         org.junit.Assert.assertEquals(toneExpense, expTr.totalDisplay.tone)
+        org.junit.Assert.assertEquals(toneTransfer, expTr.categoryRows.first { it.name == "Self Transfer" }.money.tone)
 
-        // 5. {INCOME, TRANSFER} -> Transfer excluded -> 50,000 (GREEN)
+        // 5. {INCOME, TRANSFER} -> Explicitly selected Transfer is now included -> 62,000 (50k + 12k)
         val incTr = selectExact(TransactionTypeFilter.INCOME, TransactionTypeFilter.TRANSFER)
-        org.junit.Assert.assertEquals(0, incTr.totalSpending.compareTo(BigDecimal("50000.00")))
+        org.junit.Assert.assertEquals(0, incTr.totalSpending.compareTo(BigDecimal("62000.00")))
         org.junit.Assert.assertEquals(toneIncome, incTr.totalDisplay.tone)
+        org.junit.Assert.assertEquals(toneTransfer, incTr.categoryRows.first { it.name == "Self Transfer" }.money.tone)
 
         // 6. {TRANSFER} alone -> 12,000 (PURPLE)
         val trOnly = selectExact(TransactionTypeFilter.TRANSFER)

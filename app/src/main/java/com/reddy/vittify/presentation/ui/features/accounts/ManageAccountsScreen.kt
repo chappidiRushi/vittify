@@ -147,7 +147,9 @@ fun ManageAccountsScreen(
     var selectedMergeAccounts by remember { mutableStateOf<List<AccountBalanceEntity>>(emptyList()) }
     var showMergeBalanceOption by remember { mutableStateOf(false) }
     var showMergeManualInput by remember { mutableStateOf(false) }
+    var showMergeConfirmation by remember { mutableStateOf(false) }
     var mergeNewBalance by remember { mutableStateOf<BigDecimal?>(null) }
+    var convertedMergePreview by remember { mutableStateOf<BigDecimal?>(null) }
 
     var selectedCardForLink by remember { mutableStateOf<CardEntity?>(null) }
 
@@ -589,13 +591,14 @@ fun ManageAccountsScreen(
         }
     }
 
-    if (accountForMerge != null && !showMergeBalanceOption && !showMergeManualInput && mergeNewBalance == null) {
+    if (accountForMerge != null && !showMergeBalanceOption && !showMergeManualInput && !showMergeConfirmation) {
         MergeAccountSelectionDialog(
             currentAccount = accountForMerge!!,
             allAccounts = uiState.accounts,
             onDismiss = {
                 accountForMerge = null
                 selectedMergeAccounts = emptyList()
+                convertedMergePreview = null
             },
             onNext = { selected ->
                 selectedMergeAccounts = selected
@@ -606,25 +609,34 @@ fun ManageAccountsScreen(
 
     if (showMergeBalanceOption && accountForMerge != null && selectedMergeAccounts.isNotEmpty()) {
         val current = accountForMerge!!
+        LaunchedEffect(current, selectedMergeAccounts) {
+            convertedMergePreview = manageAccountsViewModel.previewMergedBalance(current, selectedMergeAccounts)
+        }
         MergeBalanceOptionDialog(
             currentAccount = current,
             selectedAccounts = selectedMergeAccounts,
+            convertedTotalBalance = convertedMergePreview,
             onDismiss = {
                 showMergeBalanceOption = false
                 accountForMerge = null
                 selectedMergeAccounts = emptyList()
+                convertedMergePreview = null
             },
             onOptionSelected = { option ->
                 showMergeBalanceOption = false
                 when (option) {
                     BalanceMergeOption.SUM -> {
-                        mergeNewBalance = selectedMergeAccounts.sumOfBigDecimal { it.balance } + current.balance
+                        // Pass null so ViewModel uses its exact FX-converted, CC-signed combined balance
+                        // without inserting a fake "Merge Correction" expense/income.
+                        mergeNewBalance = null
+                        showMergeConfirmation = true
                     }
                     BalanceMergeOption.MANUAL -> {
                         showMergeManualInput = true
                     }
                     BalanceMergeOption.NONE -> {
                         mergeNewBalance = current.balance
+                        showMergeConfirmation = true
                     }
                 }
             }
@@ -643,32 +655,38 @@ fun ManageAccountsScreen(
                 raw.toBigDecimalOrNull()?.let { parsed ->
                     mergeNewBalance = parsed
                     showMergeManualInput = false
+                    showMergeConfirmation = true
                 }
             },
             onDismissRequest = {
                 showMergeManualInput = false
                 accountForMerge = null
                 selectedMergeAccounts = emptyList()
+                convertedMergePreview = null
             }
         )
     }
 
-    if (accountForMerge != null && selectedMergeAccounts.isNotEmpty() && mergeNewBalance != null) {
+    if (accountForMerge != null && selectedMergeAccounts.isNotEmpty() && showMergeConfirmation) {
         MergeConfirmationDialog(
             onDismiss = {
+                showMergeConfirmation = false
                 accountForMerge = null
                 selectedMergeAccounts = emptyList()
                 mergeNewBalance = null
+                convertedMergePreview = null
             },
             onConfirm = {
                 manageAccountsViewModel.mergeAccounts(
                     targetAccount = accountForMerge!!,
                     sourceAccounts = selectedMergeAccounts,
-                    newBalance = mergeNewBalance!!
+                    newBalance = mergeNewBalance
                 )
+                showMergeConfirmation = false
                 accountForMerge = null
                 selectedMergeAccounts = emptyList()
                 mergeNewBalance = null
+                convertedMergePreview = null
             }
         )
     }

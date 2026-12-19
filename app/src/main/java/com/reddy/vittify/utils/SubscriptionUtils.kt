@@ -7,11 +7,12 @@ import java.time.LocalDate
 
 object SubscriptionUtils {
 
-    private val WEEKS_PER_YEAR = BigDecimal(52)
+    private val DAYS_PER_WEEK = BigDecimal(7)
     private val MONTHS_PER_YEAR = BigDecimal(12)
     private val MONTHS_PER_QUARTER = BigDecimal(3)
     private val MONTHS_PER_HALF = BigDecimal(6)
     private val AVG_DAYS_PER_MONTH = BigDecimal("30.4375")
+    private val WEEKS_PER_MONTH = AVG_DAYS_PER_MONTH.divide(DAYS_PER_WEEK, MathContext.DECIMAL64)
     private val MC = MathContext.DECIMAL64
     private val CUSTOM_CYCLE_UNITS = setOf("day", "week", "month", "year")
 
@@ -59,14 +60,14 @@ object SubscriptionUtils {
             val divisor = BigDecimal(count)
             return when (unit) {
                 "day"  -> amount.multiply(AVG_DAYS_PER_MONTH).divide(divisor, MC)
-                "week" -> amount.multiply(WEEKS_PER_YEAR).divide(MONTHS_PER_YEAR.multiply(divisor), MC)
+                "week" -> amount.multiply(AVG_DAYS_PER_MONTH).divide(DAYS_PER_WEEK.multiply(divisor), MC)
                 "year" -> amount.divide(MONTHS_PER_YEAR.multiply(divisor), MC)
                 else   -> amount.divide(divisor, MC)
             }
         }
 
         return when (cycle) {
-            "weekly"      -> amount.multiply(WEEKS_PER_YEAR).divide(MONTHS_PER_YEAR, MC)
+            "weekly"      -> amount.multiply(WEEKS_PER_MONTH, MC)
             "quarterly"   -> amount.divide(MONTHS_PER_QUARTER, MC)
             "semi-annual" -> amount.divide(MONTHS_PER_HALF, MC)
             "annual"      -> amount.divide(MONTHS_PER_YEAR, MC)

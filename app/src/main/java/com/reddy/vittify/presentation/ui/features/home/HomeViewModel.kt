@@ -606,6 +606,12 @@ class HomeViewModel @Inject constructor(
                     refreshRates = false
                 )
 
+                val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
+                val hiddenAccountIds = allBalances
+                    .filter { hiddenAccounts.contains("${it.bankName}_${it.accountLast4}") }
+                    .map { it.id }
+                    .toSet()
+
                 val validTransactions = filterTransactionsByViewMode(
                     allTransactions,
                     coupleState.viewMode,
@@ -613,6 +619,18 @@ class HomeViewModel @Inject constructor(
                     allBalances
                 )
                     .filter { !it.isDeleted }
+                    .filter { tx ->
+                        val primaryId = tx.accountId ?: tx.fromAccountId
+                        if (primaryId != null && primaryId in hiddenAccountIds) {
+                            false
+                        } else if (hiddenAccountIds.isNotEmpty() && tx.transactionType == TransactionType.TRANSFER) {
+                            // Keep transfers crossing between visible and hidden accounts
+                            val toId = tx.toAccountId
+                            !(primaryId in hiddenAccountIds && toId in hiddenAccountIds)
+                        } else {
+                            true
+                        }
+                    }
                     .sortedBy { it.dateTime }
 
                 val txByDate = validTransactions.groupBy { it.dateTime.toLocalDate() }
@@ -680,9 +698,8 @@ class HomeViewModel @Inject constructor(
 
         val monthlyChangePercent = if (lastTotal.compareTo(BigDecimal.ZERO) != 0) {
             ((totalChange.toDouble() / lastTotal.abs().toDouble()) * 100).toInt()
-        } else if (totalChange.compareTo(BigDecimal.ZERO) != 0) {
-            if (totalChange > BigDecimal.ZERO) 100 else -100
         } else {
+            // Avoid misleading "-100% vs Last Month" when last month has no baseline data.
             0
         }
 

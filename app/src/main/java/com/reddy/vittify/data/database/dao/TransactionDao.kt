@@ -477,6 +477,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL WHERE id IN (:transactionIds)")
     suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int
 
+    @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL, from_account = NULL, to_account = NULL WHERE id IN (:transactionIds)")
+    suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int
+
     @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL WHERE account_id = :accountId OR from_account_id = :accountId OR to_account_id = :accountId")
     suspend fun unlinkTransactionsForAccount(accountId: String): Int
 

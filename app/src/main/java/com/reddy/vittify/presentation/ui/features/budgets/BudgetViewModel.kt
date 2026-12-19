@@ -12,6 +12,7 @@ import com.reddy.vittify.data.database.entity.BudgetType
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -184,42 +185,45 @@ class BudgetViewModel @Inject constructor(
             }
         }
 
-        // Collect transactions for the selected budget
+        // Collect transactions reactively so edits to budget dates/accounts/type update the list immediately
         transactionCollectionJob?.cancel()
-        viewModelScope.launch {
-            val budget = budgetRepository.getBudgetById(budgetId) ?: return@launch
-            
-            // Override dates if provided
-            val collectionBudget = if (startDate != null && endDate != null) {
-                try {
-                    budget.copy(
-                        startDate = LocalDateTime.parse(startDate),
-                        endDate = LocalDateTime.parse(endDate)
-                    )
-                } catch (e: Exception) { budget }
-            } else budget
-
-            transactionCollectionJob = viewModelScope.launch {
-                combine(
-                    budgetRepository.getTransactionsForBudget(collectionBudget, preserveOriginalCurrency = true),
-                    currencyRepository.effectiveBaseCurrencyCode,
-                    currencyConversionService.rateChangeTrigger
-                ) { transactions, mainCurrency, _ ->
-                    val converted = transactions
-                        .filter { !it.currency.equals(mainCurrency, ignoreCase = true) }
-                        .associate { tx ->
-                            tx.id to currencyConversionService.convertAmount(tx.amount, tx.currency, mainCurrency)
-                        }
-
-                    val splitIds = transactionRepository.getSplitTransactionIds(transactions.map { it.id }).toSet()
-                    
-                    _uiState.update { it.copy(
-                        selectedBudgetTransactions = transactions,
-                        convertedAmounts = converted,
-                        splitTransactionIds = splitIds
-                    ) }
-                }.collectLatest { }
+        transactionCollectionJob = viewModelScope.launch {
+            combine(
+                budgetRepository.getAllBudgets(),
+                currencyRepository.effectiveBaseCurrencyCode,
+                currencyConversionService.rateChangeTrigger
+            ) { allBudgets, mainCurrency, _ ->
+                Triple(allBudgets.find { it.id == budgetId }, mainCurrency, Unit)
             }
+                .distinctUntilChanged()
+                .collectLatest { (latestBudget, mainCurrency, _) ->
+                    val budget = latestBudget ?: return@collectLatest
+                    val collectionBudget = if (startDate != null && endDate != null) {
+                        try {
+                            budget.copy(
+                                startDate = LocalDateTime.parse(startDate),
+                                endDate = LocalDateTime.parse(endDate)
+                            )
+                        } catch (e: Exception) { budget }
+                    } else budget
+
+                    budgetRepository.getTransactionsForBudget(collectionBudget, preserveOriginalCurrency = true)
+                        .collectLatest { transactions ->
+                            val converted = transactions
+                                .filter { !it.currency.equals(mainCurrency, ignoreCase = true) }
+                                .associate { tx ->
+                                    tx.id to currencyConversionService.convertAmount(tx.amount, tx.currency, mainCurrency)
+                                }
+
+                            val splitIds = transactionRepository.getSplitTransactionIds(transactions.map { it.id }).toSet()
+
+                            _uiState.update { it.copy(
+                                selectedBudgetTransactions = transactions,
+                                convertedAmounts = converted,
+                                splitTransactionIds = splitIds
+                            ) }
+                        }
+                }
         }
     }
 
@@ -255,21 +259,23 @@ class BudgetViewModel @Inject constructor(
 
     fun initEditBudget(budget: BudgetEntity) {
         viewModelScope.launch {
-            val limits = budgetRepository.getCategoryLimitsForBudgetSync(budget.id)
+            // Always load the raw DB entity so display-converted amounts/currencies never overwrite raw limits
+            val rawBudget = budgetRepository.getBudgetById(budget.id) ?: budget
+            val limits = budgetRepository.getCategoryLimitsForBudgetSync(rawBudget.id)
             _editBudgetState.value = EditBudgetState(
-                budgetId = budget.id,
-                name = budget.name,
-                amount = budget.amount,
-                year = budget.year,
-                month = budget.month,
-                startDate = budget.startDate,
-                endDate = budget.endDate,
-                periodType = budget.periodType,
-                trackType = budget.trackType,
-                budgetType = budget.budgetType,
-                accountIds = budget.accountIds,
-                color = budget.color,
-                currency = budget.currency,
+                budgetId = rawBudget.id,
+                name = rawBudget.name,
+                amount = rawBudget.amount,
+                year = rawBudget.year,
+                month = rawBudget.month,
+                startDate = rawBudget.startDate,
+                endDate = rawBudget.endDate,
+                periodType = rawBudget.periodType,
+                trackType = rawBudget.trackType,
+                budgetType = rawBudget.budgetType,
+                accountIds = rawBudget.accountIds,
+                color = rawBudget.color,
+                currency = rawBudget.currency,
                 categoryLimits = limits.map { limit ->
                     EditCategoryLimit(
                         id = limit.id,

@@ -149,7 +149,8 @@ class TransactionBalanceService @Inject constructor(
         transactionId: Long,
         explicitBalance: BigDecimal? = null,
         creditLimit: BigDecimal? = null,
-        smsSource: String? = null
+        smsSource: String? = null,
+        skipAccounts: Set<String> = emptySet()
     ) {
         // Skip BALANCE_UPDATE type — these come through insertBalanceUpdate path
         if (transaction.transactionType == TransactionType.BALANCE_UPDATE || transaction.isDeleted) {
@@ -166,9 +167,10 @@ class TransactionBalanceService @Inject constructor(
         if (transaction.transactionType == TransactionType.TRANSFER) {
             applyTransfer(
                 transaction = transaction,
-                primaryAccount = primaryAccount
+                primaryAccount = primaryAccount,
+                skipAccounts = skipAccounts
             )
-        } else if (primaryAccount != null) {
+        } else if (primaryAccount != null && primaryAccount.id !in skipAccounts) {
             applyNonTransfer(
                 transaction = transaction,
                 account = primaryAccount
@@ -303,7 +305,8 @@ class TransactionBalanceService @Inject constructor(
 
     private suspend fun applyTransfer(
         transaction: TransactionEntity,
-        primaryAccount: AccountBalanceEntity?
+        primaryAccount: AccountBalanceEntity?,
+        skipAccounts: Set<String> = emptySet()
     ) {
         // 1. Resolve both accounts first so self-transfers are a true no-op
         val fromAcc = primaryAccount ?: resolvePrimaryAccount(transaction)
@@ -313,7 +316,7 @@ class TransactionBalanceService @Inject constructor(
             return
         }
 
-        if (fromAcc != null) {
+        if (fromAcc != null && fromAcc.id !in skipAccounts) {
             val sourceAmount = getAmountForAccount(transaction, fromAcc, isTargetAccount = false)
             val sourceBalance = BalanceCalculator.apply(
                 currentBalance = fromAcc.balance,
@@ -326,7 +329,7 @@ class TransactionBalanceService @Inject constructor(
         }
 
         // 2. Destination Account
-        if (toAcc != null && toAcc.id != fromAcc?.id) {
+        if (toAcc != null && toAcc.id != fromAcc?.id && toAcc.id !in skipAccounts) {
             val targetAmount = getAmountForAccount(transaction, toAcc, isTargetAccount = true)
             val targetBalance = BalanceCalculator.apply(
                 currentBalance = toAcc.balance,
