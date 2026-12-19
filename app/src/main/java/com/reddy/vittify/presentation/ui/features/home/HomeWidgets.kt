@@ -80,6 +80,7 @@ internal fun NetworthSummaryWidget(
         else "${if (uiState.monthlyChangePercent > 0) "+" else ""}${uiState.monthlyChangePercent}%"
     }
     val subtitleText = when {
+        deltaLabel != null -> "Cash flow vs ${stringResource(R.string.time_period_last_month)}"
         uiState.balanceHistoryDays > 0L -> stringResource(R.string.last_days_format, uiState.balanceHistoryDays)
         else -> stringResource(R.string.time_period_this_month)
     }
@@ -231,7 +232,7 @@ internal fun BudgetCarouselWidget(
 internal fun AccountCarouselWidget(
     uiState: HomeUiState,
     onManageAccounts: () -> Unit,
-    onAccountClick: (bankName: String, accountLast4: String) -> Unit,
+    onAccountClick: (bankName: String, accountLast4: String, accountId: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -268,7 +269,7 @@ internal fun AccountCarouselWidget(
             VittifyAccountCard(
                 model = cardModel,
                 isCompactCarouselTile = true,
-                onClick = { onAccountClick(account.bankName, account.accountLast4) }
+                onClick = { onAccountClick(account.bankName, account.accountLast4, account.id) }
             )
         }
     }
@@ -363,7 +364,7 @@ internal fun RecentTransactionsWidget(
         accountsMap,
         uiState.convertedAmounts,
         uiState.splitTransactionIds,
-        uiState.baseCurrency,
+        uiState.selectedCurrency,
         uiState.isCoupleTrackingEnabled,
         uiState.activeViewMode,
         uiState.myUserId,
@@ -379,7 +380,7 @@ internal fun RecentTransactionsWidget(
                 accountsMap = accountsMap,
                 convertedAmounts = uiState.convertedAmounts,
                 splitTransactionIds = uiState.splitTransactionIds,
-                baseCurrency = uiState.baseCurrency,
+                baseCurrency = uiState.selectedCurrency,
                 isCoupleTrackingEnabled = uiState.isCoupleTrackingEnabled,
                 activeViewMode = uiState.activeViewMode,
                 myUserId = uiState.myUserId,

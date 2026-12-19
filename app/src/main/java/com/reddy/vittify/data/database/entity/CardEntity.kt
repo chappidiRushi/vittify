@@ -18,7 +18,8 @@ import java.time.LocalDateTime
     indices = [
         Index(value = ["bank_name", "card_last4"], unique = true),
         Index(value = ["card_last4"]),
-        Index(value = ["account_last4"])
+        Index(value = ["account_last4"]),
+        Index(value = ["account_id"])
     ]
 )
 data class CardEntity(
@@ -36,7 +37,10 @@ data class CardEntity(
     val bankName: String,
     
     @ColumnInfo(name = "account_last4")
-    val accountLast4: String? = null,  // Links to AccountBalanceEntity for debit cards
+    val accountLast4: String? = null,  // Legacy fallback link to AccountBalanceEntity for debit cards
+
+    @ColumnInfo(name = "account_id")
+    val accountId: String? = null,     // Primary link to AccountBalanceEntity.id for debit cards
     
     @ColumnInfo(name = "nickname")
     val nickname: String? = null,

@@ -570,22 +570,62 @@ class NlpTransactionParser @Inject constructor(
     }
 
     private fun extractBankName(lower: String, userAccounts: List<com.reddy.vittify.data.database.entity.AccountBalanceEntity> = emptyList()): String {
-        // Try to match custom account IDs first
-        userAccounts.forEach { account ->
-            account.customId?.let { id ->
-                if (lower.contains(id.lowercase())) return account.bankName
+        val genericBankWords = setOf(
+            "bank", "account", "card", "wallet", "credit", "debit", "savings",
+            "current", "limited", "ltd", "india", "indian", "national", "of", "the", "and"
+        )
+        val bankAliases = mapOf(
+            "sbi" to listOf("state bank of india", "sbi"),
+            "bob" to listOf("bank of baroda", "bob"),
+            "pnb" to listOf("punjab national bank", "pnb"),
+            "amex" to listOf("american express", "amex"),
+            "kotak" to listOf("kotak"),
+            "hdfc" to listOf("hdfc"),
+            "icici" to listOf("icici"),
+            "axis" to listOf("axis")
+        )
+
+        // 1. Try to match custom account IDs, bank names, significant bank tokens, or aliases
+        userAccounts.firstOrNull { account ->
+            val customMatch = account.customId?.takeIf { it.isNotBlank() }?.let { id ->
+                lower.contains(id.lowercase())
+            } == true
+            val fullBankLower = account.bankName.lowercase()
+            val fullAccountMatch = fullBankLower.isNotBlank() && lower.contains(fullBankLower)
+            val customNameMatch = account.accountName?.takeIf { it.isNotBlank() }?.let { name ->
+                Regex("""\b${Regex.escape(name.lowercase())}\b""").containsMatchIn(lower)
+            } == true
+            val significantWordMatch = fullBankLower
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 3 && it !in genericBankWords }
+                .any { word -> Regex("""\b${Regex.escape(word)}\b""").containsMatchIn(lower) }
+            val aliasMatch = bankAliases.any { (alias, targets) ->
+                Regex("""\b$alias\b""").containsMatchIn(lower) &&
+                    targets.any { target -> fullBankLower.contains(target) }
+            }
+            customMatch || fullAccountMatch || customNameMatch || significantWordMatch || aliasMatch
+        }?.let { return it.bankName }
+
+        // 2. Look for "from <bank>", "using <bank>", "via <bank>", etc. (preferring payment prepositions over "at")
+        val stopWords = setOf("my", "the", "a", "an", "this", "that", "which")
+        val paymentPrepositionPattern = Regex(
+            """(?:from|using|via|through|with)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)\s*(?:bank|account|card|wallet)?""",
+            RegexOption.IGNORE_CASE
+        )
+        for (match in paymentPrepositionPattern.findAll(lower)) {
+            val candidate = match.groups[1]?.value?.trim().orEmpty()
+            val firstWord = candidate.substringBefore(" ").lowercase()
+            if (candidate.length >= 2 && firstWord !in stopWords && candidate.lowercase() !in stopWords) {
+                return candidate
             }
         }
 
-        // Look for "from <bank> bank" or "using <bank>" patterns
-        val bankPattern = Regex(
-            """(?:from|using|via|through|with|in|at)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)\s*(?:bank|account|card|wallet)?""",
+        val explicitBankSuffixPattern = Regex(
+            """(?:in|at)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)\s+(?:bank|account|card|wallet)""",
             RegexOption.IGNORE_CASE
         )
-        bankPattern.find(lower)?.groups?.get(1)?.value?.trim()?.let { candidate ->
-            // Filter out common non-bank words
-            val stopWords = setOf("my", "the", "a", "an", "this", "that", "which", "sbi", "hdfc", "icici", "axis", "kotak") // added common banks as well just in case they are not in stop words
-            if (!stopWords.contains(candidate.lowercase()) && candidate.length >= 2) {
+        explicitBankSuffixPattern.find(lower)?.groups?.get(1)?.value?.trim()?.let { candidate ->
+            if (candidate.lowercase() !in stopWords && candidate.length >= 2) {
                 return candidate
             }
         }

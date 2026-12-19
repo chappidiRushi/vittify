@@ -9,6 +9,7 @@ import com.reddy.vittify.data.database.entity.TransactionType
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.min
@@ -24,7 +25,8 @@ class TransactionRepository @Inject constructor(
     private val transactionBalanceService: dagger.Lazy<com.reddy.vittify.domain.service.TransactionBalanceService>,
     private val syncChangeTracker: dagger.Lazy<com.reddy.vittify.data.sync.SyncChangeTracker>? = null,
     private val p2pPreferences: dagger.Lazy<com.reddy.vittify.data.sync.P2pSyncPreferencesRepository>? = null,
-    private val accountBalanceDao: dagger.Lazy<com.reddy.vittify.data.database.dao.AccountBalanceDao>? = null
+    private val accountBalanceDao: dagger.Lazy<com.reddy.vittify.data.database.dao.AccountBalanceDao>? = null,
+    private val currencyConversionService: dagger.Lazy<com.reddy.vittify.data.currency.CurrencyConversionService>? = null
 ) {
     fun getAllTransactions(): Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
         .map { list -> list.filter { !it.transactionType.isBalanceMarker() } }
@@ -60,7 +62,7 @@ class TransactionRepository @Inject constructor(
     ): Flow<List<TransactionEntity>> =
             transactionDao.getTransactionsBetweenDates(
                     startDate.atStartOfDay(),
-                    endDate.atTime(23, 59, 59)
+                    endDate.atTime(LocalTime.MAX)
             )
 
     /**
@@ -81,7 +83,7 @@ class TransactionRepository @Inject constructor(
     ): Flow<List<TransactionEntity>> =
             transactionDao.getTransactionsFiltered(
                     startDate.atStartOfDay(),
-                    endDate.atTime(23, 59, 59),
+                    endDate.atTime(LocalTime.MAX),
                     currency,
                     transactionType
             )
@@ -158,15 +160,19 @@ class TransactionRepository @Inject constructor(
     }
 
     suspend fun deleteTransaction(transaction: TransactionEntity, hardDelete: Boolean = false) {
+        val existing = transactionDao.getTransactionById(transaction.id) ?: return
         val now = LocalDateTime.now()
         if (hardDelete) {
-            transactionDao.deleteTransaction(transaction)
+            transactionDao.deleteTransaction(existing)
         } else {
-            transactionDao.softDeleteTransaction(transaction.id, now)
+            if (existing.isDeleted) return
+            transactionDao.softDeleteTransaction(existing.id, now)
         }
-        val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
-        triggerRecalculationForTransaction(deletedEntity)
-        syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        if (!existing.isDeleted) {
+            val deletedEntity = existing.copy(isDeleted = true, updatedAt = now)
+            triggerRecalculationForTransaction(deletedEntity)
+            syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        }
     }
 
     suspend fun deleteTransactionById(id: Long, hardDelete: Boolean = false) {
@@ -175,11 +181,14 @@ class TransactionRepository @Inject constructor(
         if (hardDelete) {
             transactionDao.deleteTransactionById(id)
         } else {
+            if (transaction.isDeleted) return
             transactionDao.softDeleteTransaction(id, now)
         }
-        val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
-        triggerRecalculationForTransaction(deletedEntity)
-        syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        if (!transaction.isDeleted) {
+            val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
+            triggerRecalculationForTransaction(deletedEntity)
+            syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        }
     }
 
     suspend fun deleteAllTransactions() = transactionDao.deleteAllTransactions()
@@ -210,22 +219,30 @@ class TransactionRepository @Inject constructor(
         )
 
     suspend fun undoDeleteTransaction(transaction: TransactionEntity) {
+        val existing = transactionDao.getTransactionById(transaction.id) ?: return
+        if (!existing.isDeleted) return
         val now = LocalDateTime.now()
-        val restored = transaction.copy(isDeleted = false, updatedAt = now)
+        val restored = existing.copy(isDeleted = false, updatedAt = now)
         transactionDao.updateTransaction(restored)
         triggerRecalculationForTransaction(restored)
         syncChangeTracker?.get()?.trackTransaction(restored, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT)
     }
 
     suspend fun deleteTransactions(transactions: List<TransactionEntity>, hardDelete: Boolean = false) {
+        val existingRows = transactions
+            .mapNotNull { transactionDao.getTransactionById(it.id) }
+            .distinctBy { it.id }
+        val toMutate = if (hardDelete) existingRows else existingRows.filter { !it.isDeleted }
+        if (toMutate.isEmpty()) return
+
         val now = LocalDateTime.now()
-        val transactionIds = transactions.map { it.id }
+        val transactionIds = toMutate.map { it.id }
         if (hardDelete) {
             transactionDao.deleteTransactionsByIds(transactionIds)
         } else {
             transactionDao.softDeleteTransactions(transactionIds, now)
         }
-        transactions.forEach {
+        toMutate.filter { !it.isDeleted }.forEach {
             val deleted = it.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deleted)
             syncChangeTracker?.get()?.trackTransaction(deleted, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
@@ -237,6 +254,9 @@ class TransactionRepository @Inject constructor(
      * copies any split line items, and applies the balance effect to the affected account(s).
      */
     suspend fun duplicateTransaction(transaction: TransactionEntity): Long {
+        if (transaction.transactionType.isBalanceMarker()) {
+            return -1L
+        }
         val now = LocalDateTime.now()
         val duplicate = transaction.copy(
             id = 0,
@@ -261,9 +281,15 @@ class TransactionRepository @Inject constructor(
     }
 
     suspend fun undoDeleteTransactions(transactions: List<TransactionEntity>) {
+        val toRestore = transactions
+            .mapNotNull { transactionDao.getTransactionById(it.id) }
+            .distinctBy { it.id }
+            .filter { it.isDeleted }
+        if (toRestore.isEmpty()) return
+
         val now = LocalDateTime.now()
-        transactions.forEach { transaction ->
-            val restored = transaction.copy(isDeleted = false, updatedAt = now)
+        toRestore.forEach { existing ->
+            val restored = existing.copy(isDeleted = false, updatedAt = now)
             transactionDao.updateTransaction(restored)
             triggerRecalculationForTransaction(restored)
             syncChangeTracker?.get()?.trackTransaction(restored, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT)
@@ -286,12 +312,20 @@ class TransactionRepository @Inject constructor(
     }
 
     suspend fun permanentlyDeleteArchivedTransactions(transactions: List<TransactionEntity>) {
-        val transactionIds = transactions.map { it.id }
-        transactionDao.deleteTransactionsByIds(transactionIds)
+        val archivedIds = transactions
+            .mapNotNull { transactionDao.getTransactionById(it.id) }
+            .filter { it.isDeleted }
+            .map { it.id }
+        if (archivedIds.isNotEmpty()) {
+            transactionDao.deleteTransactionsByIds(archivedIds)
+        }
     }
 
     suspend fun permanentlyDeleteArchivedTransaction(transaction: TransactionEntity) {
-        transactionDao.deleteTransaction(transaction)
+        val existing = transactionDao.getTransactionById(transaction.id) ?: return
+        if (existing.isDeleted) {
+            transactionDao.deleteTransaction(existing)
+        }
     }
 
     suspend fun permanentlyDeleteAllArchivedTransactions(): Int =
@@ -382,7 +416,7 @@ class TransactionRepository @Inject constructor(
     fun getCurrentMonthBreakdown(): Flow<MonthlyBreakdown> {
         val now = LocalDate.now()
         val startDate = now.withDayOfMonth(1).atStartOfDay()
-        val endDate = now.atTime(23, 59, 59)
+        val endDate = now.atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val income =
@@ -409,7 +443,7 @@ class TransactionRepository @Inject constructor(
         // Compare same period: if today is 10th, compare 1st-10th of last month
         val startDate = lastMonth.withDayOfMonth(1).atStartOfDay()
         val lastMonthMaxDay = min(dayOfMonth, lastMonth.lengthOfMonth())
-        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(23, 59, 59)
+        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
             val income =
@@ -428,29 +462,43 @@ class TransactionRepository @Inject constructor(
         return getLastMonthBreakdown().map { it.total }
     }
 
+    private suspend fun computeBreakdownByCurrency(
+        transactions: List<TransactionEntity>,
+        filter: ((TransactionEntity) -> Boolean)?
+    ): Map<String, MonthlyBreakdown> {
+        val accountsById = accountBalanceDao?.get()?.getAllBalances()?.first()
+            ?.associateBy { it.id } ?: emptyMap()
+        val effectiveList = if (filter != null) transactions.filter(filter) else transactions
+        return effectiveList.groupBy { it.currency }.mapValues { (_, currencyTransactions) ->
+            var income = BigDecimal.ZERO
+            var expenses = BigDecimal.ZERO
+            for (transaction in currencyTransactions) {
+                when (transaction.transactionType) {
+                    TransactionType.INCOME -> income += transaction.amount
+                    TransactionType.EXPENSE, TransactionType.INVESTMENT -> expenses += transaction.amount
+                    TransactionType.CREDIT -> {
+                        val isCc = transaction.accountId?.let { accountsById[it]?.isCreditCard } == true
+                        if (isCc) {
+                            expenses += transaction.amount
+                        } else {
+                            income += transaction.amount
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            MonthlyBreakdown(total = income - expenses, income = income, expenses = expenses)
+        }
+    }
+
     // Currency-grouped breakdown methods
     fun getCurrentMonthBreakdownByCurrency(filter: ((TransactionEntity) -> Boolean)? = null): Flow<Map<String, MonthlyBreakdown>> {
         val now = LocalDate.now()
         val startDate = now.withDayOfMonth(1).atStartOfDay()
-        val endDate = now.atTime(23, 59, 59)
+        val endDate = now.atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
-            val effectiveList = if (filter != null) transactions.filter(filter) else transactions
-            effectiveList.groupBy { it.currency }.mapValues { (_, currencyTransactions) ->
-                val income =
-                        currencyTransactions
-                                .filter { it.transactionType == TransactionType.INCOME }
-                                .fold(BigDecimal.ZERO) { acc, transaction ->
-                                    acc + transaction.amount
-                                }
-                val expenses =
-                        currencyTransactions
-                                .filter { it.transactionType == TransactionType.EXPENSE }
-                                .fold(BigDecimal.ZERO) { acc, transaction ->
-                                    acc + transaction.amount
-                                }
-                MonthlyBreakdown(total = income - expenses, income = income, expenses = expenses)
-            }
+            computeBreakdownByCurrency(transactions, filter)
         }
     }
 
@@ -462,50 +510,20 @@ class TransactionRepository @Inject constructor(
         // Compare same period: if today is 10th, compare 1st-10th of last month
         val startDate = lastMonth.withDayOfMonth(1).atStartOfDay()
         val lastMonthMaxDay = min(dayOfMonth, lastMonth.lengthOfMonth())
-        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(23, 59, 59)
+        val endDate = lastMonth.withDayOfMonth(lastMonthMaxDay).atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
-            val effectiveList = if (filter != null) transactions.filter(filter) else transactions
-            effectiveList.groupBy { it.currency }.mapValues { (_, currencyTransactions) ->
-                val income =
-                        currencyTransactions
-                                .filter { it.transactionType == TransactionType.INCOME }
-                                .fold(BigDecimal.ZERO) { acc, transaction ->
-                                    acc + transaction.amount
-                                }
-                val expenses =
-                        currencyTransactions
-                                .filter { it.transactionType == TransactionType.EXPENSE }
-                                .fold(BigDecimal.ZERO) { acc, transaction ->
-                                    acc + transaction.amount
-                                }
-                MonthlyBreakdown(total = income - expenses, income = income, expenses = expenses)
-            }
+            computeBreakdownByCurrency(transactions, filter)
         }
     }
 
     fun getCurrentYearBreakdownByCurrency(filter: ((TransactionEntity) -> Boolean)? = null): Flow<Map<String, MonthlyBreakdown>> {
         val now = LocalDate.now()
         val startDate = now.withDayOfYear(1).atStartOfDay()
-        val endDate = now.atTime(23, 59, 59)
+        val endDate = now.atTime(LocalTime.MAX)
 
         return transactionDao.getTransactionsBetweenDates(startDate, endDate).map { transactions ->
-            val effectiveList = if (filter != null) transactions.filter(filter) else transactions
-            effectiveList.groupBy { it.currency }.mapValues { (_, currencyTransactions) ->
-                val income =
-                    currencyTransactions
-                        .filter { it.transactionType == TransactionType.INCOME }
-                        .fold(BigDecimal.ZERO) { acc, transaction ->
-                            acc + transaction.amount
-                        }
-                val expenses =
-                    currencyTransactions
-                        .filter { it.transactionType == TransactionType.EXPENSE }
-                        .fold(BigDecimal.ZERO) { acc, transaction ->
-                            acc + transaction.amount
-                        }
-                MonthlyBreakdown(total = income - expenses, income = income, expenses = expenses)
-            }
+            computeBreakdownByCurrency(transactions, filter)
         }
     }
 
@@ -630,6 +648,10 @@ class TransactionRepository @Inject constructor(
         return transactionDao.unlinkTransactionsByIds(transactionIds)
     }
 
+    suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int {
+        return transactionDao.clearAccountLinksForIds(transactionIds)
+    }
+
     suspend fun unlinkTransactionsForAccount(accountId: String): Int {
         return transactionDao.unlinkTransactionsForAccount(accountId)
     }
@@ -708,6 +730,20 @@ class TransactionRepository @Inject constructor(
                         val targetAcc = tx.toAccountId?.let { survivingById[it] }
                             ?: tx.toAccount?.let { survivingByLast4[it.trim().lowercase()] }
 
+                        val (resolvedAmount, resolvedCurrency) = when {
+                            tx.targetAmount != null -> tx.targetAmount to (targetAcc?.currency ?: tx.currency)
+                            targetAcc != null && !tx.currency.equals(targetAcc.currency, ignoreCase = true) -> {
+                                val converted = currencyConversionService?.get()?.convertAmountOrNull(
+                                    amount = tx.amount,
+                                    fromCurrency = tx.currency,
+                                    toCurrency = targetAcc.currency,
+                                    date = tx.dateTime.toLocalDate()
+                                )
+                                if (converted != null) converted to targetAcc.currency else tx.amount to tx.currency
+                            }
+                            else -> tx.amount to (targetAcc?.currency ?: tx.currency)
+                        }
+
                         val note = "Transferred from deleted account ($bankName ••• $accountLast4)"
                         val newDesc = if (tx.description.isNullOrBlank()) note else "${tx.description} • $note"
                         val converted = tx.copy(
@@ -717,7 +753,10 @@ class TransactionRepository @Inject constructor(
                             fromAccountId = null,
                             toAccount = null,
                             toAccountId = null,
-                            amount = tx.targetAmount ?: tx.amount,
+                            targetAmount = null,
+                            balanceAfter = null,
+                            amount = resolvedAmount,
+                            currency = resolvedCurrency,
                             description = newDesc,
                             category = if (tx.category.isBlank() || tx.category.equals("Transfer", ignoreCase = true) || tx.category.equals("Self Transfer", ignoreCase = true)) "Income" else tx.category,
                             ownerId = targetAcc?.ownerId?.takeIf { it.isNotBlank() } ?: tx.ownerId,
@@ -731,6 +770,20 @@ class TransactionRepository @Inject constructor(
                         val sourceAcc = tx.fromAccountId?.let { survivingById[it] }
                             ?: tx.fromAccount?.let { survivingByLast4[it.trim().lowercase()] }
 
+                        val (resolvedAmount, resolvedCurrency) = if (
+                            sourceAcc != null && !tx.currency.equals(sourceAcc.currency, ignoreCase = true)
+                        ) {
+                            val converted = currencyConversionService?.get()?.convertAmountOrNull(
+                                amount = tx.amount,
+                                fromCurrency = tx.currency,
+                                toCurrency = sourceAcc.currency,
+                                date = tx.dateTime.toLocalDate()
+                            )
+                            if (converted != null) converted to sourceAcc.currency else tx.amount to tx.currency
+                        } else {
+                            tx.amount to (sourceAcc?.currency ?: tx.currency)
+                        }
+
                         val note = "Transferred to deleted account ($bankName ••• $accountLast4)"
                         val newDesc = if (tx.description.isNullOrBlank()) note else "${tx.description} • $note"
                         val converted = tx.copy(
@@ -740,6 +793,10 @@ class TransactionRepository @Inject constructor(
                             fromAccountId = null,
                             toAccount = null,
                             toAccountId = null,
+                            targetAmount = null,
+                            balanceAfter = null,
+                            amount = resolvedAmount,
+                            currency = resolvedCurrency,
                             description = newDesc,
                             category = if (tx.category.isBlank() || tx.category.equals("Transfer", ignoreCase = true) || tx.category.equals("Self Transfer", ignoreCase = true)) "Miscellaneous" else tx.category,
                             ownerId = sourceAcc?.ownerId?.takeIf { it.isNotBlank() } ?: tx.ownerId,
@@ -760,7 +817,7 @@ class TransactionRepository @Inject constructor(
 
         if (toDelete.isNotEmpty()) {
             deleteTransactions(toDelete, hardDelete = false)
-            unlinkTransactionsByIds(toDelete.map { it.id })
+            clearAccountLinksForIds(toDelete.map { it.id })
         }
     }
 

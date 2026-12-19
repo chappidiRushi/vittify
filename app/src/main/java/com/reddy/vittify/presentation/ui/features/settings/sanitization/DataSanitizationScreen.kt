@@ -9,7 +9,6 @@ import kotlin.math.roundToInt
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +19,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
@@ -602,13 +602,18 @@ private fun SanitizationTabBar(
     onTabSelected: (SanitizationTab) -> Unit
 ) {
     val spacing = VittifyTheme.spacing
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(activeTab) {
+        listState.animateScrollToItem(activeTab.ordinal)
+    }
+
+    LazyRow(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(spacing.tight)
     ) {
-        SanitizationTab.entries.forEach { tab ->
+        items(SanitizationTab.entries, key = { it.name }) { tab ->
             val badgeCount = when (tab) {
                 SanitizationTab.OVERVIEW -> audit.totalIssuesFound
                 SanitizationTab.OWNERSHIP -> audit.ownership.totalIssuesCount

@@ -374,8 +374,29 @@ fun AnalyticsScreen(
                 }
 
                 else -> {
+                    if (uiState.conversionFailureCount > 0) {
+                        item(key = "fx_warning", contentType = "banner") {
+                            VittifyPlatter(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.standard),
+                                containerColor = colors.warning.copy(alpha = VittifyTheme.alpha.badgeContainer)
+                            ) {
+                                Text(
+                                    text = "Exchange rate unavailable for ${uiState.conversionFailureCount} item(s). Totals may mix currencies.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
                     item(key = "summary_card", contentType = "summary") {
-                        val txnLabel = stringResource(R.string.transactions_format, uiState.transactionCount)
+                        val txnLabel = if (uiState.transactionCount == 1) {
+                            "1 TXN"
+                        } else {
+                            stringResource(R.string.transactions_format, uiState.transactionCount)
+                        }
                         val subtitle = if (!uiState.topCategory.isNullOrBlank()) {
                             "$txnLabel • ${uiState.topCategory}"
                         } else {
@@ -386,8 +407,13 @@ fun AnalyticsScreen(
                         } else {
                             null
                         }
+                        val summaryTitle = if (uiState.isNetCashflowMode) {
+                            "Net Cash Flow"
+                        } else {
+                            stringResource(R.string.total)
+                        }
                         VittifySummaryCard(
-                            title = stringResource(R.string.total),
+                            title = summaryTitle,
                             heroAmount = uiState.totalDisplay,
                             subtitle = subtitle,
                             deltaLabel = deltaLabel,
@@ -486,7 +512,7 @@ fun AnalyticsScreen(
                                 VittifyDonutChart(
                                     slices = donutSlices,
                                     totalFormatted = uiState.totalDisplay.formattedFull,
-                                    totalLabel = stringResource(R.string.total),
+                                    totalLabel = if (uiState.isNetCashflowMode) "Net Cash Flow" else stringResource(R.string.total),
                                     onSliceClick = { slice ->
                                         onNavigateToTransactions(
                                             slice.id,
@@ -642,8 +668,13 @@ private fun CategoryBreakdownRow(
                     useThresholdColors = false,
                     fillColorOverride = progressFill
                 )
+                val catCountLabel = if (item.transactionCount == 1) {
+                    "1 TXN"
+                } else {
+                    stringResource(R.string.transactions_format, item.transactionCount)
+                }
                 Text(
-                    text = "${item.percentageText} • ${stringResource(R.string.transactions_format, item.transactionCount)}",
+                    text = "${item.percentageText} • $catCountLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

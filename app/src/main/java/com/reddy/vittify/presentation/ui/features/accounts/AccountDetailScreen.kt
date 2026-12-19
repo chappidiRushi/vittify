@@ -93,6 +93,7 @@ fun SharedTransitionScope.AccountDetailScreen(
     navController: NavController,
     bankName: String = "",
     accountLast4: String = "",
+    accountId: String = "",
     accountDetailViewModel: AccountDetailViewModel = hiltViewModel(),
     animatedContentScope: AnimatedVisibilityScope? = null
 ) {
@@ -428,7 +429,9 @@ fun SharedTransitionScope.AccountDetailScreen(
                         }
                         accountDetailViewModel.updateListState(nextState)
                     },
-                    onDuplicate = { accountDetailViewModel.duplicateTransaction(transaction) },
+                    onDuplicate = if (transaction.transactionType.isBalanceMarker()) null else {
+                        { accountDetailViewModel.duplicateTransaction(transaction) }
+                    },
                     onDelete = { accountDetailViewModel.archiveTransaction(transaction) },
                     onHardDelete = { transactionPendingHardDelete = transaction }
                 )

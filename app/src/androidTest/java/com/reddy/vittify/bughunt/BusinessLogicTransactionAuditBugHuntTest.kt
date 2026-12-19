@@ -1026,7 +1026,8 @@ class BusinessLogicTransactionAuditBugHuntTest {
             transactionRepository = transactionRepository,
             userPreferencesRepository = userPreferencesRepository,
             addTransactionUseCase = addTransactionUseCase,
-            p2pPreferences = p2pPreferences
+            p2pPreferences = p2pPreferences,
+            currencyConversionService = currencyConversionService
         )
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             manageVm.mergeAccounts(accB, listOf(accA), newBalance = null)

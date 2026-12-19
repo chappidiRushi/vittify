@@ -25,6 +25,7 @@ import androidx.compose.material3.rememberRangeSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -125,11 +126,13 @@ fun TransactionsFilterBottomSheet(
         maxOf(maxTransactionAmount, filterMax).takeIf { it > 0f } ?: 1_000_000f
     }
 
-    val rangeSliderState = rememberRangeSliderState(
-        activeRangeStart = amountRangeFilter?.first?.toFloat() ?: 0f,
-        activeRangeEnd = amountRangeFilter?.second?.toFloat() ?: maxBound,
-        valueRange = 0f..maxBound
-    )
+    val rangeSliderState = key(maxBound) {
+        rememberRangeSliderState(
+            activeRangeStart = (amountRangeFilter?.first?.toFloat() ?: 0f).coerceIn(0f, maxBound),
+            activeRangeEnd = (amountRangeFilter?.second?.toFloat() ?: maxBound).coerceIn(0f, maxBound),
+            valueRange = 0f..maxBound
+        )
+    }
 
     LaunchedEffect(amountRangeFilter, maxBound) {
         val targetStart = (amountRangeFilter?.first?.toFloat() ?: 0f).coerceIn(0f, maxBound)

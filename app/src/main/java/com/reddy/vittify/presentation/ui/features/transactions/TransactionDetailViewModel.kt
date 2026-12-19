@@ -201,11 +201,9 @@ class TransactionDetailViewModel @Inject constructor(
         activeAccountKeysFlow,
         availableAccounts
     ) { keys, accounts ->
-        accounts.find {
-            (keys.accountId != null && it.id == keys.accountId) ||
-                (keys.fromAccountId != null && it.id == keys.fromAccountId) ||
-                (keys.fromAccount != null && it.accountLast4 == keys.fromAccount)
-        }
+        keys.accountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            ?: keys.fromAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            ?: keys.fromAccount?.let { last4 -> accounts.firstOrNull { it.accountLast4 == last4 } }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -216,7 +214,8 @@ class TransactionDetailViewModel @Inject constructor(
     ) { keys, accounts ->
         val (toId, toLast4) = keys.toPair
         if (toId == null && toLast4 == null) null
-        else accounts.find { it.id == toId || it.accountLast4 == toLast4 }
+        else toId?.let { id -> accounts.firstOrNull { it.id == id } }
+            ?: toLast4?.let { last4 -> accounts.firstOrNull { it.accountLast4 == last4 } }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -327,7 +326,8 @@ class TransactionDetailViewModel @Inject constructor(
         items: List<TransactionItemEntity>,
         subscription: SubscriptionEntity?,
         cats: List<CategoryEntity>,
-        subMap: Map<Long, List<SubcategoryEntity>>
+        subMap: Map<Long, List<SubcategoryEntity>>,
+        isCreditCardAccount: Boolean = true
     ): ViewPresentation {
         if (transaction == null) return ViewPresentation()
         val categoryEntity = cats.find { it.name == transaction.category }
@@ -393,7 +393,8 @@ class TransactionDetailViewModel @Inject constructor(
             amountMoney = MoneyFormatter.forTransaction(
                 transaction.amount,
                 transaction.currency,
-                transaction.transactionType
+                transaction.transactionType,
+                explicitSign = if (transaction.transactionType == TransactionType.CREDIT && !isCreditCardAccount) "+" else null
             ),
             convertedMoney = convertedAmount?.takeIf {
                 transaction.currency.isNotEmpty() && !transaction.currency.equals(primaryCurrency, ignoreCase = true)
@@ -445,8 +446,8 @@ class TransactionDetailViewModel @Inject constructor(
                 val items = itemsDeferred.await()
                 val primaryCurrency = currencyDeferred.await()
 
-                val accountIconDeferred = transaction?.accountId?.let { accId ->
-                    async(Dispatchers.IO) { accountBalanceRepository.getAccountById(accId)?.iconName }
+                val accountDeferred = (transaction?.accountId ?: transaction?.fromAccountId)?.let { accId ->
+                    async(Dispatchers.IO) { accountBalanceRepository.getAccountById(accId) }
                 }
                 val convertedDeferred = if (
                     transaction != null &&
@@ -470,7 +471,8 @@ class TransactionDetailViewModel @Inject constructor(
                     }
                 } else null
 
-                val accountIconName = accountIconDeferred?.await()
+                val account = accountDeferred?.await()
+                val accountIconName = account?.iconName
                 val converted = convertedDeferred?.await()
                 val subscription = subscriptionDeferred?.await()
                 val cats = categories.value
@@ -482,7 +484,8 @@ class TransactionDetailViewModel @Inject constructor(
                     items = items,
                     subscription = subscription,
                     cats = cats,
-                    subMap = subs
+                    subMap = subs,
+                    isCreditCardAccount = account?.isCreditCard ?: true
                 )
 
                 _uiState.update {
@@ -742,6 +745,7 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun updateAmount(amountStr: String) {
+        if (_uiState.value.editableItems.isNotEmpty()) return
         val amount = amountStr.toBigDecimalOrNull()
         if (amount != null && amount > BigDecimal.ZERO) {
             _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(amount = amount), errorMessage = null) }
@@ -751,20 +755,56 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun updateTransactionType(type: TransactionType) {
-        _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(transactionType = type)) }
-        val newCategory = when (type) {
-            TransactionType.INCOME -> "Salary"
-            TransactionType.EXPENSE -> "Miscellaneous"
-            TransactionType.CREDIT -> "Credit Bill"
-            TransactionType.TRANSFER -> {
-                val targetAccount = _uiState.value.editableTransaction?.toAccount
-                if (targetAccount == "wallet") "Cash Withdrawal" else "Self Transfer"
-            }
-            TransactionType.INVESTMENT -> "Investment"
-            TransactionType.BALANCE_UPDATE -> "Miscellaneous"
-            TransactionType.INITIAL_BALANCE -> "Initial Balance"
+        _uiState.update { state ->
+            val current = state.editableTransaction
+            val clearTransferFields = type != TransactionType.TRANSFER
+            state.copy(
+                editableTransaction = current?.copy(
+                    transactionType = type,
+                    toAccount = if (clearTransferFields) null else current.toAccount,
+                    toAccountId = if (clearTransferFields) null else current.toAccountId,
+                    targetAmount = if (clearTransferFields) null else current.targetAmount
+                )
+            )
         }
+        val currentTargetLast4 = _uiState.value.editableTransaction?.toAccount
+        val newCategory = defaultCategoryForType(type, currentTargetLast4)
         updateCategory(newCategory)
+    }
+
+    private fun defaultCategoryForType(type: TransactionType, targetLast4: String?): String = when (type) {
+        TransactionType.INCOME -> "Salary"
+        TransactionType.EXPENSE -> "Miscellaneous"
+        TransactionType.CREDIT -> "Credit Bill"
+        TransactionType.TRANSFER -> if (targetLast4 == "wallet") "Cash Withdrawal" else "Self Transfer"
+        TransactionType.INVESTMENT -> "Investment"
+        TransactionType.BALANCE_UPDATE -> "Miscellaneous"
+        TransactionType.INITIAL_BALANCE -> "Initial Balance"
+    }
+
+    private suspend fun computeTargetAmountForTransfer(
+        amount: BigDecimal,
+        fromCurrency: String,
+        toAccountId: String?,
+        toAccountLast4: String?,
+        date: LocalDate,
+        fallbackAmount: BigDecimal? = null
+    ): BigDecimal? {
+        val toAcc = if (!toAccountId.isNullOrBlank()) {
+            accountBalanceRepository.getAccountById(toAccountId)
+        } else {
+            toAccountLast4?.ifBlank { null }?.let { accountBalanceRepository.getAccountByLast4(it) }
+        }
+        return if (toAcc != null && !toAcc.currency.equals(fromCurrency, ignoreCase = true)) {
+            currencyConversionService.convertAmountOrNull(
+                amount = amount,
+                fromCurrency = fromCurrency,
+                toCurrency = toAcc.currency,
+                date = date
+            ) ?: fallbackAmount
+        } else {
+            amount
+        }
     }
 
     fun addAttachment(path: String) {
@@ -955,7 +995,27 @@ class TransactionDetailViewModel @Inject constructor(
         val currentItems = _uiState.value.editableItems.toMutableList()
         if (index in currentItems.indices) {
             currentItems.removeAt(index)
-            _uiState.update { it.copy(editableItems = currentItems) }
+            _uiState.update { state ->
+                val currentTxn = state.editableTransaction
+                val updatedTxn = when {
+                    currentTxn == null -> null
+                    currentItems.size == 1 && currentTxn.category == "Split" -> {
+                        val remaining = currentItems.first()
+                        val fallbackCat = remaining.category.ifBlank {
+                            defaultCategoryForType(currentTxn.transactionType, currentTxn.toAccount)
+                        }
+                        currentTxn.copy(category = fallbackCat, subcategory = remaining.subcategory)
+                    }
+                    currentItems.isEmpty() && currentTxn.category == "Split" -> {
+                        currentTxn.copy(
+                            category = defaultCategoryForType(currentTxn.transactionType, currentTxn.toAccount),
+                            subcategory = null
+                        )
+                    }
+                    else -> currentTxn
+                }
+                state.copy(editableItems = currentItems, editableTransaction = updatedTxn)
+            }
             recalculateTotalFromItems()
         }
     }
@@ -970,7 +1030,17 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun saveChanges() {
         val state = _uiState.value
-        val toSave = state.editableTransaction ?: return
+        val baseSave = state.editableTransaction ?: return
+        val toSave = if (state.editableItems.isNotEmpty()) {
+            if (state.editableItems.any { it.amount <= BigDecimal.ZERO }) {
+                _uiState.update { it.copy(errorMessage = "Each split item must have a positive amount") }
+                return
+            }
+            val itemsTotal = state.editableItems.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
+            baseSave.copy(amount = itemsTotal)
+        } else {
+            baseSave
+        }
 
         if (toSave.merchantName.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Merchant name is required") }
@@ -980,6 +1050,25 @@ class TransactionDetailViewModel @Inject constructor(
         if (toSave.amount <= BigDecimal.ZERO) {
             _uiState.update { it.copy(errorMessage = "Amount must be positive") }
             return
+        }
+
+        if (toSave.transactionType == TransactionType.TRANSFER) {
+            val sourceId = toSave.fromAccountId ?: toSave.accountId ?: selectedAccount.value?.id
+            val targetId = toSave.toAccountId ?: targetAccount.value?.id
+            if (sourceId == null && toSave.fromAccount.isNullOrBlank()) {
+                _uiState.update { it.copy(errorMessage = "Please select a source account for transfer") }
+                return
+            }
+            if (targetId == null && toSave.toAccount.isNullOrBlank()) {
+                _uiState.update { it.copy(errorMessage = "Please select a target account for transfer") }
+                return
+            }
+            val sameAccount = (sourceId != null && targetId != null && sourceId == targetId) ||
+                (sourceId == null && targetId == null && !toSave.fromAccount.isNullOrBlank() && toSave.fromAccount == toSave.toAccount)
+            if (sameAccount) {
+                _uiState.update { it.copy(errorMessage = "Source and target accounts cannot be the same") }
+                return
+            }
         }
 
         viewModelScope.launch {
@@ -992,19 +1081,27 @@ class TransactionDetailViewModel @Inject constructor(
                     } else toSave.billingCycle
 
                     val originalTransaction = state.transaction ?: transactionRepository.getTransactionById(toSave.id)
+                    val isTransfer = toSave.transactionType == TransactionType.TRANSFER
 
-                    val finalTargetAmount = if (toSave.transactionType == TransactionType.TRANSFER) {
-                        val toAcc = toSave.toAccountId?.let { accountBalanceRepository.getAccountById(it) }
-                            ?: toSave.toAccount?.let { accountBalanceRepository.getAccountByLast4(it) }
-                        if (toAcc != null && !toAcc.currency.equals(toSave.currency, ignoreCase = true)) {
-                            currencyConversionService.convertAmount(
+                    val finalTargetAmount = if (isTransfer) {
+                        val transferInputsChanged = originalTransaction == null ||
+                            originalTransaction.transactionType != TransactionType.TRANSFER ||
+                            originalTransaction.amount.compareTo(toSave.amount) != 0 ||
+                            !originalTransaction.currency.equals(toSave.currency, ignoreCase = true) ||
+                            originalTransaction.toAccountId != toSave.toAccountId ||
+                            originalTransaction.toAccount != toSave.toAccount
+
+                        if (!transferInputsChanged && originalTransaction.targetAmount != null) {
+                            originalTransaction.targetAmount
+                        } else {
+                            computeTargetAmountForTransfer(
                                 amount = toSave.amount,
                                 fromCurrency = toSave.currency,
-                                toCurrency = toAcc.currency,
-                                date = toSave.dateTime.toLocalDate()
+                                toAccountId = toSave.toAccountId,
+                                toAccountLast4 = toSave.toAccount,
+                                date = toSave.dateTime.toLocalDate(),
+                                fallbackAmount = if (!transferInputsChanged) originalTransaction?.targetAmount else null
                             )
-                        } else {
-                            toSave.amount
                         }
                     } else null
 
@@ -1016,6 +1113,8 @@ class TransactionDetailViewModel @Inject constructor(
                         subcategory = finalSubcategory,
                         merchantName = normalizeMerchantName(toSave.merchantName),
                         billingCycle = finalBillingCycle,
+                        toAccount = if (isTransfer) toSave.toAccount else null,
+                        toAccountId = if (isTransfer) toSave.toAccountId else null,
                         targetAmount = finalTargetAmount,
                         updatedAt = LocalDateTime.now(),
                         uuid = stableUuid,
@@ -1198,12 +1297,48 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun quickUpdateType(type: TransactionType) {
         val currentTxn = _uiState.value.transaction ?: return
+        if (currentTxn.transactionType == type) return
+
+        // Converting a non-transfer into a transfer requires selecting a destination account.
+        if (type == TransactionType.TRANSFER) {
+            val sourceId = currentTxn.fromAccountId ?: currentTxn.accountId
+            val targetId = currentTxn.toAccountId
+            val hasDestination = !targetId.isNullOrBlank() || !currentTxn.toAccount.isNullOrBlank()
+            val isSameAccount = (sourceId != null && targetId != null && sourceId == targetId) ||
+                (sourceId == null && targetId == null && !currentTxn.fromAccount.isNullOrBlank() && currentTxn.fromAccount == currentTxn.toAccount)
+            if (!hasDestination || isSameAccount) {
+                enterEditMode()
+                updateTransactionType(TransactionType.TRANSFER)
+                return
+            }
+        }
+
+        val isTransfer = type == TransactionType.TRANSFER
+        val isSplit = _uiState.value.transactionItems.size > 1
+        val nextCategory = if (isSplit) "Split" else defaultCategoryForType(type, if (isTransfer) currentTxn.toAccount else null)
+        val nextSubcategory: String? = null
+
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
+                    val recomputedTargetAmount = if (isTransfer) {
+                        computeTargetAmountForTransfer(
+                            amount = currentTxn.amount,
+                            fromCurrency = currentTxn.currency,
+                            toAccountId = currentTxn.toAccountId,
+                            toAccountLast4 = currentTxn.toAccount,
+                            date = currentTxn.dateTime.toLocalDate(),
+                            fallbackAmount = currentTxn.targetAmount
+                        )
+                    } else null
                     val next = currentTxn.copy(
                         transactionType = type,
+                        category = nextCategory,
+                        subcategory = nextSubcategory,
+                        toAccount = if (isTransfer) currentTxn.toAccount else null,
+                        toAccountId = if (isTransfer) currentTxn.toAccountId else null,
+                        targetAmount = recomputedTargetAmount,
                         uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
                         updatedAt = LocalDateTime.now()
                     )
@@ -1224,15 +1359,30 @@ class TransactionDetailViewModel @Inject constructor(
     fun quickUpdateAccount(account: AccountBalanceEntity?) {
         val currentTxn = _uiState.value.transaction ?: return
         if (account == null) return
+        val existingTargetId = currentTxn.toAccountId ?: targetAccount.value?.id
+        if (currentTxn.transactionType == TransactionType.TRANSFER && existingTargetId == account.id) {
+            _uiState.update { it.copy(errorMessage = "Source and target accounts cannot be the same") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
+                    val targetAmount = if (currentTxn.transactionType == TransactionType.TRANSFER) {
+                        computeTargetAmountForTransfer(
+                            amount = currentTxn.amount,
+                            fromCurrency = account.currency,
+                            toAccountId = currentTxn.toAccountId,
+                            toAccountLast4 = currentTxn.toAccount,
+                            date = currentTxn.dateTime.toLocalDate()
+                        )
+                    } else null
                     val next = currentTxn.copy(
                         accountId = account.id,
                         fromAccountId = account.id,
                         fromAccount = account.accountLast4,
                         currency = account.currency,
+                        targetAmount = targetAmount,
                         uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
                         updatedAt = LocalDateTime.now()
                     )
@@ -1260,20 +1410,22 @@ class TransactionDetailViewModel @Inject constructor(
     fun quickUpdateTargetAccount(account: AccountBalanceEntity?) {
         val currentTxn = _uiState.value.transaction ?: return
         if (account == null) return
+        val sourceId = currentTxn.fromAccountId ?: currentTxn.accountId ?: selectedAccount.value?.id
+        if (sourceId == account.id) {
+            _uiState.update { it.copy(errorMessage = "Source and target accounts cannot be the same") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
-                    val targetAmount = if (!account.currency.equals(currentTxn.currency, ignoreCase = true)) {
-                        currencyConversionService.convertAmount(
-                            amount = currentTxn.amount,
-                            fromCurrency = currentTxn.currency,
-                            toCurrency = account.currency,
-                            date = currentTxn.dateTime.toLocalDate()
-                        )
-                    } else {
-                        currentTxn.amount
-                    }
+                    val targetAmount = computeTargetAmountForTransfer(
+                        amount = currentTxn.amount,
+                        fromCurrency = currentTxn.currency,
+                        toAccountId = account.id,
+                        toAccountLast4 = account.accountLast4,
+                        date = currentTxn.dateTime.toLocalDate()
+                    )
                     val next = currentTxn.copy(
                         toAccountId = account.id,
                         toAccount = account.accountLast4,
@@ -1298,6 +1450,10 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun clearSaveSuccess() {
         _uiState.update { it.copy(saveSuccess = false) }
+    }
+
+    fun clearErrorMessage() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 
     private fun validateMerchantName(name: String) {
@@ -1372,10 +1528,14 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.value.transaction?.let { txn ->
                 try {
-                    withContext(Dispatchers.IO) {
+                    val newId = withContext(Dispatchers.IO) {
                         transactionRepository.duplicateTransaction(txn)
                     }
-                    _uiState.update { it.copy(duplicateSuccess = true) }
+                    if (newId != -1L) {
+                        _uiState.update { it.copy(duplicateSuccess = true) }
+                    } else {
+                        _uiState.update { it.copy(errorMessage = "Balance marker entries cannot be duplicated") }
+                    }
                 } catch (_: Exception) {
                     _uiState.update { it.copy(errorMessage = "Failed to duplicate transaction") }
                 }

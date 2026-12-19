@@ -493,7 +493,7 @@ private fun LiveRuleSentenceCard(
             val valText = when {
                 cond.value.isBlank() -> "…"
                 cond.field == TransactionField.ACCOUNT -> accounts.firstOrNull {
-                    "${it.bankName}|${it.accountLast4}" == cond.value
+                    it.id == cond.value || "${it.bankName}|${it.accountLast4}" == cond.value
                 }?.let { "${it.bankName} ••${it.accountLast4}" } ?: cond.value
                 cond.field == TransactionField.TYPE -> cond.value.lowercase().replaceFirstChar { it.uppercase() }
                 else -> "\"${cond.value}\""
@@ -515,7 +515,7 @@ private fun LiveRuleSentenceCard(
             val valText = when {
                 actionValue.isBlank() -> "…"
                 actionField == TransactionField.ACCOUNT -> accounts.firstOrNull {
-                    "${it.bankName}|${it.accountLast4}" == actionValue
+                    it.id == actionValue || "${it.bankName}|${it.accountLast4}" == actionValue
                 }?.let { "${it.bankName} ••${it.accountLast4}" } ?: actionValue
                 else -> "\"$actionValue\""
             }
@@ -825,7 +825,7 @@ private fun ConditionsSection(
 
                             TransactionField.ACCOUNT -> {
                                 val selectedAccount = accounts.firstOrNull {
-                                    "${it.bankName}|${it.accountLast4}" == condition.value
+                                    it.id == condition.value || "${it.bankName}|${it.accountLast4}" == condition.value
                                 }
                                 VittifyPickerField(
                                     label = stringResource(R.string.account),
@@ -836,16 +836,15 @@ private fun ConditionsSection(
                                 )
                                 if (showAccountSheet) {
                                     val options = accounts.map { account ->
-                                        val key = "${account.bankName}|${account.accountLast4}"
                                         VittifySelectionOption(
-                                            key = key,
+                                            key = account.id,
                                             title = "${account.bankName} (${account.accountLast4})"
                                         )
                                     }.toImmutableList()
                                     VittifySelectionBottomSheet(
                                         title = stringResource(R.string.account),
                                         options = options,
-                                        selectedKeys = persistentSetOf(condition.value),
+                                        selectedKeys = persistentSetOf(selectedAccount?.id ?: condition.value),
                                         onSingleSelect = { picked ->
                                             onConditionsChange(
                                                 conditions.mapIndexed { i, item ->
@@ -1059,7 +1058,7 @@ private fun ActionSection(
 
                         TransactionField.ACCOUNT -> {
                             val selectedAccount = accounts.firstOrNull {
-                                "${it.bankName}|${it.accountLast4}" == actionValue
+                                it.id == actionValue || "${it.bankName}|${it.accountLast4}" == actionValue
                             }
                             VittifyPickerField(
                                 label = stringResource(R.string.account),
@@ -1071,14 +1070,14 @@ private fun ActionSection(
                             if (showAccountSheet) {
                                 val options = accounts.map { account ->
                                     VittifySelectionOption(
-                                        key = "${account.bankName}|${account.accountLast4}",
+                                        key = account.id,
                                         title = "${account.bankName} (${account.accountLast4})"
                                     )
                                 }.toImmutableList()
                                 VittifySelectionBottomSheet(
                                     title = stringResource(R.string.account),
                                     options = options,
-                                    selectedKeys = persistentSetOf(actionValue),
+                                    selectedKeys = persistentSetOf(selectedAccount?.id ?: actionValue),
                                     onSingleSelect = { picked ->
                                         onActionValueChange(picked)
                                         showAccountSheet = false

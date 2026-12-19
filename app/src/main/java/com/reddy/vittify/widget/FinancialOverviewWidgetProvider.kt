@@ -96,8 +96,8 @@ class FinancialOverviewWidgetProvider : AppWidgetProvider() {
             val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
             val allBalances = entryPoint.accountBalanceRepository().getAllLatestBalances().first()
                 .filter { account ->
-                    val key = "${account.bankName}_${account.accountLast4}"
-                    !hiddenAccounts.contains(key)
+                    val legacyKey = "${account.bankName}_${account.accountLast4}"
+                    !hiddenAccounts.contains(account.id) && !hiddenAccounts.contains(legacyKey)
                 }
 
             var netWorth = BigDecimal.ZERO

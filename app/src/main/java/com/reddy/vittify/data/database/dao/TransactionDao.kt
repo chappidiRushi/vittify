@@ -291,7 +291,10 @@ interface TransactionDao {
             OR
             (a_to.bank_name = :bankName AND (:accountLast4 = '' OR a_to.account_last4 = :accountLast4))
             OR
-            (t.from_account = :bankName OR t.to_account = :bankName)
+            (
+                ((t.account_id IS NULL OR t.account_id = '') AND (t.from_account_id IS NULL OR t.from_account_id = '') AND t.from_account = :bankName)
+                OR ((t.to_account_id IS NULL OR t.to_account_id = '') AND t.to_account = :bankName)
+            )
             OR
             (t.transaction_type = 'TRANSFER' AND :accountLast4 != '' AND (
                 ((t.to_account_id IS NULL OR t.to_account_id = '') AND (t.to_account = :accountLast4 OR t.to_account LIKE '%' || :accountLast4))
@@ -342,7 +345,10 @@ interface TransactionDao {
             OR
             (a_to.bank_name = :bankName AND (:accountLast4 = '' OR a_to.account_last4 = :accountLast4))
             OR
-            (t.from_account = :bankName OR t.to_account = :bankName)
+            (
+                ((t.account_id IS NULL OR t.account_id = '') AND (t.from_account_id IS NULL OR t.from_account_id = '') AND t.from_account = :bankName)
+                OR ((t.to_account_id IS NULL OR t.to_account_id = '') AND t.to_account = :bankName)
+            )
             OR
             (t.transaction_type = 'TRANSFER' AND :accountLast4 != '' AND (
                 ((t.to_account_id IS NULL OR t.to_account_id = '') AND (t.to_account = :accountLast4 OR t.to_account LIKE '%' || :accountLast4))
@@ -476,6 +482,9 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL WHERE id IN (:transactionIds)")
     suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int
+
+    @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL, from_account = NULL, to_account = NULL WHERE id IN (:transactionIds)")
+    suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int
 
     @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL WHERE account_id = :accountId OR from_account_id = :accountId OR to_account_id = :accountId")
     suspend fun unlinkTransactionsForAccount(accountId: String): Int

@@ -107,9 +107,17 @@ class CardRepository @Inject constructor(
     suspend fun linkCardToAccount(cardId: Long, accountLast4: String?) {
         cardDao.linkCardToAccount(cardId, accountLast4)
     }
+
+    suspend fun linkCardToAccount(cardId: Long, accountId: String?, accountLast4: String?) {
+        cardDao.linkCardToAccountById(cardId, accountId, accountLast4)
+    }
+
+    suspend fun getCardsForAccountById(accountId: String): List<CardEntity> {
+        return cardDao.getCardsForAccountById(accountId)
+    }
     
     suspend fun unlinkCard(cardId: Long) {
-        cardDao.linkCardToAccount(cardId, null)
+        cardDao.linkCardToAccountById(cardId, null, null)
     }
     
     suspend fun setCardActive(cardId: Long, isActive: Boolean) {

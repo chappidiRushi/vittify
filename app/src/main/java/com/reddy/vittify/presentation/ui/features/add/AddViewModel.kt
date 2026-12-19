@@ -290,6 +290,8 @@ constructor(
         }
     }
 
+    private var lastInitializedEntryId: String? = null
+
     fun resetAllStates() {
         transferRateJob?.cancel()
         _transactionUiState.value = TransactionUiState(isInitializing = true)
@@ -297,6 +299,18 @@ constructor(
         _transactionAttachments.value = emptyList()
         _subscriptionAttachments.value = emptyList()
         initializeData()
+    }
+
+    /**
+     * Marks [entryId] as initialized and resets prior form state once per navigation entry.
+     * Returns `true` only on first presentation of that entry, preserving edits across rotation
+     * and child-destination round trips (e.g., Transaction Settings).
+     */
+    fun consumeEntryInitialization(entryId: String): Boolean {
+        if (lastInitializedEntryId == entryId) return false
+        lastInitializedEntryId = entryId
+        resetAllStates()
+        return true
     }
 
     fun prepareForEntry() {
@@ -312,6 +326,8 @@ constructor(
 
     // Transaction Tab Functions
     fun updateTransactionAmount(amount: String) {
+        if (_transactionUiState.value.items.isNotEmpty()) return
+
         val filtered = amount.filter { it.isDigit() || it == '.' }
         val decimalCount = filtered.count { it == '.' }
         val validAmount = if (decimalCount <= 1) filtered else _transactionUiState.value.amount
@@ -443,6 +459,13 @@ constructor(
             }
         }
 
+        if (state.items.isNotEmpty() && state.items.any { it.amount <= BigDecimal.ZERO }) {
+            _transactionUiState.update { currentState ->
+                currentState.copy(error = "Each split item must have a positive amount")
+            }
+            return
+        }
+
         if (amountError != null || merchantError != null || categoryError != null) {
             _transactionUiState.update { currentState ->
                 currentState.copy(
@@ -458,7 +481,25 @@ constructor(
             try {
                 _transactionUiState.update { it.copy(isLoading = true) }
 
-                val amount = BigDecimal(state.amount)
+                val amount = if (state.items.isNotEmpty()) {
+                    state.items.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
+                } else {
+                    BigDecimal(state.amount)
+                }
+
+                val resolvedTargetAmount = if (state.transactionType == TransactionType.TRANSFER) {
+                    val sourceAcc = state.selectedAccount
+                    val targetAcc = state.targetAccount
+                    when {
+                        sourceAcc != null && targetAcc != null &&
+                            sourceAcc.currency.equals(targetAcc.currency, ignoreCase = true) -> amount
+                        state.transferExchangeRate != null ->
+                            amount.multiply(state.transferExchangeRate).setScale(2, RoundingMode.HALF_UP)
+                        else -> state.targetAmount ?: amount
+                    }
+                } else {
+                    null
+                }
 
                 val finalCategory = if (state.items.size > 1) "Split" else state.category
                 val finalSubcategory = if (state.items.size > 1) null else state.subcategory
@@ -478,8 +519,9 @@ constructor(
                     sourceAccountId = state.selectedAccount?.id,
                     targetAccountBankName = state.targetAccount?.bankName,
                     targetAccountLast4 = state.targetAccount?.accountLast4,
+                    targetAccountId = state.targetAccount?.id,
                     attachments = attachmentService.joinAttachments(_transactionAttachments.value),
-                    targetAmount = state.targetAmount
+                    targetAmount = resolvedTargetAmount
                 )
 
                 // Insert items
@@ -489,6 +531,7 @@ constructor(
                     })
                 }
 
+                _transactionUiState.update { it.copy(isLoading = false) }
                 onSuccess()
             } catch (e: Exception) {
                 _transactionUiState.update { currentState ->
@@ -497,6 +540,8 @@ constructor(
                         error = e.message ?: context.getString(R.string.err_save_transaction)
                     )
                 }
+            } finally {
+                _transactionUiState.update { it.copy(isLoading = false) }
             }
         }
     }
@@ -605,7 +650,14 @@ constructor(
         val items = _transactionUiState.value.items
         if (items.isNotEmpty()) {
             val total = items.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
-            _transactionUiState.update { it.copy(amount = total.stripTrailingZeros().toPlainString()) }
+            val totalStr = total.stripTrailingZeros().toPlainString()
+            _transactionUiState.update {
+                it.copy(
+                    amount = totalStr,
+                    amountError = validateAmount(totalStr)
+                )
+            }
+            updateTransferRateCalculation()
         }
     }
 

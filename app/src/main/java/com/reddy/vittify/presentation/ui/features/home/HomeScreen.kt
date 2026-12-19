@@ -422,8 +422,8 @@ fun HomeScreen(
                             AccountCarouselWidget(
                                 uiState = uiState,
                                 onManageAccounts = { onNavigate(ManageAccounts) },
-                                onAccountClick = { bankName, accountLast4 ->
-                                    onNavigate(AccountDetail(bankName = bankName, accountLast4 = accountLast4))
+                                onAccountClick = { bankName, accountLast4, accountId ->
+                                    onNavigate(AccountDetail(bankName = bankName, accountLast4 = accountLast4, accountId = accountId))
                                 }
                             )
                         }

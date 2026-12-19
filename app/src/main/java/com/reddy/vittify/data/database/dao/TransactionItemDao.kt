@@ -21,7 +21,7 @@ interface TransactionItemDao {
     @Query("SELECT * FROM transaction_items WHERE transaction_id IN (:transactionIds)")
     suspend fun getItemsForTransactions(transactionIds: List<Long>): List<TransactionItemEntity>
 
-    @Query("SELECT DISTINCT transaction_id FROM transaction_items WHERE transaction_id IN (:transactionIds)")
+    @Query("SELECT transaction_id FROM transaction_items WHERE transaction_id IN (:transactionIds) GROUP BY transaction_id HAVING COUNT(*) > 1")
     suspend fun getSplitTransactionIds(transactionIds: List<Long>): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

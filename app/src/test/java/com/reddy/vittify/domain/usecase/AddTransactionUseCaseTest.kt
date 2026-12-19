@@ -366,6 +366,61 @@ class AddTransactionUseCaseTest {
         assertEquals(BigDecimal("30000"), latest!!.balance)
     }
 
+    @Test
+    fun `double deleting and double undoing transaction is idempotent on balance`() = runTest {
+        val balanceDao = FakeAccountBalanceDao()
+        val (useCase, transactionRepo) = createUseCaseWithRepo(balanceDao)
+
+        balanceDao.seedBalance(
+            AccountBalanceEntity(
+                bankName = testBank,
+                accountLast4 = testLast4,
+                balance = BigDecimal("10000"),
+                timestamp = baseTime.minusDays(1)
+            )
+        )
+
+        useCase.execute(
+            amount = BigDecimal("1000"),
+            merchant = "Groceries",
+            category = "Food",
+            type = TransactionType.EXPENSE,
+            date = baseTime,
+            bankName = testBank,
+            accountLast4 = testLast4,
+            currency = testCurrency
+        )
+        assertEquals(BigDecimal("9000"), balanceDao.getLatestBalance(testBank, testLast4)!!.balance)
+
+        val tx = transactionDao!!.insertedTransactions.last()
+        transactionRepo.deleteTransaction(tx, hardDelete = false)
+        assertEquals(BigDecimal("10000"), balanceDao.getLatestBalance(testBank, testLast4)!!.balance)
+
+        // Repeated soft-delete and hard-delete of archived row must NOT re-reverse
+        transactionRepo.deleteTransaction(tx, hardDelete = false)
+        transactionRepo.deleteTransaction(tx, hardDelete = true)
+        assertEquals(BigDecimal("10000"), balanceDao.getLatestBalance(testBank, testLast4)!!.balance)
+
+        // Re-insert active txn, delete, then double undo
+        useCase.execute(
+            amount = BigDecimal("500"),
+            merchant = "Coffee",
+            category = "Food",
+            type = TransactionType.EXPENSE,
+            date = baseTime.plusMinutes(5),
+            bankName = testBank,
+            accountLast4 = testLast4,
+            currency = testCurrency
+        )
+        val tx2 = transactionDao!!.insertedTransactions.last()
+        transactionRepo.deleteTransaction(tx2, hardDelete = false)
+        assertEquals(BigDecimal("10000"), balanceDao.getLatestBalance(testBank, testLast4)!!.balance)
+
+        transactionRepo.undoDeleteTransaction(tx2.copy(isDeleted = true))
+        transactionRepo.undoDeleteTransaction(tx2.copy(isDeleted = true))
+        assertEquals(BigDecimal("9500"), balanceDao.getLatestBalance(testBank, testLast4)!!.balance)
+    }
+
     private fun createUseCase(balanceDao: FakeAccountBalanceDao): AddTransactionUseCase {
         return createUseCaseWithRepo(balanceDao).first
     }
@@ -422,7 +477,8 @@ class AddTransactionUseCaseTest {
         override fun getAllTransactions(): Flow<List<TransactionEntity>> = flowOf(emptyList())
         override fun getAllTransactionsIncludingDeleted(): Flow<List<TransactionEntity>> = flowOf(emptyList())
         override fun getTransactionCount(): Flow<Int> = flowOf(0)
-        override suspend fun getTransactionById(transactionId: Long): TransactionEntity? = null
+        override suspend fun getTransactionById(transactionId: Long): TransactionEntity? =
+            insertedTransactions.firstOrNull { it.id == transactionId }
         override fun getTransactionsBetweenDates(
             startDate: LocalDateTime, endDate: LocalDateTime
         ): Flow<List<TransactionEntity>> = flowOf(emptyList())
@@ -442,11 +498,18 @@ class AddTransactionUseCaseTest {
             type: TransactionType, startDate: LocalDateTime, endDate: LocalDateTime
         ): Double? = null
         override suspend fun insertTransactions(transactions: List<TransactionEntity>) = Unit
-        override suspend fun updateTransaction(transaction: TransactionEntity) = Unit
+        override suspend fun updateTransaction(transaction: TransactionEntity) {
+            val idx = insertedTransactions.indexOfFirst { it.id == transaction.id }
+            if (idx >= 0) insertedTransactions[idx] = transaction
+        }
         override suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean): Int = 0
         override suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean): Int = 0
-        override suspend fun deleteTransaction(transaction: TransactionEntity) = Unit
-        override suspend fun deleteTransactionById(transactionId: Long) = Unit
+        override suspend fun deleteTransaction(transaction: TransactionEntity) {
+            insertedTransactions.removeAll { it.id == transaction.id }
+        }
+        override suspend fun deleteTransactionById(transactionId: Long) {
+            insertedTransactions.removeAll { it.id == transactionId }
+        }
         override suspend fun deleteAllTransactions() = Unit
         override suspend fun deleteSampleTransactions() = Unit
         override suspend fun updateCategoryForMerchant(merchantName: String, newCategory: String) = Unit
@@ -461,15 +524,24 @@ class AddTransactionUseCaseTest {
         override fun getCurrenciesForPeriod(
             startDate: LocalDateTime, endDate: LocalDateTime
         ): Flow<List<String>> = flowOf(emptyList())
-        override suspend fun softDeleteTransaction(transactionId: Long, updatedAt: LocalDateTime) = Unit
-        override suspend fun softDeleteTransactions(transactionIds: List<Long>, updatedAt: LocalDateTime) = Unit
+        override suspend fun softDeleteTransaction(transactionId: Long, updatedAt: LocalDateTime) {
+            val idx = insertedTransactions.indexOfFirst { it.id == transactionId }
+            if (idx >= 0) {
+                insertedTransactions[idx] = insertedTransactions[idx].copy(isDeleted = true, updatedAt = updatedAt)
+            }
+        }
+        override suspend fun softDeleteTransactions(transactionIds: List<Long>, updatedAt: LocalDateTime) {
+            transactionIds.forEach { softDeleteTransaction(it, updatedAt) }
+        }
         override fun getArchivedTransactions(): Flow<List<TransactionEntity>> = flowOf(emptyList())
         override fun getArchivedTransactionsCount(): Flow<Int> = flowOf(0)
         override suspend fun restoreTransaction(transactionId: Long, updatedAt: LocalDateTime) = Unit
         override suspend fun restoreTransactions(transactionIds: List<Long>, updatedAt: LocalDateTime) = Unit
         override suspend fun deleteAllArchivedTransactions(): Int = 0
         override suspend fun deleteArchivedTransactionsOlderThan(cutoffDate: LocalDateTime): Int = 0
-        override suspend fun deleteTransactionsByIds(transactionIds: List<Long>) = Unit
+        override suspend fun deleteTransactionsByIds(transactionIds: List<Long>) {
+            insertedTransactions.removeAll { it.id in transactionIds }
+        }
         override suspend fun getTransactionBySmsBody(smsBody: String): TransactionEntity? = null
         override suspend fun getTransactionByUuid(uuid: String): TransactionEntity? = null
         override suspend fun getTransactionsByReferenceAndAmount(
