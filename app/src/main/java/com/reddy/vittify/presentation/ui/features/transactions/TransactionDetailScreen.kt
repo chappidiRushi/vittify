@@ -68,6 +68,7 @@ import com.reddy.vittify.presentation.ui.icons.Copy
 import com.reddy.vittify.presentation.ui.icons.Edit2
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
+import com.reddy.vittify.presentation.ui.icons.Setting2
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -78,6 +79,7 @@ fun TransactionDetailScreen(
     transactionId: Long,
     onNavigateBack: () -> Unit,
     onNavigateToAi: () -> Unit = {},
+    onNavigateToTransactionSettings: () -> Unit = {},
     transactionDetailViewModel: TransactionDetailViewModel = hiltViewModel(),
     sharedElementKey: String? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
@@ -221,23 +223,35 @@ fun TransactionDetailScreen(
                         }
                     },
                     actions = {
-                        if (!uiState.isEditMode && uiState.transaction != null) {
-                            if (isAiEnabled) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                        ) {
+                            if (!uiState.isEditMode && uiState.transaction != null) {
+                                if (isAiEnabled) {
+                                    VittifyIconButton(
+                                        icon = Iconax.ReceiptSearch,
+                                        contentDescription = stringResource(R.string.scan_receipt),
+                                        variant = VittifyIconButtonVariant.Tonal,
+                                        onClick = {
+                                            transactionDetailViewModel.onScanReceiptClicked(launchReceiptScanner)
+                                        }
+                                    )
+                                }
                                 VittifyIconButton(
-                                    icon = Iconax.ReceiptSearch,
-                                    contentDescription = stringResource(R.string.scan_receipt),
+                                    icon = Iconax.Edit2,
+                                    contentDescription = stringResource(R.string.edit),
                                     variant = VittifyIconButtonVariant.Tonal,
-                                    onClick = {
-                                        transactionDetailViewModel.onScanReceiptClicked(launchReceiptScanner)
-                                    }
+                                    onClick = transactionDetailViewModel::enterEditMode
+                                )
+                            } else if (uiState.isEditMode && uiState.transaction != null) {
+                                VittifyIconButton(
+                                    icon = Iconax.Setting2,
+                                    contentDescription = stringResource(R.string.transaction_settings),
+                                    variant = VittifyIconButtonVariant.Standard,
+                                    onClick = onNavigateToTransactionSettings
                                 )
                             }
-                            VittifyIconButton(
-                                icon = Iconax.Edit2,
-                                contentDescription = stringResource(R.string.edit),
-                                variant = VittifyIconButtonVariant.Tonal,
-                                onClick = transactionDetailViewModel::enterEditMode
-                            )
                         }
                     }
                 )
