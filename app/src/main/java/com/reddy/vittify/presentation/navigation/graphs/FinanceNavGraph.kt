@@ -24,6 +24,7 @@ import com.reddy.vittify.presentation.navigation.ManageAccounts
 import com.reddy.vittify.presentation.navigation.Rules
 import com.reddy.vittify.presentation.navigation.Subscriptions
 import com.reddy.vittify.presentation.navigation.TransactionDetail
+import com.reddy.vittify.presentation.navigation.TransactionSettings
 import com.reddy.vittify.presentation.navigation.UnrecognizedSms
 import com.reddy.vittify.presentation.navigation.safeNavigate
 import com.reddy.vittify.presentation.navigation.safePopBackStack
@@ -59,6 +60,7 @@ fun NavGraphBuilder.financeNavGraph(
                     navController.safePopBackStack()
                 },
                 onNavigateToAi = { navController.safeNavigate(AiSettings()) },
+                onNavigateToTransactionSettings = { navController.safeNavigate(TransactionSettings()) },
                 animatedContentScope = this@fadeComposable
             )
         }

@@ -273,18 +273,10 @@ fun CategorySelectionSheet(
                         category = category,
                         subcategories = displayedSubcategories,
                         onClick = {
-                            if (query.isNotBlank() && displayedSubcategories.size == 1) {
-                                onSelectionComplete(category, displayedSubcategories.first())
-                            } else if (subs.isNotEmpty()) {
-                                if (isExpanded) {
-                                    if (query.isBlank()) {
-                                        onSelectionComplete(category, null)
-                                    }
-                                } else {
-                                    expandedStates[category.id] = true
-                                }
-                            } else {
+                            if (query.isNotBlank() || isExpanded || subs.isEmpty()) {
                                 onSelectionComplete(category, null)
+                            } else {
+                                expandedStates[category.id] = true
                             }
                         },
                         onAddSubcategory = { onAddSubcategory?.invoke(category) },

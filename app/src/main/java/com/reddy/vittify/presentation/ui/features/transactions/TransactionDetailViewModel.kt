@@ -845,16 +845,17 @@ class TransactionDetailViewModel @Inject constructor(
             val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
             _uiState.update { state ->
                 val current = state.editableTransaction ?: return@update state
-                val effectiveSub = subcategory ?: if (current.category != category) null else current.subcategory
+                val effectiveCategory = category.ifEmpty { "Miscellaneous" }
+                val effectiveSub = subcategory?.takeIf { it.isNotBlank() }
                 val newMerchant = if (useCatAsMerchant) {
-                    val preferred = effectiveSub?.takeIf { it.isNotBlank() } ?: category
+                    val preferred = effectiveSub ?: effectiveCategory
                     if (preferred.isNotBlank()) preferred else current.merchantName
                 } else {
                     current.merchantName
                 }
                 state.copy(
                     editableTransaction = current.copy(
-                        category = category.ifEmpty { "Miscellaneous" },
+                        category = effectiveCategory,
                         subcategory = effectiveSub,
                         merchantName = newMerchant
                     )
