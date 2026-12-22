@@ -89,7 +89,7 @@ class TransactionPopupViewModel @Inject constructor(
     private val merchantMappingRepository: MerchantMappingRepository,
     private val transactionBalanceService: TransactionBalanceService,
     private val currencyConversionService: CurrencyConversionService,
-    userPreferencesRepository: UserPreferencesRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val p2pPreferences: P2pSyncPreferencesRepository
 ) : ViewModel() {
 
@@ -301,15 +301,28 @@ class TransactionPopupViewModel @Inject constructor(
     }
 
     fun updateCategory(category: String, subcategory: String?) {
-        _uiState.update { state ->
-            val changed = !category.equals(state.originalTransaction?.category, ignoreCase = true) ||
-                subcategory != state.originalTransaction?.subcategory
-            state.copy(
-                category = category,
-                subcategory = subcategory,
-                categoryChanged = changed,
-                errorMessage = null
-            )
+        viewModelScope.launch {
+            val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
+            _uiState.update { state ->
+                val effectiveCategory = category.ifBlank { "Miscellaneous" }
+                val effectiveSub = subcategory?.takeIf { it.isNotBlank() }
+                val newMerchant = if (useCatAsMerchant) {
+                    val preferred = effectiveSub ?: effectiveCategory
+                    if (preferred.isNotBlank()) preferred else state.merchant
+                } else {
+                    state.merchant
+                }
+                val changed = !effectiveCategory.equals(state.originalTransaction?.category, ignoreCase = true) ||
+                    effectiveSub != state.originalTransaction?.subcategory?.takeIf { it.isNotBlank() }
+                state.copy(
+                    category = effectiveCategory,
+                    subcategory = effectiveSub,
+                    merchant = newMerchant,
+                    merchantError = if (newMerchant.isNotBlank()) null else state.merchantError,
+                    categoryChanged = changed,
+                    errorMessage = null
+                )
+            }
         }
     }
 
