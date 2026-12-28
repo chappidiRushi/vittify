@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -160,13 +161,13 @@ class WebRtcSignalingClient @Inject constructor(
         }
     }
 
-    private fun readLoop(
+    private suspend fun readLoop(
         inStream: InputStream,
         clusterId: String,
         deviceId: String,
         secretKey: SecretKey
     ) {
-        while (scope.isActive) {
+        while (currentCoroutineContext().isActive) {
             val headerByte = inStream.read()
             if (headerByte == -1) throw EOFException("Socket closed by remote broker")
 

@@ -560,7 +560,14 @@ internal fun AddSplitItemsSection(
     subcategoriesMap: Map<Long, List<SubcategoryEntity>>,
     onAddSubcategory: (CategoryEntity) -> Unit,
     onEditItemCategory: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    allTags: List<com.reddy.vittify.data.database.entity.TagEntity> = emptyList(),
+    itemPeopleIds: Map<Int, Set<Long>> = emptyMap(),
+    itemEventTagIds: Map<Int, Set<Long>> = emptyMap(),
+    itemDebtModes: Map<Int, com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode> = emptyMap(),
+    onPickItemPeople: (Int) -> Unit = {},
+    onPickItemTags: (Int) -> Unit = {},
+    onItemDebtModeChange: (Int, com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode) -> Unit = { _, _ -> }
 ) {
     val spacing = VittifyTheme.spacing
 
@@ -587,7 +594,14 @@ internal fun AddSplitItemsSection(
                 item = item,
                 onUpdate = { onUpdateItem(index, it) },
                 onRemove = { onRemoveItem(index) },
-                onPickCategory = { onEditItemCategory(index) }
+                onPickCategory = { onEditItemCategory(index) },
+                allTags = allTags,
+                selectedPeopleIds = itemPeopleIds[index].orEmpty(),
+                selectedEventTagIds = itemEventTagIds[index].orEmpty(),
+                debtMode = itemDebtModes[index] ?: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE,
+                onPickPeople = { onPickItemPeople(index) },
+                onPickTags = { onPickItemTags(index) },
+                onDebtModeChange = { onItemDebtModeChange(index, it) }
             )
         }
     }
@@ -599,7 +613,14 @@ private fun AddSplitItemRow(
     item: TransactionItemEntity,
     onUpdate: (TransactionItemEntity) -> Unit,
     onRemove: () -> Unit,
-    onPickCategory: () -> Unit
+    onPickCategory: () -> Unit,
+    allTags: List<com.reddy.vittify.data.database.entity.TagEntity> = emptyList(),
+    selectedPeopleIds: Set<Long> = emptySet(),
+    selectedEventTagIds: Set<Long> = emptySet(),
+    debtMode: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode = com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE,
+    onPickPeople: () -> Unit = {},
+    onPickTags: () -> Unit = {},
+    onDebtModeChange: (com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode) -> Unit = {}
 ) {
     val spacing = VittifyTheme.spacing
     val shapes = VittifyTheme.shapes
@@ -669,6 +690,36 @@ private fun AddSplitItemRow(
                     isRequired = true,
                     onClick = onPickCategory,
                     modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                    allTags = allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON },
+                    selectedIds = selectedPeopleIds,
+                    compact = true,
+                    onClick = onPickPeople,
+                    modifier = Modifier.weight(1f)
+                )
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                    allTags = allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG },
+                    selectedIds = selectedEventTagIds,
+                    compact = true,
+                    onClick = onPickTags,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (selectedPeopleIds.isNotEmpty()) {
+                com.reddy.vittify.presentation.ui.features.tags.DebtTrackingModePicker(
+                    selectedMode = debtMode,
+                    onModeChange = onDebtModeChange,
+                    title = "Item balance"
                 )
             }
         }

@@ -156,6 +156,38 @@ class BackupExporter @Inject constructor(
         val rawBudgetCategoryLimits = if (config.includeBudgets) database.budgetDao().getAllCategoryLimits().first() else emptyList()
         val budgetCategoryLimits = rawBudgetCategoryLimits.filter { it.budgetId in userBudgetIds }
 
+        val rawTags = if (config.includeTransactionalData || config.includeBudgets || config.includeProfileData) {
+            database.tagDao().getAllTagsSync()
+        } else emptyList()
+        val tags = rawTags.filter { isUserOwned(it.ownerId) }
+        val userTagIds = tags.map { it.id }.toSet()
+
+        val transactionTags = if (config.includeTransactionalData) {
+            database.tagDao().getAllTransactionTagsSync()
+                .filter { it.transactionId in userTxnIds && it.tagId in userTagIds }
+        } else emptyList()
+
+        val userItemIds = transactionItems.map { it.id }.toSet()
+        val transactionItemTags = if (config.includeTransactionalData) {
+            database.tagDao().getAllTransactionItemTagsSync()
+                .filter { it.transactionItemId in userItemIds && it.tagId in userTagIds }
+        } else emptyList()
+
+        val budgetTags = if (config.includeBudgets) {
+            database.budgetDao().getAllBudgetTagsSync()
+                .filter { it.budgetId in userBudgetIds && it.tagId in userTagIds }
+        } else emptyList()
+
+        val budgetScopeCategories = if (config.includeBudgets) {
+            database.budgetDao().getAllScopeCategoriesSync()
+                .filter { it.budgetId in userBudgetIds }
+        } else emptyList()
+
+        val personLedgerEntries = if (config.includeTransactionalData || config.includeBudgets) {
+            database.personLedgerDao().getAllEntriesSync()
+                .filter { isUserOwned(it.ownerId) && it.personTagId in userTagIds }
+        } else emptyList()
+
         val subcategories = if (config.includeProfileData) database.subcategoryDao().getAllSubcategories().first() else emptyList()
         val rules = if (config.includeAppPreferences) database.ruleDao().getAllRules().first() else emptyList()
         val ruleIds = rules.map { it.id }.toSet()
@@ -257,6 +289,8 @@ class BackupExporter @Inject constructor(
                     totalSubcategories = subcategories.size,
                     totalRules = rules.size,
                     totalAccountBalances = accountBalances.size,
+                    totalTags = tags.size,
+                    totalLedgerEntries = personLedgerEntries.size,
                     dateRange = dateRange
                 )
             ),
@@ -275,7 +309,17 @@ class BackupExporter @Inject constructor(
                 ruleApplications = ruleApplications,
                 webhookProfiles = webhookProfiles,
                 exchangeRates = exchangeRates,
-                transactionItems = transactionItems
+                transactionItems = transactionItems,
+                tags = tags,
+                transactionTags = transactionTags,
+                transactionItemTags = transactionItemTags,
+                budgetTags = budgetTags,
+                budgetScopeCategories = budgetScopeCategories,
+                personLedgerEntries = if (config.privacy == ExportPrivacy.ANONYMOUS) {
+                    personLedgerEntries.map { it.copy(note = null) }
+                } else {
+                    personLedgerEntries
+                }
             ),
             preferences = PreferencesSnapshot(
                 theme = ThemePreferences(

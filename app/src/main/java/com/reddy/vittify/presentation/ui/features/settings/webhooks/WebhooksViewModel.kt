@@ -122,10 +122,12 @@ class WebhooksViewModel @Inject constructor(
     fun saveProfile(draft: WebhookProfileDraft, onSaved: (String) -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             val trimmedUrl = draft.url.trim()
-            if (!trimmedUrl.startsWith("http://", ignoreCase = true) &&
-                !trimmedUrl.startsWith("https://", ignoreCase = true)
+            val parsedHost = runCatching { java.net.URI(trimmedUrl).host }.getOrNull()
+            if ((!trimmedUrl.startsWith("http://", ignoreCase = true) &&
+                !trimmedUrl.startsWith("https://", ignoreCase = true)) ||
+                parsedHost.isNullOrBlank()
             ) {
-                onError("Webhook URL must start with http:// or https://")
+                onError("Enter a valid http:// or https:// webhook URL")
                 return@launch
             }
             if (draft.name.isBlank()) {

@@ -11,19 +11,25 @@ import com.reddy.vittify.R
 import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
+import com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
+import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
+import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.repository.TransactionTagMaps
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.ViewMode
 import com.reddy.vittify.data.sync.model.CoupleViewState
 import com.reddy.vittify.data.sync.model.coupleViewState
 import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.domain.model.ScopeMatcher
 import com.reddy.vittify.presentation.common.TimePeriod
 import com.reddy.vittify.presentation.common.TransactionTypeFilter
 import com.reddy.vittify.presentation.common.core.FinancialTone
@@ -87,6 +93,8 @@ class AnalyticsViewModel @Inject constructor(
     accountBalanceRepository: AccountBalanceRepository,
     currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
+    private val tagRepository: TagRepository,
+    private val personLedgerRepository: PersonLedgerRepository,
     private val p2pPreferences: P2pSyncPreferencesRepository,
     private val savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context
@@ -203,15 +211,19 @@ class AnalyticsViewModel @Inject constructor(
                     transactionRepository.getTransactionsBetweenDates(dateRange.first, dateRange.second)
                         .distinctUntilChanged(),
                     categoriesMapFlow,
-                    subcategoriesMapFlow
-                ) { rawTransactions, categoriesMap, subcategoriesMap ->
-                    Triple(rawTransactions, categoriesMap, subcategoriesMap)
-                }.mapLatest { (rawTransactions, categoriesMap, subcategoriesMap) ->
+                    subcategoriesMapFlow,
+                    tagRepository.observeTagMaps().distinctUntilChanged(),
+                    personLedgerRepository.getAllEntries().distinctUntilChanged()
+                ) { rawTransactions, categoriesMap, subcategoriesMap, tagMaps, ledgerEntries ->
+                    AnalyticsInputs(rawTransactions, categoriesMap, subcategoriesMap, tagMaps, ledgerEntries)
+                }.mapLatest { inputs ->
                     computeAnalyticsUiState(
-                        rawTransactions = rawTransactions,
+                        rawTransactions = inputs.rawTransactions,
                         allAccounts = allAccounts,
-                        categoriesMap = categoriesMap,
-                        subcategoriesMap = subcategoriesMap,
+                        categoriesMap = inputs.categoriesMap,
+                        subcategoriesMap = inputs.subcategoriesMap,
+                        tagMaps = inputs.tagMaps,
+                        ledgerEntries = inputs.ledgerEntries,
                         filterState = filterState,
                         dateRange = dateRange,
                         baseCurrency = baseCurrency,
@@ -226,6 +238,14 @@ class AnalyticsViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
+    private data class AnalyticsInputs(
+        val rawTransactions: List<TransactionEntity>,
+        val categoriesMap: Map<String, CategoryEntity>,
+        val subcategoriesMap: Map<String, SubcategoryEntity>,
+        val tagMaps: TransactionTagMaps,
+        val ledgerEntries: List<PersonLedgerEntryEntity>
+    )
+
     private data class QuadData(
         val filterState: FilterState,
         val allAccounts: List<AccountBalanceEntity>,
@@ -238,6 +258,8 @@ class AnalyticsViewModel @Inject constructor(
         allAccounts: List<AccountBalanceEntity>,
         categoriesMap: Map<String, CategoryEntity>,
         subcategoriesMap: Map<String, SubcategoryEntity>,
+        tagMaps: TransactionTagMaps,
+        ledgerEntries: List<PersonLedgerEntryEntity>,
         filterState: FilterState,
         dateRange: Pair<LocalDate, LocalDate>,
         baseCurrency: String,
@@ -250,9 +272,19 @@ class AnalyticsViewModel @Inject constructor(
             .filter { it.ownerId.isNotBlank() }
             .associate { it.accountLast4 to it.ownerId }
 
+        val settlementTxIds = ledgerEntries
+            .filter {
+                it.transactionId != null && (
+                    it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_RECEIVED ||
+                        it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_PAID
+                    )
+            }
+            .mapNotNull { it.transactionId }
+            .toSet()
+
         val viewModeFiltered = rawTransactions
             .asSequence()
-            .filter { !it.transactionType.isBalanceMarker() }
+            .filter { !it.transactionType.isBalanceMarker() && it.id !in settlementTxIds }
             .toList()
             .filterByViewMode(
                 coupleState.viewMode,
@@ -586,12 +618,111 @@ class AnalyticsViewModel @Inject constructor(
             endDate = dateRange.second
         )
 
+        val visibleParentTxs = if (activeCurrencyFilter != null) {
+            typeFiltered.filter { it.currency.equals(activeCurrencyFilter, ignoreCase = true) }
+        } else {
+            typeFiltered
+        }.filter {
+            !filterState.typeFilter.contains(TransactionTypeFilter.ALL) || it.transactionType != TransactionType.TRANSFER
+        }
+
+        val visibleTags = tagMaps.tagsById.values.toList().filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            coupleState.partnerDeviceId
+        ) { it.ownerId }
+
+        val visibleLedgerEntries = ledgerEntries.filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            coupleState.partnerDeviceId
+        ) { it.ownerId }
+
+        val balancesByPerson = personLedgerRepository.computeBalancesByPerson(
+            tags = visibleTags,
+            entries = visibleLedgerEntries,
+            displayCurrency = displayCurrency
+        )
+
+        suspend fun buildTagRows(targetType: TagType): ImmutableList<TagBreakdownUiModel> {
+            val tagsOfType = visibleTags.filter { it.type == targetType }
+            val rows = mutableListOf<TagBreakdownUiModel>()
+            for (tag in tagsOfType) {
+                var sum = BigDecimal.ZERO
+                var txCount = 0
+                for (tx in visibleParentTxs) {
+                    val items = itemsByTransactionId[tx.id].orEmpty()
+                    val needsFx = !tx.currency.equals(displayCurrency, ignoreCase = true)
+                    val matchedAmt = ScopeMatcher.amountForTag(
+                        transaction = tx,
+                        items = items,
+                        txTagIds = tagMaps.txTagIds[tx.id].orEmpty(),
+                        itemTagIds = tagMaps.itemTagIds,
+                        tagId = tag.id,
+                        convertAmount = { amt ->
+                            if (needsFx) {
+                                val rate = ratesByCurrency[tx.currency]
+                                if (rate != null) amt.multiply(rate).setScale(2, RoundingMode.HALF_UP) else amt
+                            } else amt
+                        }
+                    )
+                    if (matchedAmt != null) {
+                        val signedAmt = if (isNetCashflowMode) {
+                            when (toneForTransaction(tx)) {
+                                FinancialTone.INCOME -> matchedAmt
+                                FinancialTone.EXPENSE, FinancialTone.INVESTMENT, FinancialTone.CREDIT -> matchedAmt.negate()
+                                else -> BigDecimal.ZERO
+                            }
+                        } else matchedAmt
+                        sum += signedAmt
+                        txCount++
+                    }
+                }
+                val balance = if (targetType == TagType.PERSON) balancesByPerson[tag.id] else null
+                val balanceLabel = when {
+                    balance == null || balance.netBalance.compareTo(BigDecimal.ZERO) == 0 -> null
+                    balance.netBalance > BigDecimal.ZERO -> "Owes you ${MoneyFormatter.format(balance.netBalance, displayCurrency, FinancialTone.INCOME).formattedFull}"
+                    else -> "You owe ${MoneyFormatter.format(balance.netBalance.abs(), displayCurrency, FinancialTone.EXPENSE).formattedFull}"
+                }
+                if (txCount > 0 || balanceLabel != null) {
+                    val rowTone = when {
+                        isNetCashflowMode && sum.signum() > 0 -> FinancialTone.INCOME
+                        isNetCashflowMode && sum.signum() < 0 -> FinancialTone.EXPENSE
+                        else -> dominantTone
+                    }
+                    rows.add(
+                        TagBreakdownUiModel(
+                            tagId = tag.id,
+                            name = tag.name,
+                            colorHex = tag.color,
+                            amount = sum,
+                            money = MoneyFormatter.format(sum, displayCurrency, rowTone),
+                            transactionCount = txCount,
+                            balanceLabel = balanceLabel
+                        )
+                    )
+                }
+            }
+            return rows.sortedWith(
+                compareByDescending<TagBreakdownUiModel> { it.amount.abs() }
+                    .thenByDescending { it.transactionCount }
+                    .thenBy { it.name.lowercase() }
+            ).toImmutableList()
+        }
+
+        val peopleRows = buildTagRows(TagType.PERSON)
+        val tagRows = buildTagRows(TagType.TAG)
+
         return AnalyticsUiState(
             totalSpending = totalSpending,
             totalDisplay = totalDisplay,
             summaryStats = summaryStats,
             categoryBreakdown = categoryBreakdown,
             categoryRows = categoryRows,
+            peopleRows = peopleRows,
+            tagRows = tagRows,
             topMerchants = topMerchants,
             transactionCount = cashflowTransactions.size,
             averageAmount = averageAmount,

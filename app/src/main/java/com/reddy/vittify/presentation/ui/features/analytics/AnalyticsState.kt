@@ -38,6 +38,8 @@ data class AnalyticsUiState(
     val summaryStats: ImmutableList<VittifyStatItem> = persistentListOf(),
     val categoryBreakdown: ImmutableList<CategoryData> = persistentListOf(),
     val categoryRows: ImmutableList<CategoryBreakdownUiModel> = persistentListOf(),
+    val peopleRows: ImmutableList<TagBreakdownUiModel> = persistentListOf(),
+    val tagRows: ImmutableList<TagBreakdownUiModel> = persistentListOf(),
     val topMerchants: ImmutableList<MerchantBreakdownUiModel> = persistentListOf(),
     val transactionCount: Int = 0,
     val averageAmount: BigDecimal = BigDecimal.ZERO,
@@ -97,4 +99,15 @@ data class MerchantData(
     val categoryName: String? = null,
     val subcategoryName: String? = null,
     val accountIconName: String? = null
+)
+
+@Immutable
+data class TagBreakdownUiModel(
+    val tagId: Long,
+    val name: String,
+    val colorHex: String,
+    val amount: BigDecimal,
+    val money: MoneyDisplay,
+    val transactionCount: Int,
+    val balanceLabel: String? = null
 )

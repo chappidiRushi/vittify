@@ -36,7 +36,9 @@ enum class TransactionField {
     SMS_TEXT,     // Original SMS text
     BANK_NAME,    // Bank name from SMS
     SUBCATEGORY,  // Transaction subcategory
-    ACCOUNT       // Bank account (bank name + last 4)
+    ACCOUNT,      // Bank account (bank name + last 4)
+    TAG,          // Event/topic tag
+    PERSON        // Person / family member tag
 }
 
 @Serializable

@@ -282,6 +282,12 @@ class BackupImporter @Inject constructor(
                 database.ruleApplicationDao().deleteAllApplications()
                 database.exchangeRateDao().deleteAllRates()
                 database.transactionItemDao().deleteAllItems()
+                database.personLedgerDao().deleteAllEntries()
+                database.budgetDao().deleteAllBudgetTags()
+                database.budgetDao().deleteAllScopeCategories()
+                database.tagDao().deleteAllTransactionItemTags()
+                database.tagDao().deleteAllTransactionTags()
+                database.tagDao().deleteAllTags()
 
                 val categoryIdMap = mutableMapOf<Long, Long>()
                 val validCategoryIds = mutableSetOf<Long>()
@@ -394,14 +400,41 @@ class BackupImporter @Inject constructor(
                     importedTransactions++
                 }
 
-                // Import transaction items only when parent transaction exists
+                // Import transaction items only when parent transaction exists (track oldItemId -> newItemId)
+                val itemIdMap = mutableMapOf<Long, Long>()
+                val validItemIds = mutableSetOf<Long>()
                 (backup.database.transactionItems ?: emptyList()).forEach { item ->
                     val sanitized = item.sanitize()
                     val resolvedTxId = transactionIdMap[sanitized.transactionId]
                         ?: sanitized.transactionId.takeIf { it in validTransactionIds }
                         ?: return@forEach
-                    database.transactionItemDao().insertItem(sanitized.copy(transactionId = resolvedTxId))
+                    val insertedItemId = database.transactionItemDao().insertItem(sanitized.copy(id = 0, transactionId = resolvedTxId))
+                    if (insertedItemId > 0L) {
+                        if (sanitized.id != 0L) itemIdMap[sanitized.id] = insertedItemId
+                        validItemIds.add(insertedItemId)
+                    }
                 }
+
+                // Import tags & people with old -> new ID remapping
+                val tagIdMap = importTagsWithMerge(
+                    tags = backup.database.tags ?: emptyList(),
+                    targetOwnerId = targetOwnerId
+                )
+
+                // Import transaction tags & split item tags
+                val txTagRefs = (backup.database.transactionTags ?: emptyList()).mapNotNull { ref ->
+                    val newTxId = transactionIdMap[ref.transactionId] ?: ref.transactionId.takeIf { it in validTransactionIds } ?: return@mapNotNull null
+                    val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                    TransactionTagEntity(newTxId, newTagId)
+                }
+                if (txTagRefs.isNotEmpty()) database.tagDao().insertTransactionTags(txTagRefs)
+
+                val itemTagRefs = (backup.database.transactionItemTags ?: emptyList()).mapNotNull { ref ->
+                    val newItemId = itemIdMap[ref.transactionItemId] ?: ref.transactionItemId.takeIf { it in validItemIds } ?: return@mapNotNull null
+                    val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                    TransactionItemTagEntity(newItemId, newTagId)
+                }
+                if (itemTagRefs.isNotEmpty()) database.tagDao().insertTransactionItemTags(itemTagRefs)
 
                 // Import subscriptions
                 (backup.database.subscriptions ?: emptyList()).forEach { subscription ->
@@ -440,6 +473,30 @@ class BackupImporter @Inject constructor(
                         ?: return@forEach
                     database.budgetDao().insertCategoryLimit(limit.copy(budgetId = resolvedBudgetId))
                 }
+
+                // Import budget scope tags and categories
+                val budgetTagRefs = (backup.database.budgetTags ?: emptyList()).mapNotNull { ref ->
+                    val resolvedBudgetId = budgetIdMap[ref.budgetId] ?: ref.budgetId.takeIf { it in validBudgetIds } ?: return@mapNotNull null
+                    val resolvedTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                    BudgetTagEntity(resolvedBudgetId, resolvedTagId)
+                }
+                if (budgetTagRefs.isNotEmpty()) database.budgetDao().insertBudgetTags(budgetTagRefs)
+
+                val budgetScopeCats = (backup.database.budgetScopeCategories ?: emptyList()).mapNotNull { scope ->
+                    val sanitized = scope.sanitize()
+                    val resolvedBudgetId = budgetIdMap[sanitized.budgetId] ?: sanitized.budgetId.takeIf { it in validBudgetIds } ?: return@mapNotNull null
+                    sanitized.copy(id = 0, budgetId = resolvedBudgetId)
+                }
+                if (budgetScopeCats.isNotEmpty()) database.budgetDao().insertScopeCategories(budgetScopeCats)
+
+                // Import person ledger entries (two-pass so settledEntryId remaps cleanly)
+                importPersonLedgerEntriesWithMerge(
+                    entries = backup.database.personLedgerEntries ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    transactionIdMap = transactionIdMap,
+                    itemIdMap = itemIdMap,
+                    targetOwnerId = targetOwnerId
+                )
 
                 // Import rules and rule applications only when both rule & transaction exist
                 val validRuleIds = mutableSetOf<String>()
@@ -666,13 +723,39 @@ class BackupImporter @Inject constructor(
                 }
 
                 // Import transaction items with re-parenting (skip orphans, never duplicate on skipped txns)
+                val itemIdMap = mutableMapOf<Long, Long>()
+                val refreshedTxIds = mutableSetOf<Long>()
                 (backup.database.transactionItems ?: emptyList()).forEach { item ->
                     val action = txnItemsActionMap[item.transactionId] ?: return@forEach
                     val (newTxId, shouldInsertItems) = action
                     if (newTxId != 0L && shouldInsertItems) {
-                        database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                        val newItemId = database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                        if (item.id != 0L && newItemId > 0L) itemIdMap[item.id] = newItemId
+                        refreshedTxIds.add(newTxId)
                     }
                 }
+
+                // Import tags & people (merge by ownerId + type + normalizedName)
+                val tagIdMap = importTagsWithMerge(backup.database.tags ?: emptyList(), targetOwnerId)
+
+                // Import transaction & item tags for newly inserted or updated transactions
+                importTransactionTagsWithMerge(
+                    txTags = backup.database.transactionTags ?: emptyList(),
+                    itemTags = backup.database.transactionItemTags ?: emptyList(),
+                    transactionIdMap = transactionIdMap,
+                    txnItemsActionMap = txnItemsActionMap,
+                    itemIdMap = itemIdMap,
+                    tagIdMap = tagIdMap
+                )
+
+                // Import person ledger entries
+                importPersonLedgerEntriesWithMerge(
+                    entries = backup.database.personLedgerEntries ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    transactionIdMap = transactionIdMap,
+                    itemIdMap = itemIdMap,
+                    targetOwnerId = targetOwnerId
+                )
 
                 // Import rules (merge by name/ID)
                 (backup.database.rules ?: emptyList()).forEach { rule ->
@@ -691,7 +774,14 @@ class BackupImporter @Inject constructor(
                 // Import other entities with duplicate checking
                 importSubscriptionsWithMerge(backup.database.subscriptions ?: emptyList(), targetOwnerId)
                 importMerchantMappingsWithMerge(backup.database.merchantMappings ?: emptyList())
-                importBudgetsWithMerge(backup.database.budgets ?: emptyList(), backup.database.budgetCategoryLimits ?: emptyList(), targetOwnerId)
+                importBudgetsWithMerge(
+                    budgets = backup.database.budgets ?: emptyList(),
+                    limits = backup.database.budgetCategoryLimits ?: emptyList(),
+                    budgetTags = backup.database.budgetTags ?: emptyList(),
+                    scopeCategories = backup.database.budgetScopeCategories ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    targetOwnerId = targetOwnerId
+                )
                 importWebhookProfilesWithMerge(backup.database.webhookProfiles ?: emptyList())
                 importExchangeRatesWithMerge(backup.database.exchangeRates ?: emptyList())
 
@@ -902,14 +992,40 @@ class BackupImporter @Inject constructor(
                     }
                 }
 
+                val itemIdMap = mutableMapOf<Long, Long>()
                 if (filter.includeTransactionItems && filter.includeTransactions) {
                     (backup.database.transactionItems ?: emptyList()).forEach { item ->
                         val action = txnItemsActionMap[item.transactionId] ?: return@forEach
                         val (newTxId, shouldInsertItems) = action
                         if (newTxId != 0L && shouldInsertItems) {
-                            database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                            val newItemId = database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                            if (item.id != 0L && newItemId > 0L) itemIdMap[item.id] = newItemId
                         }
                     }
+                }
+
+                val tagIdMap = if (filter.includeTransactions || filter.includeBudgets || filter.includeCategories) {
+                    importTagsWithMerge(backup.database.tags ?: emptyList(), targetOwnerId)
+                } else {
+                    emptyMap()
+                }
+
+                if (filter.includeTransactions && tagIdMap.isNotEmpty()) {
+                    importTransactionTagsWithMerge(
+                        txTags = backup.database.transactionTags ?: emptyList(),
+                        itemTags = backup.database.transactionItemTags ?: emptyList(),
+                        transactionIdMap = transactionIdMap,
+                        txnItemsActionMap = txnItemsActionMap,
+                        itemIdMap = itemIdMap,
+                        tagIdMap = tagIdMap
+                    )
+                    importPersonLedgerEntriesWithMerge(
+                        entries = backup.database.personLedgerEntries ?: emptyList(),
+                        tagIdMap = tagIdMap,
+                        transactionIdMap = transactionIdMap,
+                        itemIdMap = itemIdMap,
+                        targetOwnerId = targetOwnerId
+                    )
                 }
 
                 if (filter.includeRules) {
@@ -935,7 +1051,14 @@ class BackupImporter @Inject constructor(
                     importMerchantMappingsWithMerge(backup.database.merchantMappings ?: emptyList())
                 }
                 if (filter.includeBudgets) {
-                    importBudgetsWithMerge(backup.database.budgets ?: emptyList(), backup.database.budgetCategoryLimits ?: emptyList(), targetOwnerId)
+                    importBudgetsWithMerge(
+                    budgets = backup.database.budgets ?: emptyList(),
+                    limits = backup.database.budgetCategoryLimits ?: emptyList(),
+                    budgetTags = backup.database.budgetTags ?: emptyList(),
+                    scopeCategories = backup.database.budgetScopeCategories ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    targetOwnerId = targetOwnerId
+                )
                 }
                 if (filter.includeWebhookProfiles) {
                     importWebhookProfilesWithMerge(backup.database.webhookProfiles ?: emptyList())
@@ -1089,21 +1212,27 @@ class BackupImporter @Inject constructor(
     private suspend fun importBudgetsWithMerge(
         budgets: List<BudgetEntity>,
         limits: List<BudgetCategoryLimitEntity>,
+        budgetTags: List<BudgetTagEntity> = emptyList(),
+        scopeCategories: List<BudgetScopeCategoryEntity> = emptyList(),
+        tagIdMap: Map<Long, Long> = emptyMap(),
         targetOwnerId: String
     ) {
         val existingBudgets = database.budgetDao().getAllBudgets().first()
-        // Key by Name + Year + Month
-        val existingKeys = existingBudgets.map { "${it.name}_${it.year}_${it.month}" }.toSet()
+        // Key by Name + Year + Month + Owner so partner/device budgets with the same name never collide
+        val existingKeys = existingBudgets.map { existing ->
+            val owner = targetOwnerId.ifBlank { existing.ownerId }
+            "${existing.name}_${existing.year}_${existing.month}_${existing.ownerId.ifBlank { owner }}"
+        }.toSet()
 
-        // Map to track OldID -> NewID for limits
+        // Map to track OldID -> NewID for limits & scopes
         val idMap = mutableMapOf<Long, Long>()
 
         budgets.forEach { budget ->
             val sanitizedBudget = budget.sanitize()
-            val key = "${sanitizedBudget.name}_${sanitizedBudget.year}_${sanitizedBudget.month}"
+            val owner = targetOwnerId.ifBlank { sanitizedBudget.ownerId }
+            val key = "${sanitizedBudget.name}_${sanitizedBudget.year}_${sanitizedBudget.month}_$owner"
             if (!existingKeys.contains(key)) {
                 val oldId = sanitizedBudget.id
-                val owner = targetOwnerId.ifBlank { sanitizedBudget.ownerId }
                 val newBudget = sanitizedBudget.copy(id = 0, ownerId = owner)
                 val newId = database.budgetDao().insertBudget(newBudget)
 
@@ -1117,10 +1246,144 @@ class BackupImporter @Inject constructor(
         limits.forEach { limit ->
             val newBudgetId = idMap[limit.budgetId]
             if (newBudgetId != null) {
-                // Check if limit already exists for this budget?
-                // Since this is a NEW budget (checked above), limits naturally won't exist.
                 val newLimit = limit.copy(id = 0, budgetId = newBudgetId)
                 database.budgetDao().insertCategoryLimit(newLimit)
+            }
+        }
+
+        // Import budget scope tags and categories using remapped IDs
+        val mappedBudgetTags = budgetTags.mapNotNull { ref ->
+            val newBudgetId = idMap[ref.budgetId] ?: return@mapNotNull null
+            val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+            BudgetTagEntity(newBudgetId, newTagId)
+        }
+        if (mappedBudgetTags.isNotEmpty()) database.budgetDao().insertBudgetTags(mappedBudgetTags)
+
+        val mappedScopeCats = scopeCategories.mapNotNull { sc ->
+            val newBudgetId = idMap[sc.budgetId] ?: return@mapNotNull null
+            sc.sanitize().copy(id = 0, budgetId = newBudgetId)
+        }
+        if (mappedScopeCats.isNotEmpty()) database.budgetDao().insertScopeCategories(mappedScopeCats)
+    }
+
+    private suspend fun importTagsWithMerge(
+        tags: List<TagEntity>,
+        targetOwnerId: String
+    ): Map<Long, Long> {
+        val idMap = mutableMapOf<Long, Long>()
+        tags.forEach { rawTag ->
+            val tag = rawTag.sanitize()
+            if (tag.name.isBlank()) return@forEach
+            val owner = targetOwnerId.ifBlank { tag.ownerId }
+            val existing = database.tagDao().findTagByNaturalKey(owner, tag.type, tag.normalizedName)
+                ?: database.tagDao().findTagByNaturalKey("", tag.type, tag.normalizedName)
+            val resolvedId = if (existing == null) {
+                database.tagDao().insertTagReplace(tag.copy(id = 0, ownerId = owner))
+            } else {
+                if (tag.updatedAt.isAfter(existing.updatedAt)) {
+                    database.tagDao().updateTag(
+                        tag.copy(
+                            id = existing.id,
+                            ownerId = existing.ownerId.ifBlank { owner }
+                        )
+                    )
+                }
+                existing.id
+            }
+            if (rawTag.id != 0L && resolvedId > 0L) {
+                idMap[rawTag.id] = resolvedId
+            }
+        }
+        return idMap
+    }
+
+    private suspend fun importTransactionTagsWithMerge(
+        txTags: List<TransactionTagEntity>,
+        itemTags: List<TransactionItemTagEntity>,
+        transactionIdMap: Map<Long, Long>,
+        txnItemsActionMap: Map<Long, Pair<Long, Boolean>>,
+        itemIdMap: Map<Long, Long>,
+        tagIdMap: Map<Long, Long>
+    ) {
+        val txRefs = txTags.mapNotNull { ref ->
+            val action = txnItemsActionMap[ref.transactionId]
+            val newTxId = transactionIdMap[ref.transactionId] ?: return@mapNotNull null
+            if (action != null && !action.second) {
+                // Existing transaction was older/unchanged — only fill if currently untagged
+                if (database.tagDao().getTagIdsForTransactionSync(newTxId).isNotEmpty()) return@mapNotNull null
+            }
+            val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+            TransactionTagEntity(newTxId, newTagId)
+        }
+        if (txRefs.isNotEmpty()) database.tagDao().insertTransactionTags(txRefs)
+
+        val itemRefs = itemTags.mapNotNull { ref ->
+            val newItemId = itemIdMap[ref.transactionItemId] ?: return@mapNotNull null
+            val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+            TransactionItemTagEntity(newItemId, newTagId)
+        }
+        if (itemRefs.isNotEmpty()) database.tagDao().insertTransactionItemTags(itemRefs)
+    }
+
+    private suspend fun importPersonLedgerEntriesWithMerge(
+        entries: List<PersonLedgerEntryEntity>,
+        tagIdMap: Map<Long, Long>,
+        transactionIdMap: Map<Long, Long>,
+        itemIdMap: Map<Long, Long>,
+        targetOwnerId: String
+    ) {
+        if (entries.isEmpty()) return
+        val entryIdMap = mutableMapOf<Long, Long>()
+        val pendingSettledLinks = mutableListOf<Pair<Long, Long>>()
+
+        entries.forEach { raw ->
+            val entry = raw.sanitize()
+            val newPersonId = tagIdMap[entry.personTagId] ?: return@forEach
+            val existing = database.personLedgerDao().getEntryByUuid(entry.uuid)
+            val newTxId = entry.transactionId?.let { transactionIdMap[it] }
+            val newItemId = entry.transactionItemId?.let { itemIdMap[it] }
+            val owner = targetOwnerId.ifBlank { entry.ownerId }
+
+            val finalId = if (existing == null) {
+                database.personLedgerDao().insertEntry(
+                    entry.copy(
+                        id = 0,
+                        personTagId = newPersonId,
+                        transactionId = newTxId,
+                        transactionItemId = newItemId,
+                        settledEntryId = null,
+                        ownerId = owner
+                    )
+                )
+            } else {
+                if (entry.updatedAt.isAfter(existing.updatedAt)) {
+                    database.personLedgerDao().updateEntry(
+                        entry.copy(
+                            id = existing.id,
+                            personTagId = newPersonId,
+                            transactionId = newTxId ?: existing.transactionId,
+                            transactionItemId = newItemId ?: existing.transactionItemId,
+                            settledEntryId = existing.settledEntryId,
+                            ownerId = existing.ownerId.ifBlank { owner }
+                        )
+                    )
+                }
+                existing.id
+            }
+            if (raw.id != 0L && finalId > 0L) {
+                entryIdMap[raw.id] = finalId
+            }
+            if (raw.settledEntryId != null && finalId > 0L) {
+                pendingSettledLinks.add(finalId to raw.settledEntryId)
+            }
+        }
+
+        // Second pass: wire settledEntryId links once all entries exist
+        pendingSettledLinks.forEach { (newEntryId, oldSettledId) ->
+            val resolvedTarget = entryIdMap[oldSettledId] ?: return@forEach
+            val entry = database.personLedgerDao().getEntryById(newEntryId) ?: return@forEach
+            if (entry.settledEntryId != resolvedTarget) {
+                database.personLedgerDao().updateEntry(entry.copy(settledEntryId = resolvedTarget))
             }
         }
     }

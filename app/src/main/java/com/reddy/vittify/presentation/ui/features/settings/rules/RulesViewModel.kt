@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
+import com.reddy.vittify.data.database.entity.TagEntity
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
+import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.domain.model.rule.TransactionRule
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.usecase.ApplyRulesToPastTransactionsUseCase
@@ -39,7 +41,8 @@ class RulesViewModel @Inject constructor(
     private val applyRulesToPastTransactionsUseCase: ApplyRulesToPastTransactionsUseCase,
     private val getCategoriesUseCase: GetCategoriesUseCase,
     private val subcategoryRepository: SubcategoryRepository,
-    private val accountBalanceRepository: AccountBalanceRepository
+    private val accountBalanceRepository: AccountBalanceRepository,
+    private val tagRepository: TagRepository
 ) : ViewModel() {
 
     private data class OperationState(
@@ -91,6 +94,14 @@ class RulesViewModel @Inject constructor(
     val allSubcategories = subcategoryRepository.subcategoriesMap
 
     val accounts: StateFlow<ImmutableList<AccountBalanceEntity>> = accountBalanceRepository.getAllLatestBalances()
+        .map { it.toImmutableList() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = persistentListOf()
+        )
+
+    val allTags: StateFlow<ImmutableList<TagEntity>> = tagRepository.getAllTags()
         .map { it.toImmutableList() }
         .stateIn(
             scope = viewModelScope,

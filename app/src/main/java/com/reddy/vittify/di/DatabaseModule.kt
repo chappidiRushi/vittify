@@ -19,6 +19,8 @@ import com.reddy.vittify.data.database.MIGRATION_62_63
 import com.reddy.vittify.data.database.MIGRATION_63_64
 import com.reddy.vittify.data.database.MIGRATION_64_65
 import com.reddy.vittify.data.database.MIGRATION_65_66
+import com.reddy.vittify.data.database.MIGRATION_66_67
+import com.reddy.vittify.data.database.MIGRATION_67_68
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.dao.SyncChangeDao
 import com.reddy.vittify.data.database.entity.CategoryType
@@ -30,10 +32,12 @@ import com.reddy.vittify.data.database.dao.CardDao
 import com.reddy.vittify.data.database.dao.CategoryDao
 import com.reddy.vittify.data.database.dao.ExchangeRateDao
 import com.reddy.vittify.data.database.dao.MerchantMappingDao
+import com.reddy.vittify.data.database.dao.PersonLedgerDao
 import com.reddy.vittify.data.database.dao.RuleApplicationDao
 import com.reddy.vittify.data.database.dao.RuleDao
 import com.reddy.vittify.data.database.dao.SubcategoryDao
 import com.reddy.vittify.data.database.dao.SubscriptionDao
+import com.reddy.vittify.data.database.dao.TagDao
 import com.reddy.vittify.data.database.dao.TransactionDao
 import com.reddy.vittify.data.database.dao.TransactionItemDao
 import com.reddy.vittify.data.database.dao.UnrecognizedSmsDao
@@ -95,7 +99,9 @@ object DatabaseModule {
                     MIGRATION_62_63,
                     MIGRATION_63_64,
                     MIGRATION_64_65,
-                    MIGRATION_65_66
+                    MIGRATION_65_66,
+                    MIGRATION_66_67,
+                    MIGRATION_67_68
                 )
 
                 // Enable auto-migrations
@@ -284,6 +290,18 @@ object DatabaseModule {
     @Singleton
     fun provideSyncChangeDao(database: VittifyDatabase): SyncChangeDao {
         return database.syncChangeDao()
+    }
+
+    @Provides
+    @Singleton
+    fun provideTagDao(database: VittifyDatabase): TagDao {
+        return database.tagDao()
+    }
+
+    @Provides
+    @Singleton
+    fun providePersonLedgerDao(database: VittifyDatabase): PersonLedgerDao {
+        return database.personLedgerDao()
     }
 }
 /** Database callback to seed initial data when database is first created */

@@ -13,14 +13,21 @@ import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.CategoryType
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
+import com.reddy.vittify.data.database.entity.LedgerDirection
+import com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity
+import com.reddy.vittify.data.database.entity.TagEntity
+import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.MerchantMappingRepository
+import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
+import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.domain.service.TransactionBalanceService
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -68,7 +75,10 @@ data class TransactionPopupUiState(
     val queuePosition: Int = 1,
     val queueTotal: Int = 1,
     val shouldClose: Boolean = false,
-    val openInAppTransactionId: Long? = null
+    val openInAppTransactionId: Long? = null,
+    val selectedPeopleIds: Set<Long> = emptySet(),
+    val selectedEventTagIds: Set<Long> = emptySet(),
+    val debtTrackingMode: DebtTrackingMode = DebtTrackingMode.NONE
 ) {
     val hasMoreQueued: Boolean get() = queuePosition < queueTotal
 }
@@ -90,8 +100,13 @@ class TransactionPopupViewModel @Inject constructor(
     private val transactionBalanceService: TransactionBalanceService,
     private val currencyConversionService: CurrencyConversionService,
     private val userPreferencesRepository: UserPreferencesRepository,
-    private val p2pPreferences: P2pSyncPreferencesRepository
+    private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val tagRepository: TagRepository,
+    private val personLedgerRepository: PersonLedgerRepository
 ) : ViewModel() {
+
+    val allTags: StateFlow<List<TagEntity>> = tagRepository.getAllTags()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     companion object {
         const val EXTRA_TRANSACTION_ID = "extra_transaction_id"
@@ -265,6 +280,20 @@ class TransactionPopupViewModel @Inject constructor(
             val total = completedCount + activeCount + pendingQueue.size
             val position = completedCount + activeCount
 
+            val existingTagIds = withContext(Dispatchers.IO) {
+                tagRepository.getTagIdsForTransactionSync(txn.id).toSet()
+            }
+            val tagsById = withContext(Dispatchers.IO) {
+                tagRepository.getAllTagsSync().associateBy { it.id }
+            }
+            val existingPeopleIds = existingTagIds.filter { tagsById[it]?.type == TagType.PERSON }.toSet()
+            val existingEventTagIds = existingTagIds.filter { tagsById[it]?.type == TagType.TAG }.toSet()
+            val existingDebtMode = withContext(Dispatchers.IO) {
+                val entry = personLedgerRepository.getEntriesForTransactionSync(txn.id)
+                    .firstOrNull { it.direction == LedgerDirection.LENT || it.direction == LedgerDirection.BORROWED }
+                DebtTrackingMode.fromLedgerDirection(entry?.direction)
+            }
+
             _uiState.update {
                 TransactionPopupUiState(
                     isLoading = false,
@@ -280,7 +309,10 @@ class TransactionPopupViewModel @Inject constructor(
                     rememberCategoryForMerchant = false,
                     showRawSms = false,
                     queuePosition = position,
-                    queueTotal = total
+                    queueTotal = total,
+                    selectedPeopleIds = existingPeopleIds,
+                    selectedEventTagIds = existingEventTagIds,
+                    debtTrackingMode = existingDebtMode
                 )
             }
         }
@@ -298,6 +330,29 @@ class TransactionPopupViewModel @Inject constructor(
 
     fun updateDescription(value: String) {
         _uiState.update { it.copy(description = value, errorMessage = null) }
+    }
+
+    fun updatePeople(personIds: Set<Long>) {
+        _uiState.update {
+            it.copy(
+                selectedPeopleIds = personIds,
+                debtTrackingMode = if (personIds.isEmpty()) DebtTrackingMode.NONE else it.debtTrackingMode
+            )
+        }
+    }
+
+    fun updateEventTags(tagIds: Set<Long>) {
+        _uiState.update { it.copy(selectedEventTagIds = tagIds) }
+    }
+
+    fun updateDebtTrackingMode(mode: DebtTrackingMode) {
+        _uiState.update { it.copy(debtTrackingMode = mode) }
+    }
+
+    fun quickCreateTag(name: String, type: TagType, onCreated: (TagEntity) -> Unit) {
+        viewModelScope.launch {
+            tagRepository.getOrCreateTag(name, type)?.let(onCreated)
+        }
     }
 
     fun updateCategory(category: String, subcategory: String?) {
@@ -507,6 +562,32 @@ class TransactionPopupViewModel @Inject constructor(
 
             transactionBalanceService.updateTransaction(original, updated)
             transactionRepository.updateTransaction(updated)
+
+            tagRepository.replaceTransactionTags(
+                transactionId = updated.id,
+                tagIds = state.selectedPeopleIds + state.selectedEventTagIds
+            )
+            val ledgerDir = state.debtTrackingMode.toLedgerDirection()
+            if (ledgerDir != null && state.selectedPeopleIds.isNotEmpty() && updated.amount > java.math.BigDecimal.ZERO) {
+                val count = java.math.BigDecimal(state.selectedPeopleIds.size)
+                val base = updated.amount.divide(count, 2, java.math.RoundingMode.DOWN)
+                val rem = updated.amount - base.multiply(count)
+                val entries = state.selectedPeopleIds.toList().mapIndexed { idx, pid ->
+                    PersonLedgerEntryEntity(
+                        personTagId = pid,
+                        transactionId = updated.id,
+                        direction = ledgerDir,
+                        amount = if (idx == 0) base + rem else base,
+                        currency = updated.currency,
+                        note = updated.description ?: updated.merchantName,
+                        dateTime = updated.dateTime,
+                        ownerId = updated.ownerId
+                    )
+                }
+                personLedgerRepository.replaceDebtEntriesForTransaction(updated.id, entries)
+            } else {
+                personLedgerRepository.replaceDebtEntriesForTransaction(updated.id, emptyList())
+            }
 
             if (state.rememberCategoryForMerchant &&
                 state.transactionType != TransactionType.TRANSFER &&

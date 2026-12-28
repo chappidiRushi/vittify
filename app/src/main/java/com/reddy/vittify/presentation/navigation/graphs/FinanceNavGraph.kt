@@ -21,10 +21,12 @@ import com.reddy.vittify.presentation.navigation.Categories
 import com.reddy.vittify.presentation.navigation.CreateRule
 import com.reddy.vittify.presentation.navigation.DataSanitization
 import com.reddy.vittify.presentation.navigation.ManageAccounts
+import com.reddy.vittify.presentation.navigation.PeopleAndTags
 import com.reddy.vittify.presentation.navigation.Rules
 import com.reddy.vittify.presentation.navigation.Subscriptions
 import com.reddy.vittify.presentation.navigation.TransactionDetail
 import com.reddy.vittify.presentation.navigation.TransactionSettings
+import com.reddy.vittify.presentation.navigation.Transactions
 import com.reddy.vittify.presentation.navigation.UnrecognizedSms
 import com.reddy.vittify.presentation.navigation.safeNavigate
 import com.reddy.vittify.presentation.navigation.safePopBackStack
@@ -36,6 +38,8 @@ import com.reddy.vittify.presentation.ui.features.budgets.BudgetDetailScreen
 import com.reddy.vittify.presentation.ui.features.budgets.BudgetHistoryScreen
 import com.reddy.vittify.presentation.ui.features.budgets.BudgetsScreen
 import com.reddy.vittify.presentation.ui.features.categories.CategoriesScreen
+import com.reddy.vittify.presentation.ui.features.tags.TagsScreen
+import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.presentation.ui.features.settings.rules.CreateRuleScreen
 import com.reddy.vittify.presentation.ui.features.settings.rules.RulesScreen
 import com.reddy.vittify.presentation.ui.features.settings.rules.RulesViewModel
@@ -178,6 +182,24 @@ fun NavGraphBuilder.financeNavGraph(
     slideComposable<Categories> {
         CategoriesScreen(
             onNavigateBack = { navController.safePopBackStack() }
+        )
+    }
+
+    slideComposable<PeopleAndTags> { backStackEntry ->
+        val route = backStackEntry.toRoute<PeopleAndTags>()
+        val initialTab = runCatching { TagType.valueOf(route.initialTab) }.getOrDefault(TagType.PERSON)
+        TagsScreen(
+            initialTab = initialTab,
+            initialPersonId = route.personId,
+            onNavigateBack = { navController.safePopBackStack() },
+            onTagClick = { tag ->
+                navController.safeNavigate(
+                    Transactions(
+                        period = "ALL",
+                        tagId = tag.id
+                    )
+                )
+            }
         )
     }
 

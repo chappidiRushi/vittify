@@ -247,7 +247,8 @@ fun P2pPairCodeDialog(
     code: String,
     onCodeChange: (String) -> Unit,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    errorText: String? = null
 ) {
     val spacing = VittifyTheme.spacing
 
@@ -274,6 +275,7 @@ fun P2pPairCodeDialog(
                 value = code,
                 onValueChange = onCodeChange,
                 placeholder = placeholder,
+                errorText = errorText,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

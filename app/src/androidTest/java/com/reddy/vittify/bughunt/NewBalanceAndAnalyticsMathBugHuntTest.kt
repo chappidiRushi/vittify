@@ -96,6 +96,8 @@ class NewBalanceAndAnalyticsMathBugHuntTest {
     @Inject lateinit var inAppReviewManager: InAppReviewManager
     @Inject lateinit var unrecognizedSmsRepository: UnrecognizedSmsRepository
     @Inject lateinit var cloudSyncEngine: CloudSyncEngine
+    @Inject lateinit var tagRepository: com.reddy.vittify.data.repository.TagRepository
+    @Inject lateinit var personLedgerRepository: com.reddy.vittify.data.repository.PersonLedgerRepository
 
     private lateinit var context: Context
 
@@ -162,6 +164,8 @@ class NewBalanceAndAnalyticsMathBugHuntTest {
         currencyRepository = currencyRepository,
         currencyConversionService = currencyConversionService,
         p2pPreferences = p2pPreferences,
+        tagRepository = tagRepository,
+        personLedgerRepository = personLedgerRepository,
         savedStateHandle = SavedStateHandle(),
         context = context
     )
@@ -182,6 +186,7 @@ class NewBalanceAndAnalyticsMathBugHuntTest {
         budgetRepository = budgetRepository,
         cloudSyncEngine = cloudSyncEngine,
         p2pPreferences = p2pPreferences,
+        personLedgerRepository = personLedgerRepository,
         context = context
     )
 
@@ -409,7 +414,8 @@ class NewBalanceAndAnalyticsMathBugHuntTest {
             accountBalanceDao = database.accountBalanceDao(),
             currencyRepository = currencyRepository,
             currencyConversionService = currencyConversionService,
-            p2pPreferences = p2pPreferences
+            p2pPreferences = p2pPreferences,
+            tagRepository = tagRepository
         )
         vm.selectBudget(budgetId)
         waitUntil { vm.uiState.value.selectedBudget != null && vm.uiState.value.categoryLimitsWithSpending.isNotEmpty() }
@@ -439,7 +445,8 @@ class NewBalanceAndAnalyticsMathBugHuntTest {
             accountBalanceDao = database.accountBalanceDao(),
             currencyRepository = currencyRepository,
             currencyConversionService = currencyConversionService,
-            p2pPreferences = p2pPreferences
+            p2pPreferences = p2pPreferences,
+            tagRepository = tagRepository
         )
         vm.initNewBudget()
         waitUntil { vm.editBudgetState.value.currency.isNotBlank() }

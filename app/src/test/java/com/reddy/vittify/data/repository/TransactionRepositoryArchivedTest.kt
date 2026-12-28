@@ -262,6 +262,7 @@ class TransactionRepositoryArchivedTest {
         override suspend fun deleteZeroAmountTransactions(): Int = 0
         override suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int = 0
         override suspend fun unlinkTransactionsForAccount(accountId: String): Int = 0
+        override suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int = 0
         override suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int = 0
     }
 
@@ -282,6 +283,8 @@ class TransactionRepositoryArchivedTest {
 
     private class FakeAccountBalanceDao : AccountBalanceDao() {
         private val accounts = mutableListOf<AccountBalanceEntity>()
+
+        override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(accounts.find { it.id == id })
 
         override suspend fun insertAccount(account: AccountBalanceEntity): Long {
             accounts.removeAll { it.id == account.id || (it.bankName == account.bankName && it.accountLast4 == account.accountLast4) }
@@ -305,6 +308,9 @@ class TransactionRepositoryArchivedTest {
 
         override suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? =
             accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 }
+
+        override suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity? =
+            accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 && (it.ownerId == ownerId || it.ownerId.isBlank()) }
 
         override suspend fun getAccountLast4sEndingWith(bankName: String, suffix: String): List<String> =
             accounts.filter { it.bankName == bankName && it.accountLast4.endsWith(suffix) }.map { it.accountLast4 }

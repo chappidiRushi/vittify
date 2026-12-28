@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.graphics.toColorInt
 import androidx.compose.ui.graphics.Color
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
+import com.reddy.vittify.data.database.entity.BudgetType
 import com.reddy.vittify.data.repository.BudgetWithSpending
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
@@ -81,8 +82,25 @@ fun mapAccountToCardModel(
 
 fun mapBudgetToCardModel(budgetWithSpending: BudgetWithSpending): BudgetCardUiModel {
     val budget = budgetWithSpending.budget
-    val periodLabel = "${budgetWithSpending.daysRemaining}d left"
-    val tone = if (budgetWithSpending.isOverBudget) FinancialTone.EXPENSE else FinancialTone.NEUTRAL
+    val isSavings = budget.budgetType == BudgetType.SAVINGS
+    val scopeLabels = buildList {
+        budgetWithSpending.scopeCategories.forEach { add(it.categoryName) }
+        budgetWithSpending.scopeEventTags.forEach { add(it.name) }
+        budgetWithSpending.scopePeople.forEach { add(it.name) }
+    }
+    val suffix = when {
+        budgetWithSpending.hasEmptyScopeWarning -> " • Filters removed"
+        scopeLabels.isNotEmpty() -> " • ${scopeLabels.take(2).joinToString(", ")}${if (scopeLabels.size > 2) " +${scopeLabels.size - 2}" else ""}"
+        else -> ""
+    }
+    val periodLabel = "${budgetWithSpending.daysRemaining}d left$suffix"
+    val tone = when {
+        isSavings && budgetWithSpending.isOverBudget -> FinancialTone.INCOME
+        isSavings -> FinancialTone.NEUTRAL
+        budgetWithSpending.isOverBudget -> FinancialTone.EXPENSE
+        else -> FinancialTone.NEUTRAL
+    }
+    val remainingTone = if (isSavings) FinancialTone.INCOME else tone
     val accent = budget.color.takeIf { it.isNotBlank() }?.let { hex ->
         runCatching { Color(hex.toColorInt()) }.getOrNull()
     }
@@ -92,9 +110,10 @@ fun mapBudgetToCardModel(budgetWithSpending: BudgetWithSpending): BudgetCardUiMo
         periodLabel = periodLabel,
         spent = MoneyFormatter.format(budgetWithSpending.currentSpending, budget.currency, tone = tone),
         limit = MoneyFormatter.format(budget.amount, budget.currency),
-        remaining = MoneyFormatter.format(budgetWithSpending.remaining.abs(), budget.currency, tone = tone),
+        remaining = MoneyFormatter.format(budgetWithSpending.remaining.abs(), budget.currency, tone = remainingTone),
         progress = budgetWithSpending.percentUsed,
         isExceeded = budgetWithSpending.isOverBudget,
-        accentColor = accent
+        accentColor = accent,
+        isSavings = isSavings
     )
 }

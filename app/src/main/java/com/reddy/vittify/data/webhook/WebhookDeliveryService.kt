@@ -69,7 +69,10 @@ class WebhookDeliveryService internal constructor(
                 )
             }
 
-            if (attempt < 2 && lastError.retryable) {
+            if (!lastError.retryable) {
+                return lastError
+            }
+            if (attempt < 2) {
                 retryDelay(attempt)
             }
         }

@@ -1,9 +1,12 @@
 package com.reddy.vittify.presentation.ui.features.transactions
 
 import androidx.compose.runtime.Immutable
+import com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
+import com.reddy.vittify.data.database.entity.TagEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionItemEntity
+import com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode
 import com.reddy.vittify.presentation.common.core.MoneyDisplay
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
@@ -20,7 +23,9 @@ data class ReceiptSplitItemDisplay(
     val subcategory: String?,
     val iconSpec: VittifyIconSpec,
     val badgeTone: VittifyBadgeTone,
-    val money: MoneyDisplay
+    val money: MoneyDisplay,
+    val peopleNames: List<String> = emptyList(),
+    val tagNames: List<String> = emptyList()
 )
 
 @Immutable
@@ -78,5 +83,16 @@ data class TransactionDetailUiState(
     val formattedMinute: String = "",
     val isAm: Boolean = true,
     val formattedNextBillingDate: String? = null,
-    val receiptItems: ImmutableList<ReceiptSplitItemDisplay> = persistentListOf()
+    val receiptItems: ImmutableList<ReceiptSplitItemDisplay> = persistentListOf(),
+    val allTags: List<TagEntity> = emptyList(),
+    val assignedPeople: List<TagEntity> = emptyList(),
+    val assignedEventTags: List<TagEntity> = emptyList(),
+    val ledgerEntries: List<PersonLedgerEntryEntity> = emptyList(),
+    val editablePeopleIds: Set<Long> = emptySet(),
+    val editableEventTagIds: Set<Long> = emptySet(),
+    val editableDebtMode: DebtTrackingMode = DebtTrackingMode.NONE,
+    val editableSettleWithPersonId: Long? = null,
+    val editableItemPeopleIds: Map<Int, Set<Long>> = emptyMap(),
+    val editableItemEventTagIds: Map<Int, Set<Long>> = emptyMap(),
+    val editableItemDebtModes: Map<Int, DebtTrackingMode> = emptyMap()
 )

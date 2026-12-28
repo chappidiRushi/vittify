@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
@@ -168,6 +169,7 @@ fun SettingsScreen(
     targetSettingId: String? = null,
     onNavigateBack: () -> Unit = {},
     onNavigateToCategories: () -> Unit = {},
+    onNavigateToPeopleAndTags: () -> Unit = {},
     onNavigateToManageAccounts: () -> Unit = {},
     onNavigateToRules: () -> Unit = {},
     onNavigateToAppearance: () -> Unit = {},
@@ -312,6 +314,17 @@ fun SettingsScreen(
                 tone = VittifyBadgeTone.CYAN,
                 badgeShape = VittifyBadgeShape.Pentagon,
                 onClick = onNavigateToCategories
+            )
+        )
+        add(
+            SettingsHubRowModel(
+                id = "people_and_tags",
+                title = "People & Tags",
+                subtitle = "Track events, family spending & balances",
+                icon = Icons.Rounded.Group,
+                tone = VittifyBadgeTone.PURPLE,
+                badgeShape = VittifyBadgeShape.Clover,
+                onClick = onNavigateToPeopleAndTags
             )
         )
         add(

@@ -72,6 +72,15 @@ fun NavGraphBuilder.coreTabsNavGraph(
                         )
                     )
                 },
+                onNavigateToTagTransactions = { tagId, period, currency ->
+                    navController.safeNavigate(
+                        Transactions(
+                            period = period,
+                            currency = currency,
+                            tagId = tagId
+                        )
+                    )
+                },
                 animatedContentScope = this@bottomTabComposable
             )
         }
@@ -86,6 +95,7 @@ fun NavGraphBuilder.coreTabsNavGraph(
             initialPeriod = transactions.period,
             initialCurrency = transactions.currency,
             initialType = transactions.type,
+            initialTagId = transactions.tagId,
             focusSearch = transactions.focusSearch,
             onTransactionClick = { transactionId, key ->
                 navController.safeNavigate(TransactionDetail(transactionId, key))

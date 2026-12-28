@@ -50,6 +50,7 @@ data class P2pSyncUiState(
     val qrBitmap: Bitmap? = null,
     val showPairCodeDialog: Boolean = false,
     val pairingCodeInput: String = "",
+    val pairingCodeError: String? = null,
     val showRenameDialog: Boolean = false,
     val renameTargetDeviceId: String? = null,
     val renameTargetInitialName: String = "",
@@ -155,6 +156,7 @@ class P2pSyncViewModel @Inject constructor(
     fun toggleSync(enabled: Boolean) {
         if (!enabled) {
             syncEngine.stopSync()
+            p2pPreferences.setInitialDataSeeded(false)
             p2pPreferences.setSyncEnabled(false)
             _uiState.update { it.copy(isSyncEnabled = false) }
         } else if (_uiState.value.clusterId == null) {
@@ -207,15 +209,15 @@ class P2pSyncViewModel @Inject constructor(
     }
 
     fun showPairCodeDialog() {
-        _uiState.update { it.copy(showPairCodeDialog = true, pairingCodeInput = "") }
+        _uiState.update { it.copy(showPairCodeDialog = true, pairingCodeInput = "", pairingCodeError = null) }
     }
 
     fun dismissPairCodeDialog() {
-        _uiState.update { it.copy(showPairCodeDialog = false) }
+        _uiState.update { it.copy(showPairCodeDialog = false, pairingCodeError = null) }
     }
 
     fun updatePairingCodeInput(input: String) {
-        _uiState.update { it.copy(pairingCodeInput = input) }
+        _uiState.update { it.copy(pairingCodeInput = input, pairingCodeError = null) }
     }
 
     fun applyPairingInput(rawInput: String) {
@@ -225,15 +227,23 @@ class P2pSyncViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.Default) {
             when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
                 is P2pPairingParser.ParseResult.SelfPairingError -> {
-                    _uiState.update { it.copy(statusBanner = "Cannot pair with yourself") }
+                    _uiState.update {
+                        it.copy(
+                            pairingCodeError = "Cannot pair with yourself",
+                            statusBanner = if (it.showPairCodeDialog) null else "Cannot pair with yourself"
+                        )
+                    }
                 }
                 is P2pPairingParser.ParseResult.BlankInput -> Unit
-                is P2pPairingParser.ParseResult.Valid -> pairWithCluster(
-                    clusterId = result.clusterId,
-                    secretKeyBase64 = result.secretKeyBase64,
-                    partnerDeviceId = result.partnerDeviceId,
-                    partnerDeviceName = result.partnerDeviceName
-                )
+                is P2pPairingParser.ParseResult.Valid -> {
+                    p2pPreferences.setIsScannerDevice(true)
+                    pairWithCluster(
+                        clusterId = result.clusterId,
+                        secretKeyBase64 = result.secretKeyBase64,
+                        partnerDeviceId = result.partnerDeviceId,
+                        partnerDeviceName = result.partnerDeviceName
+                    )
+                }
             }
         }
     }
@@ -271,8 +281,13 @@ class P2pSyncViewModel @Inject constructor(
                 clusterId = clusterId,
                 secretKeyBase64 = secretKeyBase64,
                 showPairCodeDialog = false,
+                pairingCodeError = null,
                 showQrDialog = false,
-                statusBanner = "Successfully paired to sync group!"
+                statusBanner = if (!partnerDeviceId.isNullOrBlank()) {
+                    "Successfully paired to sync group!"
+                } else {
+                    "Joined sync group. Searching for devices..."
+                }
             )
         }
         syncEngine.restartSync()
@@ -338,17 +353,19 @@ class P2pSyncViewModel @Inject constructor(
     }
 
     fun unpairAndReset() {
-        syncEngine.stopSync()
-        p2pPreferences.clearPairingConfig()
-        _uiState.update {
-            it.copy(
-                isSyncEnabled = false,
-                clusterId = null,
-                secretKeyBase64 = null,
-                pairedDevices = persistentListOf(),
-                lastSyncTimestamp = 0L,
-                qrBitmap = null
-            )
+        viewModelScope.launch {
+            syncEngine.unpair(notifyPartner = true)
+            _uiState.update {
+                it.copy(
+                    isSyncEnabled = false,
+                    clusterId = null,
+                    secretKeyBase64 = null,
+                    pairedDevices = persistentListOf(),
+                    lastSyncTimestamp = 0L,
+                    qrBitmap = null,
+                    statusBanner = "Sync group reset and unpaired"
+                )
+            }
         }
     }
 }

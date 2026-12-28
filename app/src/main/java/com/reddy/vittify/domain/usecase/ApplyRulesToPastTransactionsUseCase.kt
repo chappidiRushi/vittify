@@ -4,6 +4,7 @@ import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.domain.model.rule.TransactionRule
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
+import com.reddy.vittify.domain.service.RuleTagApplier
 import com.reddy.vittify.domain.service.TransactionBalanceService
 import com.reddy.vittify.data.repository.TransactionRepository
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +22,7 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val ruleRepository: RuleRepository,
     private val ruleEngine: RuleEngine,
+    private val ruleTagApplier: RuleTagApplier,
     private val transactionBalanceService: TransactionBalanceService
 ) {
     /**
@@ -96,6 +98,7 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
                     if (ruleApplications.isNotEmpty()) {
                         transactionBalanceService.updateTransaction(transaction, updatedTransaction)
                         transactionRepository.updateTransaction(updatedTransaction)
+                        ruleTagApplier.applyTagModifications(transaction.id, ruleApplications, transaction.ownerId.ifBlank { null })
                         ruleRepository.saveRuleApplications(ruleApplications)
                         totalUpdated++
                     }

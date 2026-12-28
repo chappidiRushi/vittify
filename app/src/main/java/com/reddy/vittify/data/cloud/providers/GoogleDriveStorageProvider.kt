@@ -205,7 +205,8 @@ class GoogleDriveStorageProvider @Inject constructor(
             val folderPath = remotePath.substringBeforeLast("/", "")
             val fileName = remotePath.substringAfterLast("/")
             val parentId = if (folderPath.isNotEmpty()) {
-                getOrCreateFolderId(folderPath, token) ?: SPACE_APP_DATA
+                getOrCreateFolderId(folderPath, token)
+                    ?: return@withContext Result.failure(Exception("Could not find or create Google Drive folder $folderPath"))
             } else {
                 SPACE_APP_DATA
             }

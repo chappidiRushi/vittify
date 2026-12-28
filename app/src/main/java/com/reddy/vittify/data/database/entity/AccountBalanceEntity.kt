@@ -11,7 +11,7 @@ import java.time.LocalDateTime
 @Entity(
     tableName = "account_balances",
     indices = [
-        Index(value = ["bank_name", "account_last4"], unique = true)
+        Index(value = ["owner_id", "bank_name", "account_last4"], unique = true)
     ]
 )
 data class AccountBalanceEntity(

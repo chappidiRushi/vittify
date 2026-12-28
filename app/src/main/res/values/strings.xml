@@ -95,6 +95,7 @@
     <string name="expand">Expand</string>
     <string name="no_transactions_found">No transactions found</string>
     <string name="transactions_appear_here">Transactions for this account will appear here</string>
+    <string name="budget_transactions_appear_here">Transactions matching this budget will appear here</string>
     <string name="range_last_7_days">Last 7 Days</string>
     <string name="range_last_30_days">Last 30 Days</string>
     <string name="range_last_3_months">Last 3 Months</string>
@@ -241,6 +242,23 @@
     <string name="no_account">No Account</string>
     <string name="no_account_subtitle">Without account</string>
     <string name="accounts_selected_format">%1$d Accounts Selected</string>
+    <plurals name="accounts_selected_plurals">
+        <item quantity="one">%1$d Account Selected</item>
+        <item quantity="other">%1$d Accounts Selected</item>
+    </plurals>
+    <string name="invalid_date_range">End date must be on or after start date</string>
+    <string name="spending_breakdown">Spending Breakdown</string>
+    <string name="income_breakdown">Income Breakdown</string>
+    <string name="other_categories">Other</string>
+    <string name="saved_label">Saved</string>
+    <string name="spent_label">Spent</string>
+    <string name="goal_reached">Goal reached</string>
+    <string name="above_goal_by">Above goal by</string>
+    <string name="to_go">To go</string>
+    <string name="exceeded_by">Exceeded by</string>
+    <string name="of_limit_format">of %1$s</string>
+    <string name="budget_amount_positive_error">Budget amount must be greater than zero</string>
+    <string name="currency_rate_missing_notice">No exchange rate available for %1$s → %2$s. Review the amount before saving.</string>
     <string name="amount">Amount</string>
     <string name="color">Color</string>
     <string name="budget_name_optional">Budget Name (optional)</string>

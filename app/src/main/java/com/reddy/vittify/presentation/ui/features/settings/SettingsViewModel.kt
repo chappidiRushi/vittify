@@ -307,6 +307,10 @@ class SettingsViewModel @Inject constructor(
                 ruleRepository.deleteAllRules()
                 merchantMappingRepository.deleteAllMappings()
                 unrecognizedSmsRepository.deleteAll()
+                database.personLedgerDao().deleteAllEntries()
+                database.tagDao().deleteAllTransactionItemTags()
+                database.tagDao().deleteAllTransactionTags()
+                database.tagDao().deleteAllTags()
                 userPreferencesRepository.setSampleDataSeeded(false)
                 _uiState.update { it.copy(seedMessage = "All data deleted successfully") }
             } catch (e: Exception) {

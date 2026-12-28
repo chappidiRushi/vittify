@@ -1,7 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.budgets
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +31,7 @@ import androidx.compose.material.icons.rounded.Wallet
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.graphics.toColorInt
@@ -77,6 +78,7 @@ import com.reddy.vittify.presentation.ui.components.financial.resolveCategoryIco
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPickerSheet
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
@@ -96,8 +98,9 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
 import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
@@ -110,6 +113,7 @@ fun EditBudgetSheet(
     categories: List<CategoryEntity>,
     subcategoriesMap: Map<Long, List<SubcategoryEntity>> = emptyMap(),
     allAccounts: List<AccountBalanceEntity> = emptyList(),
+    allTags: List<com.reddy.vittify.data.database.entity.TagEntity> = emptyList(),
     onAmountChange: (BigDecimal) -> Unit,
     onNameChange: (String) -> Unit,
     onStartDateChange: (LocalDateTime) -> Unit,
@@ -121,6 +125,12 @@ fun EditBudgetSheet(
     onColorChange: (String) -> Unit,
     onAddCategoryLimit: (String, BigDecimal) -> Unit,
     onRemoveCategoryLimit: (String) -> Unit,
+    onScopeModeChange: (com.reddy.vittify.data.database.entity.BudgetScopeMode) -> Unit = {},
+    onNetReimbursementsChange: (Boolean) -> Unit = {},
+    onScopeCategoriesChange: (List<String>) -> Unit = {},
+    onScopeEventTagIdsChange: (Set<Long>) -> Unit = {},
+    onScopePersonTagIdsChange: (Set<Long>) -> Unit = {},
+    onQuickCreateTag: (String, com.reddy.vittify.data.database.entity.TagType, (com.reddy.vittify.data.database.entity.TagEntity) -> Unit) -> Unit = { _, _, _ -> },
     onSave: () -> Unit,
     onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -140,6 +150,12 @@ fun EditBudgetSheet(
     var pendingCategoryName by remember { mutableStateOf<String?>(null) }
     var showTypeInfoSheet by remember { mutableStateOf(false) }
     var showTrackInfoSheet by remember { mutableStateOf(false) }
+    var showScopeCategoriesSheet by remember { mutableStateOf(false) }
+    var showScopeTagsSheet by remember { mutableStateOf(false) }
+    var showScopePeopleSheet by remember { mutableStateOf(false) }
+
+    val peopleOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON } }
+    val eventTagOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG } }
 
     val fallbackColor = VittifyTheme.colors.income
     val parsedColor = remember(budgetState.color, fallbackColor) {
@@ -166,15 +182,32 @@ fun EditBudgetSheet(
     }
 
     if (showEndDatePicker) {
+        val minEndDateMillis = budgetState.startDate.toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+        val initialEndMillis = budgetState.endDate.toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+            .coerceAtLeast(minEndDateMillis)
+        val selectableDates = remember(minEndDateMillis) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    return utcTimeMillis >= minEndDateMillis
+                }
+            }
+        }
         val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = budgetState.endDate.toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+            initialSelectedDateMillis = initialEndMillis,
+            selectableDates = selectableDates
         )
         VittifyDatePickerDialog(
             state = datePickerState,
             onDismiss = { showEndDatePicker = false },
             onConfirm = {
                 datePickerState.selectedDateMillis?.let {
-                    onEndDateChange(Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate().atTime(java.time.LocalTime.MAX))
+                    onEndDateChange(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().atTime(java.time.LocalTime.MAX))
                 }
                 showEndDatePicker = false
             }
@@ -255,6 +288,7 @@ fun EditBudgetSheet(
             currencySymbol = currencySymbol,
             onDone = { value ->
                 onAmountChange(value.toBigDecimalOrNull() ?: BigDecimal.ZERO)
+                showNumberPad = false
             },
             onDismissRequest = { showNumberPad = false }
         )
@@ -273,6 +307,7 @@ fun EditBudgetSheet(
                 if (amount > BigDecimal.ZERO) {
                     onAddCategoryLimit(categoryName, amount)
                 }
+                showNumberPad = false
                 editingCategoryLimit = null
                 pendingCategoryName = null
             },
@@ -285,19 +320,20 @@ fun EditBudgetSheet(
     }
 
     if (showCategorySheet) {
-        val expenseCategories = remember(categories, context) {
-            categories.filter { !it.isIncome }.map { cat ->
+        val isSavings = budgetState.budgetType == BudgetType.SAVINGS
+        val filteredCategories = remember(categories, context, isSavings) {
+            categories.filter { if (isSavings) it.isIncome else !it.isIncome }.map { cat ->
                 VittifySelectionOption(
                     key = cat.name,
                     title = cat.name,
                     iconSpec = resolveCategoryIconSpec(context, cat.iconName, cat.iconResId, Icons.Rounded.Category),
-                    badgeTone = VittifyBadgeTone.ORANGE
+                    badgeTone = if (isSavings) VittifyBadgeTone.GREEN else VittifyBadgeTone.ORANGE
                 )
             }.toImmutableList()
         }
         VittifySelectionBottomSheet(
             title = stringResource(R.string.category),
-            options = expenseCategories,
+            options = filteredCategories,
             selectedKeys = persistentSetOf(),
             onSingleSelect = { categoryName ->
                 showCategorySheet = false
@@ -374,20 +410,43 @@ fun EditBudgetSheet(
         )
     }
 
-    val daysCount = remember(budgetState.startDate, budgetState.endDate) {
-        (ChronoUnit.DAYS.between(budgetState.startDate.toLocalDate(), budgetState.endDate.toLocalDate()) + 1L).coerceAtLeast(1L)
+    val isSavingsBudget = budgetState.budgetType == BudgetType.SAVINGS
+    val daysRemaining = remember(budgetState.startDate, budgetState.endDate) {
+        val today = LocalDate.now()
+        val start = budgetState.startDate.toLocalDate()
+        val end = budgetState.endDate.toLocalDate()
+        when {
+            end.isBefore(start) -> 0L
+            today.isBefore(start) -> ChronoUnit.DAYS.between(start, end) + 1L
+            today.isAfter(end) -> 0L
+            else -> (ChronoUnit.DAYS.between(today, end) + 1L).coerceAtLeast(0L)
+        }
     }
-    val previewCardModel = remember(budgetState, parsedColor, daysCount) {
+    val previewCardModel = remember(budgetState, parsedColor, daysRemaining, isSavingsBudget) {
+        val spent = budgetState.currentSpending
+        val remaining = budgetState.amount - spent
+        val isExceeded = spent > budgetState.amount
+        val progress = if (budgetState.amount > BigDecimal.ZERO) {
+            (spent.toFloat() / budgetState.amount.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+        val spentTone = when {
+            isSavingsBudget && isExceeded -> FinancialTone.INCOME
+            isSavingsBudget -> FinancialTone.NEUTRAL
+            isExceeded -> FinancialTone.EXPENSE
+            else -> FinancialTone.NEUTRAL
+        }
+        val remainingTone = if (isSavingsBudget) FinancialTone.INCOME else spentTone
         BudgetCardUiModel(
             id = budgetState.budgetId ?: 0L,
             name = budgetState.name.ifBlank { budgetState.getDefaultName() },
-            periodLabel = "${daysCount}d left",
-            spent = MoneyFormatter.format(BigDecimal.ZERO, budgetState.currency, FinancialTone.NEUTRAL),
+            periodLabel = "${daysRemaining}d left",
+            spent = MoneyFormatter.format(spent, budgetState.currency, spentTone),
             limit = MoneyFormatter.format(budgetState.amount, budgetState.currency),
-            remaining = MoneyFormatter.format(budgetState.amount, budgetState.currency, FinancialTone.INCOME),
-            progress = 0f,
-            isExceeded = false,
-            accentColor = parsedColor
+            remaining = MoneyFormatter.format(remaining.abs(), budgetState.currency, remainingTone),
+            progress = progress,
+            isExceeded = isExceeded,
+            accentColor = parsedColor,
+            isSavings = isSavingsBudget
         )
     }
 
@@ -436,6 +495,7 @@ fun EditBudgetSheet(
                 placeholder = stringResource(R.string.starts),
                 leadingIcon = Icons.Rounded.CalendarToday,
                 isRequired = true,
+                compact = true,
                 onClick = { showStartDatePicker = true },
                 modifier = Modifier.weight(1f)
             )
@@ -446,6 +506,8 @@ fun EditBudgetSheet(
                 leadingIcon = Icons.Rounded.CalendarToday,
                 enabled = budgetState.periodType == BudgetPeriod.CUSTOM,
                 isRequired = budgetState.periodType == BudgetPeriod.CUSTOM,
+                compact = true,
+                errorText = if (budgetState.hasInvalidDateRange) stringResource(R.string.invalid_date_range) else null,
                 onClick = { showEndDatePicker = true },
                 modifier = Modifier.weight(1f)
             )
@@ -494,53 +556,123 @@ fun EditBudgetSheet(
         VittifyPickerField(
             label = stringResource(R.string.accounts),
             value = if (budgetState.accountIds.isEmpty()) stringResource(R.string.all_accounts)
-            else stringResource(R.string.accounts_selected_format, budgetState.accountIds.size),
+            else pluralStringResource(R.plurals.accounts_selected_plurals, budgetState.accountIds.size, budgetState.accountIds.size),
             placeholder = stringResource(R.string.all_accounts),
             leadingIcon = Icons.Rounded.AccountBalance,
             onClick = { showAccountSheet = true }
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(spacing.compact),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            VittifyPickerField(
-                label = stringResource(R.string.amount),
-                value = CurrencyFormatter.formatCurrency(budgetState.amount, budgetState.currency),
-                placeholder = stringResource(R.string.set_budget_amount),
-                leadingIcon = Icons.Rounded.Wallet,
-                isRequired = true,
-                onClick = {
-                    editingCategoryLimit = null
-                    pendingCategoryName = null
-                    showNumberPad = true
-                },
-                modifier = Modifier.weight(1f)
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+            VittifySectionHeader(title = "Scope")
+            VittifySegmentedSwitcher(
+                options = persistentListOf(
+                    VittifySwitcherOption(com.reddy.vittify.data.database.entity.BudgetScopeMode.ALL, "All transactions"),
+                    VittifySwitcherOption(com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED, "Filtered")
+                ),
+                selected = budgetState.scopeMode,
+                onSelect = onScopeModeChange
             )
-            VittifyPlatter(
-                modifier = Modifier.clickable { showColorPicker = true },
-                shape = VittifyTheme.shapes.input,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentPadding = PaddingValues(horizontal = spacing.compact, vertical = spacing.compact),
-                onClick = { showColorPicker = true }
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(sizes.iconLg)
-                            .clip(VittifyTheme.shapes.pill)
-                            .background(parsedColor)
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = stringResource(R.string.color),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+            if (budgetState.scopeMode == com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED) {
+                VittifyPickerField(
+                    label = "Categories",
+                    value = if (budgetState.scopeCategories.isEmpty()) null else budgetState.scopeCategories.joinToString(", "),
+                    placeholder = "Any category",
+                    leadingIcon = Icons.Rounded.Category,
+                    onClick = { showScopeCategoriesSheet = true }
+                )
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                    allTags = eventTagOptions,
+                    selectedIds = budgetState.scopeEventTagIds,
+                    placeholder = "Any tag (e.g. Pregnancy)",
+                    onClick = { showScopeTagsSheet = true }
+                )
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                    allTags = peopleOptions,
+                    selectedIds = budgetState.scopePersonTagIds,
+                    placeholder = "Any person (e.g. Mom, Wife)",
+                    onClick = { showScopePeopleSheet = true }
+                )
+                val catPart = budgetState.scopeCategories.takeIf { it.isNotEmpty() }?.let { "in ${it.joinToString(" or ")}" }
+                val tagNames = eventTagOptions.filter { it.id in budgetState.scopeEventTagIds }.map { it.name }
+                val peopleNames = peopleOptions.filter { it.id in budgetState.scopePersonTagIds }.map { it.name }
+                val tagPart = tagNames.takeIf { it.isNotEmpty() }?.let { "tagged ${it.joinToString(" or ")}" }
+                val personPart = peopleNames.takeIf { it.isNotEmpty() }?.let { "for ${it.joinToString(" or ")}" }
+                val parts = listOfNotNull(catPart, tagPart, personPart)
+                val summary = if (parts.isEmpty()) {
+                    "Pick at least one category, tag, or person. Empty filtered budgets track nothing."
+                } else {
+                    "Counts matching transactions ${parts.joinToString(" and ")}."
+                }
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (parts.isEmpty()) VittifyTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = spacing.micro)
+                )
+                if (budgetState.budgetType == BudgetType.EXPENSE && (budgetState.scopePersonTagIds.isNotEmpty() || budgetState.scopeEventTagIds.isNotEmpty())) {
+                    com.reddy.vittify.presentation.ui.components.buttons.VittifyChip(
+                        label = if (budgetState.netReimbursements) "Subtracting repayments (Net)" else "Subtract repayments",
+                        variant = com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant.Filter,
+                        selected = budgetState.netReimbursements,
+                        onClick = { onNetReimbursementsChange(!budgetState.netReimbursements) }
                     )
                 }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact),
+                verticalAlignment = Alignment.Top
+            ) {
+                VittifyPickerField(
+                    label = stringResource(R.string.amount),
+                    value = CurrencyFormatter.formatCurrency(budgetState.amount, budgetState.currency),
+                    placeholder = stringResource(R.string.set_budget_amount),
+                    leadingIcon = Icons.Rounded.Wallet,
+                    isRequired = true,
+                    onClick = {
+                        editingCategoryLimit = null
+                        pendingCategoryName = null
+                        showNumberPad = true
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                VittifySurface(
+                    shape = VittifyTheme.shapes.input,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    onClick = { showColorPicker = true },
+                    modifier = Modifier.height(sizes.inputHeight)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = spacing.standard),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.iconLg)
+                                .clip(VittifyTheme.shapes.pill)
+                                .background(parsedColor)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.Palette,
+                            contentDescription = stringResource(R.string.color),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            budgetState.missingRatePair?.let { (from, to) ->
+                Text(
+                    text = stringResource(R.string.currency_rate_missing_notice, from, to),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VittifyTheme.colors.warning,
+                    modifier = Modifier.padding(horizontal = spacing.micro)
+                )
             }
         }
 
@@ -632,7 +764,7 @@ fun EditBudgetSheet(
             VittifyButton(
                 text = if (budgetState.isNewBudget) stringResource(R.string.create_budget) else stringResource(R.string.save_changes),
                 onClick = onSave,
-                state = if (budgetState.amount > BigDecimal.ZERO) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                state = if (budgetState.amount > BigDecimal.ZERO && !budgetState.hasInvalidDateRange) VittifyButtonState.Default else VittifyButtonState.Disabled,
                 variant = VittifyButtonVariant.Primary,
                 size = VittifyButtonSize.Large,
                 modifier = Modifier.weight(1f)
@@ -640,5 +772,58 @@ fun EditBudgetSheet(
         }
 
         Spacer(modifier = Modifier.height(spacing.standard))
+    }
+
+    if (showScopeCategoriesSheet) {
+        val isSavings = budgetState.budgetType == BudgetType.SAVINGS
+        val options = remember(categories, context, isSavings) {
+            categories.filter { if (isSavings) it.isIncome else !it.isIncome }.map { cat ->
+                VittifySelectionOption(
+                    key = cat.name,
+                    title = cat.name,
+                    iconSpec = resolveCategoryIconSpec(context, cat.iconName, cat.iconResId, Icons.Rounded.Category),
+                    badgeTone = if (isSavings) VittifyBadgeTone.GREEN else VittifyBadgeTone.ORANGE
+                )
+            }.toImmutableList()
+        }
+        VittifySelectionBottomSheet(
+            title = "Filter categories",
+            options = options,
+            selectedKeys = budgetState.scopeCategories.toImmutableSet(),
+            multiSelect = true,
+            noneOptionLabel = "Any category",
+            onNoneSelected = {
+                onScopeCategoriesChange(emptyList())
+                showScopeCategoriesSheet = false
+            },
+            applyButtonLabel = stringResource(R.string.done),
+            onMultiSelectApply = { selected ->
+                onScopeCategoriesChange(selected.toList())
+                showScopeCategoriesSheet = false
+            },
+            onDismiss = { showScopeCategoriesSheet = false }
+        )
+    }
+
+    if (showScopeTagsSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            options = eventTagOptions,
+            selectedIds = budgetState.scopeEventTagIds,
+            onApply = onScopeEventTagIdsChange,
+            onQuickCreate = { n, cb -> onQuickCreateTag(n, com.reddy.vittify.data.database.entity.TagType.TAG, cb) },
+            onDismiss = { showScopeTagsSheet = false }
+        )
+    }
+
+    if (showScopePeopleSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            options = peopleOptions,
+            selectedIds = budgetState.scopePersonTagIds,
+            onApply = onScopePersonTagIdsChange,
+            onQuickCreate = { n, cb -> onQuickCreateTag(n, com.reddy.vittify.data.database.entity.TagType.PERSON, cb) },
+            onDismiss = { showScopePeopleSheet = false }
+        )
     }
 }

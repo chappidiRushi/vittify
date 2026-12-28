@@ -3,6 +3,8 @@ package com.reddy.vittify.data.database.dao
 import androidx.room.*
 import com.reddy.vittify.data.database.entity.BudgetCategoryLimitEntity
 import com.reddy.vittify.data.database.entity.BudgetEntity
+import com.reddy.vittify.data.database.entity.BudgetScopeCategoryEntity
+import com.reddy.vittify.data.database.entity.BudgetTagEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -81,4 +83,42 @@ interface BudgetDao {
 
     @Query("UPDATE budgets SET owner_id = :newOwnerId WHERE owner_id = :oldOwnerId")
     suspend fun updateOwnerIdForOwner(oldOwnerId: String, newOwnerId: String): Int
+
+    // Budget scope tag operations
+    @Query("SELECT * FROM budget_tags")
+    fun getAllBudgetTags(): Flow<List<BudgetTagEntity>>
+
+    @Query("SELECT * FROM budget_tags")
+    suspend fun getAllBudgetTagsSync(): List<BudgetTagEntity>
+
+    @Query("SELECT tag_id FROM budget_tags WHERE budget_id = :budgetId")
+    suspend fun getTagIdsForBudgetSync(budgetId: Long): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertBudgetTags(refs: List<BudgetTagEntity>)
+
+    @Query("DELETE FROM budget_tags WHERE budget_id = :budgetId")
+    suspend fun deleteBudgetTagsForBudget(budgetId: Long)
+
+    @Query("DELETE FROM budget_tags")
+    suspend fun deleteAllBudgetTags()
+
+    // Budget scope category operations
+    @Query("SELECT * FROM budget_scope_categories")
+    fun getAllScopeCategories(): Flow<List<BudgetScopeCategoryEntity>>
+
+    @Query("SELECT * FROM budget_scope_categories")
+    suspend fun getAllScopeCategoriesSync(): List<BudgetScopeCategoryEntity>
+
+    @Query("SELECT * FROM budget_scope_categories WHERE budget_id = :budgetId")
+    suspend fun getScopeCategoriesForBudgetSync(budgetId: Long): List<BudgetScopeCategoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertScopeCategories(categories: List<BudgetScopeCategoryEntity>)
+
+    @Query("DELETE FROM budget_scope_categories WHERE budget_id = :budgetId")
+    suspend fun deleteScopeCategoriesForBudget(budgetId: Long)
+
+    @Query("DELETE FROM budget_scope_categories")
+    suspend fun deleteAllScopeCategories()
 }
