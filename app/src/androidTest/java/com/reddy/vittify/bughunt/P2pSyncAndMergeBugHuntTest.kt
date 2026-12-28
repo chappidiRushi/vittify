@@ -456,4 +456,209 @@ class P2pSyncAndMergeBugHuntTest {
         val selfUri = P2pPairingParser.buildPairingUri("vittify-other", "dev-me", "Same Phone")
         assertTrue(P2pPairingParser.parse(selfUri, "vittify-mine", "dev-me", cryptoEngine) is P2pPairingParser.ParseResult.SelfPairingError)
     }
+
+    @Test
+    fun ownerScopedCardAndAccountRepos_doNotHijackPartnerRecords() = runBlocking {
+        val partnerAccId = db.accountBalanceDao().insertBalance(
+            AccountBalanceEntity(
+                id = "acc-partner-hdfc",
+                bankName = "HDFC",
+                accountLast4 = "4321",
+                balance = BigDecimal("77777.00"),
+                timestamp = t0,
+                ownerId = partnerId,
+                updatedAt = t0
+            )
+        )
+        assertTrue(partnerAccId > 0)
+        db.cardDao().insertCard(
+            CardEntity(
+                cardLast4 = "4321",
+                cardType = CardType.CREDIT,
+                bankName = "HDFC",
+                nickname = "Partner HDFC",
+                ownerId = partnerId,
+                updatedAt = t0
+            )
+        )
+
+        val lazyPrefs = dagger.Lazy<P2pSyncPreferencesRepository> { prefs }
+        val cardRepo = com.reddy.vittify.data.repository.CardRepository(
+            cardDao = db.cardDao(),
+            p2pPreferences = lazyPrefs
+        )
+        val accountRepo = com.reddy.vittify.data.repository.AccountBalanceRepository(
+            accountBalanceDao = db.accountBalanceDao(),
+            context = context,
+            cardDao = db.cardDao(),
+            p2pPreferences = lazyPrefs
+        )
+
+        val localCard = cardRepo.findOrCreateCard("4321", "HDFC", isCredit = true)
+        assertEquals(myId, localCard.ownerId)
+        assertEquals(2, db.cardDao().getAllCards().first().size)
+
+        accountRepo.insertBalanceFromTransaction(
+            bankName = "HDFC",
+            accountLast4 = "4321",
+            balance = BigDecimal("1234.00"),
+            timestamp = t0.plusMinutes(5),
+            transactionId = null,
+            isCreditCard = false
+        )
+        val localAccId = accountRepo.insertTransactionBalance(
+            bankName = "HDFC",
+            accountLast4 = "4321",
+            amount = BigDecimal("50"),
+            transactionType = TransactionType.EXPENSE,
+            explicitBalance = null,
+            timestamp = t0.plusMinutes(10),
+            transactionId = null,
+            creditLimit = null,
+            isCreditCard = false,
+            smsSource = null,
+            currency = "INR"
+        )
+        accountRepo.insertBalanceUpdate(
+            bankName = "HDFC",
+            accountLast4 = "4321",
+            balance = BigDecimal("5000.00"),
+            timestamp = t0.plusMinutes(15)
+        )
+
+        val allAccounts = db.accountBalanceDao().getAllBalances().first()
+        assertEquals(2, allAccounts.size)
+        val partnerAcc = db.accountBalanceDao().getBalanceById("acc-partner-hdfc")!!
+        assertEquals(partnerId, partnerAcc.ownerId)
+        assertEquals(0, BigDecimal("77777.00").compareTo(partnerAcc.balance))
+        val myAcc = db.accountBalanceDao().getBalanceById(localAccId)!!
+        assertEquals(myId, myAcc.ownerId)
+        assertEquals(0, BigDecimal("5000.00").compareTo(myAcc.balance))
+    }
+
+    @Test
+    fun largeBatch250TransactionsWithSplitsAndReplay_isIdempotent() = runBlocking {
+        val changes = mutableListOf<SyncChangePayload>()
+        val tagKey = TagNaturalKey(partnerId, TagType.TAG, "stress")
+        changes += SyncChangePayload(
+            SyncChangeEntity.TYPE_TAG, "t-stress", SyncChangeEntity.OP_INSERT,
+            serializer.toJson(TagSyncPayload(partnerId, "Stress", "stress", TagType.TAG, "#0088FF", "", false, t0)),
+            1L, partnerId, 1L
+        )
+        for (i in 1..250) {
+            val uuid = "stress-tx-$i"
+            val tx = TransactionEntity(
+                amount = BigDecimal(i * 10),
+                merchantName = "Merchant $i",
+                category = "Food",
+                transactionType = TransactionType.EXPENSE,
+                dateTime = t0.plusMinutes(i.toLong()),
+                uuid = uuid,
+                ownerId = partnerId,
+                createdAt = t0,
+                updatedAt = t0
+            )
+            changes += SyncChangePayload(SyncChangeEntity.TYPE_TRANSACTION, uuid, SyncChangeEntity.OP_INSERT, serializer.toJson(tx), i.toLong(), partnerId, (100 + i).toLong())
+            if (i % 5 == 0) {
+                changes += SyncChangePayload(
+                    SyncChangeEntity.TYPE_TRANSACTION_ITEMS, uuid, SyncChangeEntity.OP_UPDATE,
+                    serializer.toJson(TransactionItemsSyncPayload(uuid, listOf(
+                        TransactionItemSyncItem("Part A", BigDecimal(i * 6), "Food"),
+                        TransactionItemSyncItem("Part B", BigDecimal(i * 4), "Shopping")
+                    ))),
+                    i.toLong(), partnerId, (1000 + i).toLong()
+                )
+                changes += SyncChangePayload(
+                    SyncChangeEntity.TYPE_TRANSACTION_TAGS, uuid, SyncChangeEntity.OP_UPDATE,
+                    serializer.toJson(TransactionTagsSyncPayload(uuid, listOf(tagKey), listOf(
+                        TransactionItemTagSyncGroup(0, "Part A", BigDecimal(i * 6), listOf(tagKey))
+                    ))),
+                    i.toLong(), partnerId, (2000 + i).toLong()
+                )
+            }
+        }
+
+        // Reverse order to stress dependency sorting across 351 records
+        val firstRun = mergeEngine.applyRemoteChangesDetailed(changes.reversed())
+        assertTrue(firstRun.failedChangeIds.isEmpty())
+        assertEquals(250, db.transactionDao().getAllTransactionsIncludingDeleted().first().size)
+        assertEquals(100, db.transactionItemDao().getAllItemsSync().size)
+        assertEquals(50, db.tagDao().getAllTransactionItemTagsSync().size)
+
+        // Replay entire batch; counts must remain identical
+        val replay = mergeEngine.applyRemoteChangesDetailed(changes)
+        assertTrue(replay.failedChangeIds.isEmpty())
+        assertEquals(250, db.transactionDao().getAllTransactionsIncludingDeleted().first().size)
+        assertEquals(100, db.transactionItemDao().getAllItemsSync().size)
+        assertEquals(50, db.tagDao().getAllTransactionItemTagsSync().size)
+    }
+
+    @Test
+    fun deletePartnerData_removesAllPartnerTablesAndPreservesLocalAndBlankOwner() = runBlocking {
+        // Seed local + blank + partner data
+        val localTx = db.transactionDao().insertTransaction(
+            TransactionEntity(amount = BigDecimal("10"), merchantName = "Mine", category = "Food", transactionType = TransactionType.EXPENSE, dateTime = t0, uuid = "tx-mine", ownerId = myId)
+        )
+        val blankTx = db.transactionDao().insertTransaction(
+            TransactionEntity(amount = BigDecimal("20"), merchantName = "Legacy", category = "Food", transactionType = TransactionType.EXPENSE, dateTime = t0, uuid = "tx-blank", ownerId = "")
+        )
+        val partnerTx = db.transactionDao().insertTransaction(
+            TransactionEntity(amount = BigDecimal("30"), merchantName = "Partner", category = "Food", transactionType = TransactionType.EXPENSE, dateTime = t0, uuid = "tx-partner", ownerId = partnerId)
+        )
+        db.transactionItemDao().insertItem(TransactionItemEntity(transactionId = partnerTx, name = "PItem", amount = BigDecimal("30"), category = "Food"))
+        val myTag = db.tagDao().insertTag(TagEntity(name = "MineTag", normalizedName = "minetag", type = TagType.PERSON, ownerId = myId))
+        val pTag = db.tagDao().insertTag(TagEntity(name = "PartnerTag", normalizedName = "partnertag", type = TagType.PERSON, ownerId = partnerId))
+        db.personLedgerDao().insertEntry(PersonLedgerEntryEntity(uuid = "led-m", personTagId = myTag, transactionId = localTx, direction = LedgerDirection.LENT, amount = BigDecimal("10"), currency = "INR", dateTime = t0, ownerId = myId))
+        db.personLedgerDao().insertEntry(PersonLedgerEntryEntity(uuid = "led-p", personTagId = pTag, transactionId = partnerTx, direction = LedgerDirection.LENT, amount = BigDecimal("30"), currency = "INR", dateTime = t0, ownerId = partnerId))
+        db.accountBalanceDao().insertBalance(AccountBalanceEntity(id = "a-m", bankName = "HDFC", accountLast4 = "1111", balance = BigDecimal("100"), timestamp = t0, ownerId = myId))
+        db.accountBalanceDao().insertBalance(AccountBalanceEntity(id = "a-p", bankName = "HDFC", accountLast4 = "1111", balance = BigDecimal("200"), timestamp = t0, ownerId = partnerId))
+        db.cardDao().insertCard(CardEntity(cardLast4 = "1111", cardType = CardType.CREDIT, bankName = "HDFC", ownerId = myId))
+        db.cardDao().insertCard(CardEntity(cardLast4 = "1111", cardType = CardType.CREDIT, bankName = "HDFC", ownerId = partnerId))
+        db.budgetDao().insertBudget(BudgetEntity(name = "MineB", amount = BigDecimal("500"), year = 2026, month = 12, ownerId = myId))
+        db.budgetDao().insertBudget(BudgetEntity(name = "PartnerB", amount = BigDecimal("600"), year = 2026, month = 12, ownerId = partnerId))
+        db.subscriptionDao().insertSubscription(SubscriptionEntity(merchantName = "S1", amount = BigDecimal("99"), nextPaymentDate = null, ownerId = myId))
+        db.subscriptionDao().insertSubscription(SubscriptionEntity(merchantName = "S2", amount = BigDecimal("99"), nextPaymentDate = null, ownerId = partnerId))
+
+        // Execute the exact partner deletion queries P2pSyncEngine.deletePartnerData runs
+        db.transactionDao().deletePartnerTransactions(partnerId, myId)
+        db.accountBalanceDao().deletePartnerBalances(partnerId, myId)
+        db.cardDao().deletePartnerCards(partnerId, myId)
+        db.budgetDao().deletePartnerBudgetCategoryLimits(partnerId, myId)
+        db.budgetDao().deletePartnerBudgets(partnerId, myId)
+        db.personLedgerDao().deletePartnerEntries(partnerId, myId)
+        db.tagDao().deletePartnerTags(partnerId, myId)
+        db.subscriptionDao().deletePartnerSubscriptions(partnerId, myId)
+
+        assertEquals(2, db.transactionDao().getAllTransactionsIncludingDeleted().first().size)
+        assertNotNull(db.transactionDao().getTransactionById(localTx))
+        assertNotNull(db.transactionDao().getTransactionById(blankTx))
+        assertEquals(0, db.transactionItemDao().getAllItemsSync().size)
+        assertEquals(1, db.tagDao().getAllTagsSync().size)
+        assertEquals(1, db.personLedgerDao().getAllEntriesSync().size)
+        assertEquals(1, db.accountBalanceDao().getAllBalances().first().size)
+        assertEquals(1, db.cardDao().getAllCards().first().size)
+        assertEquals(1, db.budgetDao().getAllBudgets().first().size)
+        assertEquals(1, db.subscriptionDao().getAllSubscriptions().first().size)
+    }
+
+    @Test
+    fun cryptoEngine_randomIvAndTamperRejection() {
+        val key = cryptoEngine.deriveKey("vittify-brute-secret")
+        val pt = "Sensitive transaction ₹99,999.99".toByteArray()
+        val c1 = cryptoEngine.encrypt(pt, key)
+        val c2 = cryptoEngine.encrypt(pt, key)
+        assertFalse("Each encryption must use a fresh random IV", c1.contentEquals(c2))
+        assertEquals(String(pt), String(cryptoEngine.decrypt(c1, key)))
+        assertEquals(String(pt), String(cryptoEngine.decrypt(c2, key)))
+
+        val bad = c1.clone()
+        bad[bad.lastIndex] = (bad.last().toInt() xor 0x01).toByte()
+        var threw = false
+        try {
+            cryptoEngine.decrypt(bad, key)
+        } catch (_: Exception) {
+            threw = true
+        }
+        assertTrue("Tampered ciphertext must fail authentication", threw)
+    }
 }

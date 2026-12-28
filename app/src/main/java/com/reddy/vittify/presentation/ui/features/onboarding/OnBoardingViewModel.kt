@@ -645,7 +645,6 @@ class OnBoardingViewModel @Inject constructor(
         val scanner = QrCodeScanner(context)
         scanner.scan(
             onSuccess = { result ->
-                p2pPreferences.setIsScannerDevice(true)
                 applyPairingInput(result)
             },
             onFailure = { e ->
@@ -659,16 +658,18 @@ class OnBoardingViewModel @Inject constructor(
         val ownCluster = _uiState.value.clusterId ?: p2pPreferences.getClusterId()
         val ownDeviceId = p2pPreferences.getDeviceId()
 
-        p2pPreferences.setIsScannerDevice(true)
         when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
             is P2pPairingParser.ParseResult.SelfPairingError -> showToast("Cannot pair with yourself")
             is P2pPairingParser.ParseResult.BlankInput -> Unit
-            is P2pPairingParser.ParseResult.Valid -> pairWithCluster(
-                clusterId = result.clusterId,
-                secretKeyBase64 = result.secretKeyBase64,
-                partnerDeviceId = result.partnerDeviceId,
-                partnerDeviceName = result.partnerDeviceName
-            )
+            is P2pPairingParser.ParseResult.Valid -> {
+                p2pPreferences.setIsScannerDevice(true)
+                pairWithCluster(
+                    clusterId = result.clusterId,
+                    secretKeyBase64 = result.secretKeyBase64,
+                    partnerDeviceId = result.partnerDeviceId,
+                    partnerDeviceName = result.partnerDeviceName
+                )
+            }
         }
     }
 

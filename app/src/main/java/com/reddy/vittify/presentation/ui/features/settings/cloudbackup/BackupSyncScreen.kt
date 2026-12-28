@@ -565,6 +565,7 @@ fun BackupSyncScreen(
                     value = restorePassphraseInput,
                     onValueChange = { restorePassphraseInput = it },
                     label = stringResource(R.string.passphrase),
+                    errorText = uiState.restorePassphraseError,
                     isRequired = true,
                     visualTransformation = PasswordVisualTransformation(),
                     leadingIcon = Icons.Rounded.Lock

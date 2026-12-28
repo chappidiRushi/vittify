@@ -375,6 +375,9 @@ class AccountBalanceRepositoryTest {
 
         override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(accounts.find { it.id == id })
 
+        override suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity? =
+            accounts.firstOrNull { it.bankName == bankName && it.accountLast4 == accountLast4 && (it.ownerId == ownerId || it.ownerId.isBlank()) }
+
         init {
             latestBalances.values.forEach { seedBalance(it) }
         }

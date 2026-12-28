@@ -125,6 +125,7 @@ class RuleEngineTagActionsTest {
         override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(null)
         override suspend fun getBalanceById(id: String): AccountBalanceEntity? = null
         override suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? = null
+        override suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity? = null
         override suspend fun getAccountLast4sEndingWith(bankName: String, suffix: String): List<String> = emptyList()
         override suspend fun getLatestBalanceOnOrBefore(bankName: String, accountLast4: String, timestamp: LocalDateTime): AccountBalanceEntity? = null
         override fun getLatestBalanceFlow(bankName: String, accountLast4: String): Flow<AccountBalanceEntity?> = flowOf(null)

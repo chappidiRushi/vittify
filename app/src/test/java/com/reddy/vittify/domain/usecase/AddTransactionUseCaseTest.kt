@@ -656,6 +656,9 @@ class AddTransactionUseCaseTest {
         override suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? =
             accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 }
 
+        override suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity? =
+            accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 && (it.ownerId == ownerId || it.ownerId.isBlank()) }
+
         override suspend fun getAccountLast4sEndingWith(bankName: String, suffix: String): List<String> =
             accounts.filter { it.bankName == bankName && it.accountLast4.endsWith(suffix) }.map { it.accountLast4 }
 

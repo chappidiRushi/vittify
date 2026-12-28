@@ -32,6 +32,14 @@ abstract class AccountBalanceDao {
     abstract suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity?
 
     @Query("""
+        SELECT * FROM account_balances
+        WHERE bank_name = :bankName AND account_last4 = :accountLast4 AND (owner_id = :ownerId OR owner_id = '')
+        ORDER BY CASE WHEN owner_id = :ownerId THEN 0 ELSE 1 END
+        LIMIT 1
+    """)
+    abstract suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity?
+
+    @Query("""
         SELECT DISTINCT account_last4 FROM account_balances
         WHERE bank_name = :bankName
         AND LENGTH(account_last4) >= 4

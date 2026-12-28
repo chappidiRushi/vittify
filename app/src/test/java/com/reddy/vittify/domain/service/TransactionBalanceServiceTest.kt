@@ -577,6 +577,9 @@ class TransactionBalanceServiceTest {
         override suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? =
             accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 }
 
+        override suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity? =
+            accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 && (it.ownerId == ownerId || it.ownerId.isBlank()) }
+
         override suspend fun getAccountByLast4(accountLast4: String): AccountBalanceEntity? =
             accounts.find { it.accountLast4 == accountLast4 }
 

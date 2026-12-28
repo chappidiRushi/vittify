@@ -196,12 +196,39 @@ class P2pSyncPreferencesRepository @Inject constructor(
     }
 
     fun savePairingConfig(clusterId: String, secretKeyBase64: String) {
-        prefs.edit()
-            .putString(KEY_CLUSTER_ID, clusterId.trim())
+        val trimmedCluster = clusterId.trim()
+        val existingCluster = getClusterId()
+        val clusterChanged = !existingCluster.isNullOrBlank() && existingCluster != trimmedCluster
+        val editor = prefs.edit()
+            .putString(KEY_CLUSTER_ID, trimmedCluster)
             .putString(KEY_SECRET_KEY, secretKeyBase64.trim())
             .putBoolean(KEY_SYNC_ENABLED, true)
-            .apply()
-        _clusterIdFlow.value = clusterId.trim()
+        if (clusterChanged) {
+            editor
+                .remove(KEY_PARTNER_USER_ID)
+                .remove(KEY_PARTNER_NAME)
+                .remove(KEY_PAIRED_DEVICES)
+                .remove(KEY_LAST_SYNC_TIME)
+                .remove(KEY_LAST_CONNECTED_TIME)
+                .remove(KEY_INITIAL_DATA_SEEDED)
+                .remove(KEY_PARTNER_ALLOWS_SHARE_DATA)
+                .remove(KEY_PARTNER_ALLOWS_EDIT_DATA)
+                .remove(KEY_PARTNER_ALLOWS_DELETE_DATA)
+                .remove(KEY_PARTNER_ALLOWS_SEE_BALANCES)
+        }
+        editor.apply()
+        if (clusterChanged) {
+            _partnerUserIdFlow.value = null
+            _partnerNameFlow.value = null
+            _pairedDevicesFlow.value = emptyList()
+            _lastSyncTimestampFlow.value = 0L
+            _lastConnectedTimestampFlow.value = 0L
+            _partnerAllowsShareDataFlow.value = true
+            _partnerAllowsEditDataFlow.value = true
+            _partnerAllowsDeleteDataFlow.value = true
+            _partnerAllowsSeeBalancesFlow.value = true
+        }
+        _clusterIdFlow.value = trimmedCluster
         _syncEnabledFlow.value = true
     }
 
@@ -263,7 +290,6 @@ class P2pSyncPreferencesRepository @Inject constructor(
         val current = getPairedDevices().toMutableList()
         val index = current.indexOfFirst { it.deviceId == device.deviceId }
         if (index >= 0) {
-            current[index] = device.copy(lastSeen = System.currentTimeMillis())
             val existing = current[index]
             current[index] = device.copy(
                 customNickname = existing.customNickname,
@@ -411,6 +437,10 @@ class P2pSyncPreferencesRepository @Inject constructor(
             .apply()
         _partnerUserIdFlow.value = null
         _partnerNameFlow.value = null
+        _partnerAllowsShareDataFlow.value = true
+        _partnerAllowsEditDataFlow.value = true
+        _partnerAllowsDeleteDataFlow.value = true
+        _partnerAllowsSeeBalancesFlow.value = true
         _activeViewModeFlow.value = ViewMode.PERSONAL
         _hourlySyncEnabledFlow.value = false
         _coupleTrackingEnabledFlow.value = false

@@ -60,6 +60,7 @@ data class CoupleTrackerUiState(
     val qrBitmap: Bitmap? = null,
     val showPairCodeDialog: Boolean = false,
     val pairingCodeInput: String = "",
+    val pairingCodeError: String? = null,
     val showUnpairDialog: Boolean = false,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
@@ -381,34 +382,41 @@ class CoupleTrackerViewModel @Inject constructor(
     }
 
     fun showPairCodeDialog() {
-        _uiState.update { it.copy(showPairCodeDialog = true, pairingCodeInput = "") }
+        _uiState.update { it.copy(showPairCodeDialog = true, pairingCodeInput = "", pairingCodeError = null) }
     }
 
     fun dismissPairCodeDialog() {
-        _uiState.update { it.copy(showPairCodeDialog = false) }
+        _uiState.update { it.copy(showPairCodeDialog = false, pairingCodeError = null) }
     }
 
     fun updatePairingCodeInput(input: String) {
-        _uiState.update { it.copy(pairingCodeInput = input) }
+        _uiState.update { it.copy(pairingCodeInput = input, pairingCodeError = null) }
     }
 
     fun applyPairingInput(rawInput: String) {
         val ownCluster = _uiState.value.clusterId ?: p2pPreferences.getClusterId()
         val ownDeviceId = p2pPreferences.getDeviceId()
 
-        p2pPreferences.setIsScannerDevice(true)
         viewModelScope.launch(Dispatchers.Default) {
             when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
                 is P2pPairingParser.ParseResult.SelfPairingError -> {
-                    _uiState.update { it.copy(statusMessage = "Cannot pair with yourself") }
+                    _uiState.update {
+                        it.copy(
+                            pairingCodeError = "Cannot pair with yourself",
+                            statusMessage = if (it.showPairCodeDialog) null else "Cannot pair with yourself"
+                        )
+                    }
                 }
                 is P2pPairingParser.ParseResult.BlankInput -> Unit
-                is P2pPairingParser.ParseResult.Valid -> pairWithCluster(
-                    clusterId = result.clusterId,
-                    secretKeyBase64 = result.secretKeyBase64,
-                    partnerDeviceId = result.partnerDeviceId,
-                    partnerDeviceName = result.partnerDeviceName
-                )
+                is P2pPairingParser.ParseResult.Valid -> {
+                    p2pPreferences.setIsScannerDevice(true)
+                    pairWithCluster(
+                        clusterId = result.clusterId,
+                        secretKeyBase64 = result.secretKeyBase64,
+                        partnerDeviceId = result.partnerDeviceId,
+                        partnerDeviceName = result.partnerDeviceName
+                    )
+                }
             }
         }
     }
@@ -438,11 +446,16 @@ class CoupleTrackerViewModel @Inject constructor(
                 isCoupleTrackingEnabled = true,
                 clusterId = clusterId,
                 secretKeyBase64 = secretKeyBase64,
-                partnerUserId = partnerDeviceId ?: current.partnerUserId,
-                partnerName = partnerDeviceName ?: current.partnerName,
+                partnerUserId = partnerDeviceId,
+                partnerName = partnerDeviceName,
                 showPairCodeDialog = false,
+                pairingCodeError = null,
                 showQrDialog = false,
-                statusMessage = "Pairing successful!"
+                statusMessage = if (!partnerDeviceId.isNullOrBlank()) {
+                    "Pairing successful!"
+                } else {
+                    "Joined sync group. Searching for partner..."
+                }
             )
         }
         syncEngine.restartSync()
@@ -453,7 +466,6 @@ class CoupleTrackerViewModel @Inject constructor(
         val scanner = QrCodeScanner(context)
         scanner.scan(
             onSuccess = { result ->
-                p2pPreferences.setIsScannerDevice(true)
                 applyPairingInput(result)
             },
             onFailure = { e ->

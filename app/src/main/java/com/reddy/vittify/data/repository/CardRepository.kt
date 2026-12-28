@@ -62,18 +62,23 @@ class CardRepository @Inject constructor(
         bankName: String,
         isCredit: Boolean = false
     ): CardEntity {
-        val existingCard = cardDao.getCard(bankName, cardLast4)
+        val myOwnerId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val existingCard = if (myOwnerId.isNotBlank()) {
+            cardDao.getCardForOwner(bankName, cardLast4, myOwnerId)
+        } else {
+            cardDao.getCard(bankName, cardLast4)
+        }
         if (existingCard != null) {
             return existingCard
         }
-        
+
         // Create new card
         val newCard = CardEntity(
             cardLast4 = cardLast4,
             cardType = if (isCredit) CardType.CREDIT else CardType.DEBIT,
             bankName = bankName,
             accountLast4 = null, // Never self-reference - cards start unlinked
-            ownerId = p2pPreferences?.get()?.getDeviceId() ?: ""
+            ownerId = myOwnerId
         )
         
         val id = cardDao.insertCard(newCard)

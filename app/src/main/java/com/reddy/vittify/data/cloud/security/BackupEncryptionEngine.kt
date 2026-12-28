@@ -87,19 +87,19 @@ class BackupEncryptionEngine @Inject constructor() {
             FileInputStream(encryptedFile).use { fis ->
                 // Read magic header
                 val headerBytes = ByteArray(MAGIC_HEADER.length)
-                val headerRead = fis.read(headerBytes)
+                val headerRead = readFully(fis, headerBytes)
                 val headerString = String(headerBytes, Charsets.US_ASCII)
                 if (headerRead != MAGIC_HEADER.length || headerString != MAGIC_HEADER) {
                     return Result.failure(IllegalArgumentException("Invalid encrypted backup file header. The file may not be an encrypted Vittify backup."))
                 }
 
                 val salt = ByteArray(SALT_LENGTH_BYTES)
-                if (fis.read(salt) != SALT_LENGTH_BYTES) {
+                if (readFully(fis, salt) != SALT_LENGTH_BYTES) {
                     return Result.failure(IllegalArgumentException("Corrupted encrypted backup header (missing salt)."))
                 }
 
                 val iv = ByteArray(IV_LENGTH_BYTES)
-                if (fis.read(iv) != IV_LENGTH_BYTES) {
+                if (readFully(fis, iv) != IV_LENGTH_BYTES) {
                     return Result.failure(IllegalArgumentException("Corrupted encrypted backup header (missing IV)."))
                 }
 
@@ -146,6 +146,16 @@ class BackupEncryptionEngine @Inject constructor() {
         } catch (e: Exception) {
             false
         }
+    }
+
+    private fun readFully(stream: FileInputStream, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val read = stream.read(buffer, total, buffer.size - total)
+            if (read == -1) break
+            total += read
+        }
+        return total
     }
 
     private fun deriveKey(passphrase: String, salt: ByteArray): SecretKeySpec {

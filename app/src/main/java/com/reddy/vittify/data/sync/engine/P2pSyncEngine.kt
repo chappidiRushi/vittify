@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import javax.crypto.SecretKey
@@ -130,6 +132,7 @@ class P2pSyncEngine @Inject constructor(
     private var pendingRecordAck: CompletableDeferred<RecordAckResult>? = null
     private var expectedRecordSeq: Int? = null
     private var pendingStepCompleteAck: CompletableDeferred<Boolean>? = null
+    private val seedMutex = Mutex()
 
     val connectionState: StateFlow<ConnectionState> = transportCoordinator.activeConnectionState
     val localConnectionState: StateFlow<ConnectionState> = transportCoordinator.localConnectionState
@@ -654,7 +657,7 @@ class P2pSyncEngine @Inject constructor(
 
 
 
-    suspend fun seedExistingDatabaseIfNeeded() {
+    suspend fun seedExistingDatabaseIfNeeded(): Unit = seedMutex.withLock {
         alignLocalDeviceIdIfNeeded()
         if (p2pPreferences.isInitialDataSeeded()) {
             val pending = syncChangeDao.getPendingChanges()
@@ -1442,6 +1445,7 @@ class P2pSyncEngine @Inject constructor(
             Log.w(TAG, "SYNC_START_META ack timeout (attempt $attempt), retrying...")
             delay(300L)
         }
+        pendingMetaAck = null
         if (!metaAcked) {
             Log.e(TAG, "Failed to get SYNC_START_META ACK from partner")
             return false
@@ -1547,6 +1551,7 @@ class P2pSyncEngine @Inject constructor(
             Log.w(TAG, "SYNC_STEP_COMPLETE ack timeout (attempt $attempt), retrying...")
             delay(300L)
         }
+        pendingStepCompleteAck = null
         return stepAcked
     }
 
@@ -1679,6 +1684,13 @@ class P2pSyncEngine @Inject constructor(
         currentRole = SyncSessionRole.NONE
         currentSyncStep = 0
         syncSessionJob?.cancel()
+        pendingMetaAck?.cancel()
+        pendingMetaAck = null
+        pendingRecordAck?.cancel()
+        pendingRecordAck = null
+        expectedRecordSeq = null
+        pendingStepCompleteAck?.cancel()
+        pendingStepCompleteAck = null
         packetCollectorJob?.cancel()
         liveChangeJob?.cancel()
         connectionStateJob?.cancel()

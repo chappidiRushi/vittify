@@ -486,6 +486,7 @@ fun P2pSyncScreen(
             placeholder = "e.g. vittify-8f9b1c2d",
             confirmLabel = "Connect",
             code = uiState.pairingCodeInput,
+            errorText = uiState.pairingCodeError,
             onCodeChange = viewModel::updatePairingCodeInput,
             onConfirm = { viewModel.applyPairingInput(uiState.pairingCodeInput) },
             onDismiss = viewModel::dismissPairCodeDialog

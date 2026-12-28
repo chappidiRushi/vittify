@@ -61,7 +61,11 @@ class AccountBalanceRepository @Inject constructor(
         val dao = transactionDao?.get() ?: return
         val byId = dao.getTransactionsByAccountId(account.id, account.accountLast4).first()
         val byAcc = dao.getTransactionsByAccount(account.bankName, account.accountLast4).first()
-        val activeTxns = (byId + byAcc).distinctBy { it.id }.filter { !it.isDeleted }
+        val activeTxns = (byId + byAcc).distinctBy { it.id }
+            .filter { !it.isDeleted }
+            .filter { tx ->
+                account.ownerId.isBlank() || tx.ownerId.isBlank() || tx.ownerId == account.ownerId
+            }
         if (activeTxns.any { it.transactionType == TransactionType.INITIAL_BALANCE }) {
             return
         }
@@ -476,6 +480,15 @@ class AccountBalanceRepository @Inject constructor(
         syncChangeTracker?.get()?.trackAccount(balance, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
     }
 
+    private suspend fun getLatestLocalBalance(bankName: String, accountLast4: String): AccountBalanceEntity? {
+        val myOwnerId = p2pPreferences?.get()?.getDeviceId()
+        return if (!myOwnerId.isNullOrBlank()) {
+            accountBalanceDao.getLatestBalanceForOwner(bankName, accountLast4, myOwnerId)
+        } else {
+            getLatestBalance(bankName, accountLast4)
+        }
+    }
+
     suspend fun insertBalanceFromTransaction(
         bankName: String?,
         accountLast4: String?,
@@ -486,7 +499,7 @@ class AccountBalanceRepository @Inject constructor(
         isCreditCard: Boolean = false
     ) {
         if (bankName != null && accountLast4 != null && (balance != null || creditLimit != null)) {
-            val latest = getLatestBalance(bankName, accountLast4)
+            val latest = getLatestLocalBalance(bankName, accountLast4)
             val balanceEntity = AccountBalanceEntity(
                 id = latest?.id ?: NanoId.generate(),
                 bankName = bankName,
@@ -498,7 +511,9 @@ class AccountBalanceRepository @Inject constructor(
                 iconResId = latest?.iconResId ?: 0,
                 iconName = latest?.iconName ?: "",
                 isWallet = latest?.isWallet ?: false,
-                color = latest?.color ?: "#33B5E5"
+                color = latest?.color ?: "#33B5E5",
+                ownerId = latest?.ownerId?.ifBlank { p2pPreferences?.get()?.getDeviceId() ?: "" }
+                    ?: (p2pPreferences?.get()?.getDeviceId() ?: "")
             )
             insertBalance(balanceEntity)
         }
@@ -519,7 +534,7 @@ class AccountBalanceRepository @Inject constructor(
         fromAccount: String? = null,
         toAccount: String? = null
     ): String {
-        val latest = getLatestBalance(bankName, accountLast4)
+        val latest = getLatestLocalBalance(bankName, accountLast4)
         if (latest != null) {
             return latest.id
         }
@@ -532,7 +547,8 @@ class AccountBalanceRepository @Inject constructor(
             creditLimit = creditLimit,
             isCreditCard = isCreditCard,
             currency = currency,
-            color = "#33B5E5"
+            color = "#33B5E5",
+            ownerId = p2pPreferences?.get()?.getDeviceId() ?: ""
         )
         return insertBalance(balanceEntity)
     }
@@ -545,7 +561,7 @@ class AccountBalanceRepository @Inject constructor(
         smsSource: String? = null,
         currency: String = "INR"
     ): String {
-        val latest = getLatestBalance(bankName, accountLast4)
+        val latest = getLatestLocalBalance(bankName, accountLast4)
         val balanceEntity = AccountBalanceEntity(
             id = latest?.id ?: NanoId.generate(),
             bankName = bankName,
@@ -558,7 +574,9 @@ class AccountBalanceRepository @Inject constructor(
             isWallet = latest?.isWallet ?: false,
             isCreditCard = latest?.isCreditCard ?: false,
             creditLimit = latest?.creditLimit,
-            color = latest?.color ?: "#33B5E5"
+            color = latest?.color ?: "#33B5E5",
+            ownerId = latest?.ownerId?.ifBlank { p2pPreferences?.get()?.getDeviceId() ?: "" }
+                ?: (p2pPreferences?.get()?.getDeviceId() ?: "")
         )
         return insertBalance(balanceEntity)
     }

@@ -610,6 +610,7 @@ fun CoupleTrackerScreen(
             placeholder = "e.g. vittify-a8f3b2",
             confirmLabel = "Pair",
             code = uiState.pairingCodeInput,
+            errorText = uiState.pairingCodeError,
             onCodeChange = viewModel::updatePairingCodeInput,
             onConfirm = { viewModel.applyPairingInput(uiState.pairingCodeInput) },
             onDismiss = viewModel::dismissPairCodeDialog

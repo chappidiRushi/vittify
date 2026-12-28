@@ -148,7 +148,7 @@ fun VittifyAppShell(
     val showFloatingProfileSwitcher = coupleState.isCoupleTrackingEnabled &&
         !themeUiState.profileSwitcherInFooter &&
         !isHomeScreen &&
-        (showBottomNav || isBudgetsScreen || isSubscriptionsScreen || isManageAccountsScreen)
+        ((showBottomNav && !isSettingsRoute) || isBudgetsScreen || isSubscriptionsScreen || isManageAccountsScreen)
 
     val bottomNavPadding = if (!usesRail && showBottomNav && themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL) {
         sizes.bottomBarHeight + spacing.standard

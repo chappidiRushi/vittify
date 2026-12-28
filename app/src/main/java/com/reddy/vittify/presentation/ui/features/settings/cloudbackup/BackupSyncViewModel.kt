@@ -132,11 +132,15 @@ class BackupSyncViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     webDavConfig = config,
-                    connectionTestResult = context.getString(R.string.save_configuration),
+                    remoteSnapshots = if (isEnabled) it.remoteSnapshots else persistentListOf(),
+                    isLoadingSnapshots = false,
+                    connectionTestResult = if (isEnabled) "WebDAV configuration saved" else "WebDAV disabled",
                     isConnectionTestSuccess = true
                 )
             }
-            loadRemoteSnapshots()
+            if (isEnabled) {
+                loadRemoteSnapshots()
+            }
         }
     }
 
@@ -380,7 +384,8 @@ class BackupSyncViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         showRestorePassphraseDialog = true,
-                        restoreTargetFile = fileInfo
+                        restoreTargetFile = fileInfo,
+                        restorePassphraseError = null
                     )
                 }
                 return@launch
@@ -400,7 +405,8 @@ class BackupSyncViewModel @Inject constructor(
                     e2ePassphrase = passphrase,
                     isE2eEnabled = true,
                     showRestorePassphraseDialog = false,
-                    restoreTargetFile = null
+                    restoreTargetFile = null,
+                    restorePassphraseError = null
                 )
             }
             executeRestore(fileInfo)
@@ -408,7 +414,13 @@ class BackupSyncViewModel @Inject constructor(
     }
 
     fun dismissRestorePassphraseDialog() {
-        _uiState.update { it.copy(showRestorePassphraseDialog = false, restoreTargetFile = null) }
+        _uiState.update {
+            it.copy(
+                showRestorePassphraseDialog = false,
+                restoreTargetFile = null,
+                restorePassphraseError = null
+            )
+        }
     }
 
     private fun executeRestore(fileInfo: CloudFileInfo) {
@@ -420,7 +432,12 @@ class BackupSyncViewModel @Inject constructor(
                 }
             }
             if (result.isSuccess) {
-                _uiState.update { it.copy(syncStatus = SyncStatus.Success(context.getString(R.string.snapshot_restored_success))) }
+                _uiState.update {
+                    it.copy(
+                        syncStatus = SyncStatus.Success(context.getString(R.string.snapshot_restored_success)),
+                        restorePassphraseError = null
+                    )
+                }
             } else {
                 val errorMsg = result.exceptionOrNull()?.message ?: context.getString(R.string.failed_restore_snapshot)
                 val isDecryptFailure = fileInfo.name.endsWith(".enc") && (
@@ -432,7 +449,8 @@ class BackupSyncViewModel @Inject constructor(
                         it.copy(
                             syncStatus = SyncStatus.Idle,
                             showRestorePassphraseDialog = true,
-                            restoreTargetFile = fileInfo
+                            restoreTargetFile = fileInfo,
+                            restorePassphraseError = errorMsg
                         )
                     }
                 } else {
@@ -448,7 +466,9 @@ class BackupSyncViewModel @Inject constructor(
             if (result.isSuccess) {
                 loadRemoteSnapshots()
             } else {
+                val errorMsg = result.exceptionOrNull()?.message ?: context.getString(R.string.unknown_error)
                 Log.e("CloudBackupVM", "Failed to delete remote snapshot ${fileInfo.name}")
+                _uiState.update { it.copy(syncStatus = SyncStatus.Error("Failed to delete snapshot: $errorMsg")) }
             }
         }
     }
