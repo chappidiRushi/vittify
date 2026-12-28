@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.room.withTransaction
 import com.reddy.vittify.data.database.VittifyDatabase
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
+import com.reddy.vittify.data.database.entity.BudgetCategoryLimitEntity
 import com.reddy.vittify.data.database.entity.BudgetEntity
 import com.reddy.vittify.data.database.entity.CardEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
@@ -13,6 +14,7 @@ import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.SubscriptionState
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.sync.SyncJsonSerializer
+import com.reddy.vittify.data.sync.model.BudgetCategoryLimitsSyncPayload
 import com.reddy.vittify.data.sync.model.SubcategorySyncPayload
 import com.reddy.vittify.data.sync.model.SyncChangeEntity
 import com.reddy.vittify.data.sync.model.SyncChangePayload
@@ -52,6 +54,7 @@ class SyncMergeEngine @Inject constructor(
                     SyncChangeEntity.TYPE_ACCOUNT -> mergeAccount(change)
                     SyncChangeEntity.TYPE_CARD -> mergeCard(change)
                     SyncChangeEntity.TYPE_BUDGET -> mergeBudget(change)
+                    SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS -> mergeBudgetCategoryLimits(change)
                     SyncChangeEntity.TYPE_SUBSCRIPTION -> mergeSubscription(change)
                     SyncChangeEntity.TYPE_SUBCATEGORY -> mergeSubcategory(change)
                     SyncChangeEntity.TYPE_RULE -> mergeRule(change)
@@ -479,6 +482,34 @@ class SyncMergeEngine @Inject constructor(
             }
             else -> false
         }
+    }
+
+    private suspend fun mergeBudgetCategoryLimits(change: SyncChangePayload): Boolean {
+        val payload = serializer.fromJson(change.payloadJson, BudgetCategoryLimitsSyncPayload::class.java)
+        val effectiveOwnerId = payload.budgetOwnerId.ifBlank { change.originDeviceId }
+        val targetBudget = database.budgetDao().getAllBudgets().first().firstOrNull {
+            it.name == payload.budgetName &&
+                it.year == payload.budgetYear &&
+                it.month == payload.budgetMonth &&
+                (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && effectiveOwnerId == change.originDeviceId))
+        } ?: return false
+
+        database.budgetDao().deleteCategoryLimitsForBudget(targetBudget.id)
+        if (payload.limits.isNotEmpty()) {
+            val now = LocalDateTime.now()
+            database.budgetDao().insertCategoryLimits(
+                payload.limits.map { item ->
+                    BudgetCategoryLimitEntity(
+                        budgetId = targetBudget.id,
+                        categoryName = item.categoryName,
+                        limitAmount = item.limitAmount,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                }
+            )
+        }
+        return true
     }
 
     private suspend fun mergeSubscription(change: SyncChangePayload): Boolean {

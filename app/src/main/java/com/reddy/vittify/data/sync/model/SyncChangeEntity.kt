@@ -49,6 +49,7 @@ data class SyncChangeEntity(
         const val TYPE_CATEGORY = "CATEGORY"
         const val TYPE_SUBCATEGORY = "SUBCATEGORY"
         const val TYPE_BUDGET = "BUDGET"
+        const val TYPE_BUDGET_CATEGORY_LIMITS = "BUDGET_CATEGORY_LIMITS"
         const val TYPE_RULE = "RULE"
         const val TYPE_CARD = "CARD"
         const val TYPE_SUBSCRIPTION = "SUBSCRIPTION"

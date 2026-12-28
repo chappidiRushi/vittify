@@ -669,7 +669,7 @@ class AppWebCompanionGateway @Inject constructor(
         require(amount > BigDecimal.ZERO) { "Budget limit must be greater than zero." }
         val yearMonth = YearMonth.of(request.year.coerceIn(2000, 2100), request.month.coerceIn(1, 12))
         val start = yearMonth.atDay(1).atStartOfDay()
-        val end = yearMonth.atEndOfMonth().atTime(23, 59, 59)
+        val end = yearMonth.atEndOfMonth().atTime(java.time.LocalTime.MAX)
 
         val existing = request.id?.takeIf { it > 0L }?.let { budgetRepository.getBudgetById(it) }
         val savedId = if (existing != null) {

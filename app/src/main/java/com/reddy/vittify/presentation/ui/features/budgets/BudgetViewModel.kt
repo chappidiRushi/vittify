@@ -50,6 +50,8 @@ class BudgetViewModel @Inject constructor(
     private val _editBudgetState = MutableStateFlow(EditBudgetState())
     val editBudgetState: StateFlow<EditBudgetState> = _editBudgetState.asStateFlow()
 
+    private var budgetsCollectionJob: kotlinx.coroutines.Job? = null
+    private var editInitJob: kotlinx.coroutines.Job? = null
     private var transactionCollectionJob: kotlinx.coroutines.Job? = null
     private var selectedBudgetCollectionJob: kotlinx.coroutines.Job? = null
 
@@ -94,18 +96,28 @@ class BudgetViewModel @Inject constructor(
     )
 
     fun loadBudgets() {
-        viewModelScope.launch {
+        budgetsCollectionJob?.cancel()
+        budgetsCollectionJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
                 combine(
-                    budgetRepository.getAllBudgetsWithSpending(),
+                    combine(
+                        budgetRepository.getAllBudgets(),
+                        transactionRepository.getAllTransactions(),
+                        budgetRepository.getAllCategoryLimits(),
+                        accountBalanceDao.getAllLatestBalances()
+                    ) { budgets, _, _, _ -> budgets },
                     currencyRepository.effectiveBaseCurrencyCode,
                     p2pPreferences.coupleViewState,
                     currencyConversionService.rateChangeTrigger
-                ) { _, targetCurrency, coupleState, _ ->
+                ) { allRawBudgets, targetCurrency, coupleState, _ ->
                     val myDeviceId = p2pPreferences.getDeviceId()
-                    val allRawBudgets = budgetRepository.getAllBudgets().first()
-                    val filteredBudgets = allRawBudgets.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
+                    val filteredBudgets = allRawBudgets.filterByViewMode(
+                        coupleState.viewMode,
+                        coupleState.coupleEnabled,
+                        myDeviceId,
+                        coupleState.partnerDeviceId
+                    ) { it.ownerId }
                     val converted = filteredBudgets.map { budget ->
                         budgetRepository.getBudgetWithSpending(budget, displayCurrency = targetCurrency)
                     }
@@ -123,6 +135,8 @@ class BudgetViewModel @Inject constructor(
                         )
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { 
                     it.copy(
@@ -138,11 +152,15 @@ class BudgetViewModel @Inject constructor(
         selectedBudgetCollectionJob?.cancel()
         selectedBudgetCollectionJob = viewModelScope.launch {
             combine(
-                budgetRepository.getAllBudgets(),
-                transactionRepository.getAllTransactions(),
+                combine(
+                    budgetRepository.getAllBudgets(),
+                    transactionRepository.getAllTransactions(),
+                    budgetRepository.getAllCategoryLimits(),
+                    accountBalanceDao.getAllLatestBalances()
+                ) { allBudgets, _, _, _ -> allBudgets },
                 currencyRepository.effectiveBaseCurrencyCode,
                 currencyConversionService.rateChangeTrigger
-            ) { allBudgets, _, effectiveCurrency, _ ->
+            ) { allBudgets, effectiveCurrency, _ ->
                 allBudgets.find { it.id == budgetId } to effectiveCurrency
             }.collect { (found, effectiveCurrency) ->
                 if (found != null) {
@@ -179,6 +197,14 @@ class BudgetViewModel @Inject constructor(
                         it.copy(
                             selectedBudget = budgetWithSpending,
                             categoryLimitsWithSpending = categoryLimitsWithSpending
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            selectedBudget = null,
+                            categoryLimitsWithSpending = emptyList(),
+                            selectedBudgetTransactions = emptyList()
                         )
                     }
                 }
@@ -242,26 +268,48 @@ class BudgetViewModel @Inject constructor(
     }
 
     // Edit budget state management
-    fun initNewBudget() {
+    fun initNewBudget(
+        budgetType: BudgetType = BudgetType.EXPENSE,
+        trackType: BudgetTrackType = BudgetTrackType.ALL_TRANSACTIONS
+    ) {
+        editInitJob?.cancel()
         val now = LocalDateTime.now()
-        val startOfToday = now.toLocalDate().atStartOfDay()
-        viewModelScope.launch {
-            val currency = currencyRepository.baseCurrencyCode.first()
-            _editBudgetState.value = EditBudgetState(
-                year = startOfToday.year,
-                month = startOfToday.monthValue,
-                startDate = startOfToday,
-                endDate = calculateEndDate(startOfToday, BudgetPeriod.MONTHLY),
-                currency = currency
-            )
+        val startOfMonth = now.toLocalDate().withDayOfMonth(1).atStartOfDay()
+        val cachedCurrency = _uiState.value.baseCurrency.ifBlank { "INR" }
+        _editBudgetState.value = EditBudgetState(
+            year = startOfMonth.year,
+            month = startOfMonth.monthValue,
+            startDate = startOfMonth,
+            endDate = calculateEndDate(startOfMonth, BudgetPeriod.MONTHLY),
+            periodType = BudgetPeriod.MONTHLY,
+            trackType = trackType,
+            budgetType = budgetType,
+            currency = cachedCurrency
+        )
+        editInitJob = viewModelScope.launch {
+            val currency = currencyRepository.effectiveBaseCurrencyCode.first()
+            _editBudgetState.update { state ->
+                if (state.isNewBudget && state.accountIds.isEmpty() &&
+                    state.amount.compareTo(BigDecimal.ZERO) == 0 && state.categoryLimits.isEmpty()
+                ) {
+                    state.copy(currency = currency)
+                } else {
+                    state
+                }
+            }
         }
     }
 
     fun initEditBudget(budget: BudgetEntity) {
-        viewModelScope.launch {
+        editInitJob?.cancel()
+        editInitJob = viewModelScope.launch {
             // Always load the raw DB entity so display-converted amounts/currencies never overwrite raw limits
             val rawBudget = budgetRepository.getBudgetById(budget.id) ?: budget
             val limits = budgetRepository.getCategoryLimitsForBudgetSync(rawBudget.id)
+            val currentSpending = budgetRepository.getBudgetWithSpending(
+                budget = rawBudget,
+                displayCurrency = rawBudget.currency
+            ).currentSpending
             _editBudgetState.value = EditBudgetState(
                 budgetId = rawBudget.id,
                 name = rawBudget.name,
@@ -282,13 +330,14 @@ class BudgetViewModel @Inject constructor(
                         categoryName = limit.categoryName,
                         limitAmount = limit.limitAmount
                     )
-                }
+                },
+                currentSpending = currentSpending
             )
         }
     }
 
     fun updateBudgetAmount(amount: BigDecimal) {
-        _editBudgetState.update { it.copy(amount = amount) }
+        _editBudgetState.update { it.copy(amount = amount, missingRatePair = null) }
     }
 
     fun updateBudgetName(name: String) {
@@ -312,7 +361,13 @@ class BudgetViewModel @Inject constructor(
     fun updateStartDate(date: LocalDateTime) {
         val normalizedStart = date.toLocalDate().atStartOfDay()
         _editBudgetState.update { state -> 
-            val newEndDate = calculateEndDate(normalizedStart, state.periodType)
+            val newEndDate = if (state.periodType == BudgetPeriod.CUSTOM &&
+                !state.endDate.toLocalDate().isBefore(normalizedStart.toLocalDate())
+            ) {
+                state.endDate
+            } else {
+                calculateEndDate(normalizedStart, state.periodType)
+            }
             state.copy(
                 startDate = normalizedStart,
                 endDate = newEndDate,
@@ -323,13 +378,24 @@ class BudgetViewModel @Inject constructor(
     }
 
     fun updateEndDate(date: LocalDateTime) {
-         _editBudgetState.update { it.copy(endDate = date.toLocalDate().atTime(LocalTime.MAX)) }
+        _editBudgetState.update { state ->
+            val startLocalDate = state.startDate.toLocalDate()
+            val chosen = date.toLocalDate()
+            val clamped = if (chosen.isBefore(startLocalDate)) startLocalDate else chosen
+            state.copy(endDate = clamped.atTime(LocalTime.MAX))
+        }
     }
 
     fun updatePeriodType(periodType: BudgetPeriod) {
         _editBudgetState.update { state ->
             val normalizedStart = state.startDate.toLocalDate().atStartOfDay()
-            val newEndDate = calculateEndDate(normalizedStart, periodType)
+            val newEndDate = if (periodType == BudgetPeriod.CUSTOM &&
+                !state.endDate.toLocalDate().isBefore(normalizedStart.toLocalDate())
+            ) {
+                state.endDate
+            } else {
+                calculateEndDate(normalizedStart, periodType)
+            }
             state.copy(
                 startDate = normalizedStart,
                 periodType = periodType,
@@ -348,8 +414,8 @@ class BudgetViewModel @Inject constructor(
 
     fun updateAccountIds(accountIds: List<String>) {
         viewModelScope.launch {
-            val currency = if (accountIds.isEmpty()) {
-                currencyRepository.baseCurrencyCode.first()
+            val newCurrency = if (accountIds.isEmpty()) {
+                currencyRepository.effectiveBaseCurrencyCode.first()
             } else {
                 val accountKey = accountIds.first()
                 val matchedAccount = _uiState.value.allAccounts.find {
@@ -357,9 +423,58 @@ class BudgetViewModel @Inject constructor(
                 } ?: _uiState.value.allAccounts.find {
                     "${it.bankName}:${it.accountLast4}" == accountKey
                 }
-                matchedAccount?.currency ?: currencyRepository.baseCurrencyCode.first()
+                matchedAccount?.currency ?: currencyRepository.effectiveBaseCurrencyCode.first()
             }
-            _editBudgetState.update { it.copy(accountIds = accountIds, currency = currency) }
+            val current = _editBudgetState.value
+            val currencyChanged = !newCurrency.equals(current.currency, ignoreCase = true)
+            if (!currencyChanged) {
+                _editBudgetState.update { it.copy(accountIds = accountIds, missingRatePair = null) }
+                return@launch
+            }
+
+            val hasEnteredAmounts = current.amount > BigDecimal.ZERO || current.categoryLimits.isNotEmpty()
+            if (!hasEnteredAmounts) {
+                _editBudgetState.update { it.copy(accountIds = accountIds, currency = newCurrency, missingRatePair = null) }
+                return@launch
+            }
+
+            val convertedAmount = if (current.amount > BigDecimal.ZERO) {
+                currencyConversionService.convertAmountOrNull(current.amount, current.currency, newCurrency)
+            } else {
+                BigDecimal.ZERO
+            }
+            val convertedSpending = if (current.currentSpending > BigDecimal.ZERO) {
+                currencyConversionService.convertAmountOrNull(current.currentSpending, current.currency, newCurrency)
+            } else {
+                BigDecimal.ZERO
+            }
+            val convertedLimits = if (convertedAmount != null) {
+                current.categoryLimits.map { limit ->
+                    val convertedLimit = currencyConversionService.convertAmountOrNull(limit.limitAmount, current.currency, newCurrency)
+                    limit.copy(limitAmount = convertedLimit ?: limit.limitAmount)
+                }
+            } else {
+                current.categoryLimits
+            }
+
+            _editBudgetState.update { state ->
+                if (convertedAmount != null) {
+                    state.copy(
+                        accountIds = accountIds,
+                        currency = newCurrency,
+                        amount = convertedAmount,
+                        currentSpending = convertedSpending ?: state.currentSpending,
+                        categoryLimits = convertedLimits,
+                        missingRatePair = null
+                    )
+                } else {
+                    state.copy(
+                        accountIds = accountIds,
+                        currency = newCurrency,
+                        missingRatePair = current.currency to newCurrency
+                    )
+                }
+            }
         }
     }
     
@@ -410,7 +525,16 @@ class BudgetViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val state = _editBudgetState.value
+                if (state.amount <= BigDecimal.ZERO) {
+                    onError("Budget amount must be greater than zero")
+                    return@launch
+                }
+                if (state.hasInvalidDateRange) {
+                    onError("End date must be on or after start date")
+                    return@launch
+                }
                 val name = state.name.ifBlank { state.getDefaultName() }
+                val limitPairs = state.categoryLimits.map { it.categoryName to it.limitAmount }
                 
                 if (state.budgetId != null) {
                     // Update existing budget
@@ -433,15 +557,10 @@ class BudgetViewModel @Inject constructor(
                                 updatedAt = LocalDateTime.now()
                             )
                         )
-                        // Update category limits
-                        budgetRepository.deleteCategoryLimitsForBudget(state.budgetId)
-                        state.categoryLimits.forEach { limit ->
-                            budgetRepository.addCategoryLimit(
-                                budgetId = state.budgetId,
-                                categoryName = limit.categoryName,
-                                limitAmount = limit.limitAmount
-                            )
-                        }
+                        budgetRepository.replaceCategoryLimits(state.budgetId, limitPairs)
+                    } else {
+                        onError("Budget no longer exists")
+                        return@launch
                     }
                 } else {
                     // Create new budget
@@ -461,18 +580,9 @@ class BudgetViewModel @Inject constructor(
                     )
                     
                     val budgetId = budgetRepository.insertBudget(budget)
-                    
-                    // Add category limits
-                    state.categoryLimits.forEach { limit ->
-                        budgetRepository.addCategoryLimit(
-                            budgetId = budgetId,
-                            categoryName = limit.categoryName,
-                            limitAmount = limit.limitAmount
-                        )
-                    }
+                    budgetRepository.replaceCategoryLimits(budgetId, limitPairs)
                 }
                 
-                loadBudgets()
                 onSuccess()
             } catch (e: Exception) {
                 onError(e.message ?: "Failed to save budget")
@@ -484,7 +594,6 @@ class BudgetViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 budgetRepository.deleteBudget(budgetId)
-                loadBudgets()
                 onSuccess()
             } catch (e: Exception) {
                 onError(e.message ?: "Failed to delete budget")
@@ -493,6 +602,8 @@ class BudgetViewModel @Inject constructor(
     }
 
     fun clearEditState() {
+        editInitJob?.cancel()
+        editInitJob = null
         _editBudgetState.value = EditBudgetState()
     }
 }

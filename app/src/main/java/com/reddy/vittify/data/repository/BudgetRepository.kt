@@ -161,6 +161,10 @@ class BudgetRepository @Inject constructor(
         budgetDao.deleteAllBudgets()
     }
 
+    fun getAllCategoryLimits(): Flow<List<BudgetCategoryLimitEntity>> {
+        return budgetDao.getAllCategoryLimits()
+    }
+
     fun getCategoryLimitsForBudget(budgetId: Long): Flow<List<BudgetCategoryLimitEntity>> {
         return budgetDao.getCategoryLimitsForBudget(budgetId)
     }
@@ -181,34 +185,120 @@ class BudgetRepository @Inject constructor(
             createdAt = LocalDateTime.now(),
             updatedAt = LocalDateTime.now()
         )
-        return budgetDao.insertCategoryLimit(limit)
+        val id = budgetDao.insertCategoryLimit(limit)
+        trackCategoryLimitsSnapshot(budgetId)
+        return id
     }
 
     suspend fun updateCategoryLimit(limit: BudgetCategoryLimitEntity) {
         budgetDao.updateCategoryLimit(limit.copy(updatedAt = LocalDateTime.now()))
+        trackCategoryLimitsSnapshot(limit.budgetId)
     }
 
     suspend fun deleteCategoryLimit(limitId: Long) {
+        val parentBudgetId = budgetDao.getAllCategoryLimits().first().firstOrNull { it.id == limitId }?.budgetId
         budgetDao.deleteCategoryLimit(limitId)
+        if (parentBudgetId != null) {
+            trackCategoryLimitsSnapshot(parentBudgetId)
+        }
     }
 
     suspend fun deleteCategoryLimitsForBudget(budgetId: Long) {
         budgetDao.deleteCategoryLimitsForBudget(budgetId)
+        trackCategoryLimitsSnapshot(budgetId)
+    }
+
+    suspend fun replaceCategoryLimits(
+        budgetId: Long,
+        limits: List<Pair<String, BigDecimal>>
+    ) {
+        budgetDao.deleteCategoryLimitsForBudget(budgetId)
+        val now = LocalDateTime.now()
+        if (limits.isNotEmpty()) {
+            val entities = limits.map { (categoryName, limitAmount) ->
+                BudgetCategoryLimitEntity(
+                    budgetId = budgetId,
+                    categoryName = categoryName,
+                    limitAmount = limitAmount,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            }
+            budgetDao.insertCategoryLimits(entities)
+        }
+        trackCategoryLimitsSnapshot(budgetId)
+    }
+
+    private suspend fun trackCategoryLimitsSnapshot(budgetId: Long) {
+        val tracker = syncChangeTracker?.get() ?: return
+        val budget = budgetDao.getBudgetById(budgetId) ?: return
+        val ownerId = budget.ownerId.ifBlank { p2pPreferences?.get()?.getDeviceId() ?: "" }
+        val limits = budgetDao.getCategoryLimitsForBudgetSync(budgetId)
+        tracker.trackBudgetCategoryLimits(
+            com.reddy.vittify.data.sync.model.BudgetCategoryLimitsSyncPayload(
+                budgetOwnerId = ownerId,
+                budgetName = budget.name,
+                budgetYear = budget.year,
+                budgetMonth = budget.month,
+                limits = limits.map {
+                    com.reddy.vittify.data.sync.model.BudgetCategoryLimitSyncItem(
+                        categoryName = it.categoryName,
+                        limitAmount = it.limitAmount
+                    )
+                }
+            )
+        )
     }
 
     // Spending calculation methods
     suspend fun getBudgetWithSpending(
         budget: BudgetEntity,
-        displayCurrency: String? = null
+        displayCurrency: String? = null,
+        excludeSampleTransactions: Boolean = false
     ): BudgetWithSpending {
         val startDate = budget.startDate
         val endDate = budget.endDate
+        val effectiveCurrency = displayCurrency ?: budget.currency
+        val rawCategoryLimits = budgetDao.getCategoryLimitsForBudgetSync(budget.id)
+        val convertedBudget = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
+            budget.copy(
+                amount = currencyConversionService.convertAmount(budget.amount, budget.currency, effectiveCurrency),
+                currency = effectiveCurrency
+            )
+        } else {
+            budget
+        }
+        val categoryLimits = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
+            rawCategoryLimits.map { limit ->
+                limit.copy(
+                    limitAmount = currencyConversionService.convertAmount(
+                        limit.limitAmount,
+                        budget.currency,
+                        effectiveCurrency
+                    )
+                )
+            }
+        } else {
+            rawCategoryLimits
+        }
+
+        if (endDate.isBefore(startDate)) {
+            return BudgetWithSpending(
+                budget = convertedBudget,
+                currentSpending = BigDecimal.ZERO,
+                categoryLimits = categoryLimits,
+                categorySpending = emptyMap(),
+                daysRemaining = 0,
+                daysInMonth = 1
+            )
+        }
+
         val now = LocalDateTime.now()
         val accountsById = accountBalanceDao.getAllLatestBalances().first().associateBy { it.id }
 
         // Get transactions for the budget period
         var transactions = transactionDao.getTransactionsBetweenDatesList(startDate, endDate)
-            .filter { !it.isDeleted }
+            .filter { !it.isDeleted && (!excludeSampleTransactions || !it.isSample) }
             
         // Filter by budget type (only count CREDIT as spending on credit cards, not bank-account refunds)
         transactions = if (budget.budgetType == BudgetType.EXPENSE) {
@@ -232,31 +322,7 @@ class BudgetRepository @Inject constructor(
             }
         }
         
-        val effectiveCurrency = displayCurrency ?: budget.currency
         val (totalSpending, categorySpending) = computeSpendingTotals(transactions, effectiveCurrency)
-
-        val rawCategoryLimits = budgetDao.getCategoryLimitsForBudgetSync(budget.id)
-        val convertedBudget = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
-            budget.copy(
-                amount = currencyConversionService.convertAmount(budget.amount, budget.currency, effectiveCurrency),
-                currency = effectiveCurrency
-            )
-        } else {
-            budget
-        }
-        val categoryLimits = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
-            rawCategoryLimits.map { limit ->
-                limit.copy(
-                    limitAmount = currencyConversionService.convertAmount(
-                        limit.limitAmount,
-                        budget.currency,
-                        effectiveCurrency
-                    )
-                )
-            }
-        } else {
-            rawCategoryLimits
-        }
 
         // Calculate days remaining (inclusive of start and end calendar days)
         val totalDays = (java.time.temporal.ChronoUnit.DAYS.between(startDate.toLocalDate(), endDate.toLocalDate()).toInt() + 1)
@@ -294,7 +360,9 @@ class BudgetRepository @Inject constructor(
             return budgetAccountIds.contains(legacyKey)
         }
         val last4 = txn.fromAccount?.trim()?.ifBlank { null } ?: return false
-        val matched = accountsById.values.firstOrNull { it.accountLast4.equals(last4, ignoreCase = true) } ?: return false
+        val matched = accountsById.values
+            .filter { it.accountLast4.equals(last4, ignoreCase = true) }
+            .singleOrNull() ?: return false
         return budgetAccountIds.contains(matched.id) ||
             budgetAccountIds.contains("${matched.bankName}:${matched.accountLast4}")
     }
@@ -308,25 +376,32 @@ class BudgetRepository @Inject constructor(
             return accountsById[explicitId]?.isCreditCard == true
         }
         val last4 = tx.fromAccount?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        return accountsById.values.firstOrNull { it.accountLast4.equals(last4, ignoreCase = true) }?.isCreditCard == true
+        val matches = accountsById.values.filter { it.accountLast4.equals(last4, ignoreCase = true) }
+        return matches.isNotEmpty() && matches.all { it.isCreditCard }
     }
 
-    fun getBudgetsWithSpendingForMonth(year: Int, month: Int): Flow<List<BudgetWithSpending>> {
+    fun getBudgetsWithSpendingForMonth(
+        year: Int,
+        month: Int,
+        displayCurrency: String? = null
+    ): Flow<List<BudgetWithSpending>> {
         val startOfMonth = YearMonth.of(year, month).atDay(1).atStartOfDay()
         val endOfMonth = YearMonth.of(year, month).atEndOfMonth().atTime(java.time.LocalTime.MAX)
         
         return combine(
             budgetDao.getAllBudgets(),
             transactionDao.getAllTransactions(),
-            budgetDao.getAllCategoryLimits()
-        ) { budgets, transactions, categoryLimits ->
+            budgetDao.getAllCategoryLimits(),
+            accountBalanceDao.getAllLatestBalances()
+        ) { budgets, transactions, categoryLimits, accounts ->
+            val accountsById = accounts.associateBy { it.id }
             budgets.filter { budget ->
-                budget.isActive && (
+                budget.isActive &&
+                    !budget.endDate.isBefore(budget.startDate) &&
                     (budget.startDate.isBefore(endOfMonth) || budget.startDate.isEqual(endOfMonth)) &&
                     (budget.endDate.isAfter(startOfMonth) || budget.endDate.isEqual(startOfMonth))
-                )
             }.map { budget ->
-                calculateSpending(budget, transactions, categoryLimits)
+                calculateSpending(budget, transactions, categoryLimits, accountsById, displayCurrency)
             }
         }
     }
@@ -335,10 +410,12 @@ class BudgetRepository @Inject constructor(
         return combine(
             budgetDao.getAllBudgets(),
             transactionDao.getAllTransactions(),
-            budgetDao.getAllCategoryLimits()
-        ) { budgets, transactions, categoryLimits ->
+            budgetDao.getAllCategoryLimits(),
+            accountBalanceDao.getAllLatestBalances()
+        ) { budgets, transactions, categoryLimits, accounts ->
+            val accountsById = accounts.associateBy { it.id }
             budgets.map { budget ->
-                calculateSpending(budget, transactions, categoryLimits, displayCurrency)
+                calculateSpending(budget, transactions, categoryLimits, accountsById, displayCurrency)
             }
         }
     }
@@ -347,12 +424,49 @@ class BudgetRepository @Inject constructor(
         budget: BudgetEntity,
         allTransactions: List<TransactionEntity>,
         allCategoryLimits: List<BudgetCategoryLimitEntity>,
+        accountsById: Map<String, com.reddy.vittify.data.database.entity.AccountBalanceEntity>,
         displayCurrency: String? = null
     ): BudgetWithSpending {
         val startDate = budget.startDate
         val endDate = budget.endDate
+        val effectiveCurrency = displayCurrency ?: budget.currency
+        val convertedBudget = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
+            budget.copy(
+                amount = currencyConversionService.convertAmount(budget.amount, budget.currency, effectiveCurrency),
+                currency = effectiveCurrency
+            )
+        } else {
+            budget
+        }
+
+        // Get category limits for this budget (converted directly into effectiveCurrency)
+        val rawLimits = allCategoryLimits.filter { it.budgetId == budget.id }
+        val categoryLimits = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
+            rawLimits.map { limit ->
+                limit.copy(
+                    limitAmount = currencyConversionService.convertAmount(
+                        limit.limitAmount,
+                        budget.currency,
+                        effectiveCurrency
+                    )
+                )
+            }
+        } else {
+            rawLimits
+        }
+
+        if (endDate.isBefore(startDate)) {
+            return BudgetWithSpending(
+                budget = convertedBudget,
+                currentSpending = BigDecimal.ZERO,
+                categoryLimits = categoryLimits,
+                categorySpending = emptyMap(),
+                daysRemaining = 0,
+                daysInMonth = 1
+            )
+        }
+
         val now = LocalDateTime.now()
-        val accountsById = accountBalanceDao.getAllLatestBalances().first().associateBy { it.id }
 
         // Filter transactions for this specific budget (already excludes deleted by DAO)
         var transactions = allTransactions.filter { txn ->
@@ -382,33 +496,7 @@ class BudgetRepository @Inject constructor(
             }
         }
 
-        val effectiveCurrency = displayCurrency ?: budget.currency
         val (totalSpending, categorySpending) = computeSpendingTotals(transactions, effectiveCurrency)
-
-        val convertedBudget = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
-            budget.copy(
-                amount = currencyConversionService.convertAmount(budget.amount, budget.currency, effectiveCurrency),
-                currency = effectiveCurrency
-            )
-        } else {
-            budget
-        }
-
-        // Get category limits for this budget (converted directly into effectiveCurrency)
-        val rawLimits = allCategoryLimits.filter { it.budgetId == budget.id }
-        val categoryLimits = if (!effectiveCurrency.equals(budget.currency, ignoreCase = true)) {
-            rawLimits.map { limit ->
-                limit.copy(
-                    limitAmount = currencyConversionService.convertAmount(
-                        limit.limitAmount,
-                        budget.currency,
-                        effectiveCurrency
-                    )
-                )
-            }
-        } else {
-            rawLimits
-        }
 
         // Calculate days remaining (inclusive of start and end calendar days)
         val totalDays = (java.time.temporal.ChronoUnit.DAYS.between(startDate.toLocalDate(), endDate.toLocalDate()).toInt() + 1)

@@ -1092,18 +1092,21 @@ class BackupImporter @Inject constructor(
         targetOwnerId: String
     ) {
         val existingBudgets = database.budgetDao().getAllBudgets().first()
-        // Key by Name + Year + Month
-        val existingKeys = existingBudgets.map { "${it.name}_${it.year}_${it.month}" }.toSet()
+        // Key by Name + Year + Month + Owner so partner/device budgets with the same name never collide
+        val existingKeys = existingBudgets.map { existing ->
+            val owner = targetOwnerId.ifBlank { existing.ownerId }
+            "${existing.name}_${existing.year}_${existing.month}_${existing.ownerId.ifBlank { owner }}"
+        }.toSet()
 
         // Map to track OldID -> NewID for limits
         val idMap = mutableMapOf<Long, Long>()
 
         budgets.forEach { budget ->
             val sanitizedBudget = budget.sanitize()
-            val key = "${sanitizedBudget.name}_${sanitizedBudget.year}_${sanitizedBudget.month}"
+            val owner = targetOwnerId.ifBlank { sanitizedBudget.ownerId }
+            val key = "${sanitizedBudget.name}_${sanitizedBudget.year}_${sanitizedBudget.month}_$owner"
             if (!existingKeys.contains(key)) {
                 val oldId = sanitizedBudget.id
-                val owner = targetOwnerId.ifBlank { sanitizedBudget.ownerId }
                 val newBudget = sanitizedBudget.copy(id = 0, ownerId = owner)
                 val newId = database.budgetDao().insertBudget(newBudget)
 

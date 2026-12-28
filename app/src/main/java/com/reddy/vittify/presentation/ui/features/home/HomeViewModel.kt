@@ -548,47 +548,33 @@ class HomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val yearMonth = YearMonth.now()
-            combine(
-                budgetRepository.getBudgetsWithSpendingForMonth(yearMonth.year, yearMonth.monthValue).distinctUntilChanged(),
-                selectedCurrencyCombined,
-                p2pPreferences.coupleViewState,
-                currencyConversionService.rateChangeTrigger
-            ) { allBudgets, targetCurrency, coupleState, _ ->
-                val myDeviceId = p2pPreferences.getDeviceId()
-                val budgets = allBudgets.filterByViewMode(
-                    coupleState.viewMode,
-                    coupleState.coupleEnabled,
-                    myDeviceId,
-                    coupleState.partnerDeviceId
-                ) { it.budget.ownerId }
-
-                val convertedBudgets = budgets.map { budgetWithSpending ->
-                    if (budgetWithSpending.budget.currency != targetCurrency) {
-                        val convertedAmount = convertIfNeeded(
-                            budgetWithSpending.budget.amount,
-                            budgetWithSpending.budget.currency,
-                            targetCurrency
-                        )
-                        val convertedSpending = convertIfNeeded(
-                            budgetWithSpending.currentSpending,
-                            budgetWithSpending.budget.currency,
-                            targetCurrency
-                        )
-                        budgetWithSpending.copy(
-                            budget = budgetWithSpending.budget.copy(amount = convertedAmount, currency = targetCurrency),
-                            currentSpending = convertedSpending
-                        )
-                    } else {
-                        budgetWithSpending
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            selectedCurrencyCombined
+                .flatMapLatest { targetCurrency ->
+                    val yearMonth = YearMonth.now()
+                    combine(
+                        budgetRepository.getBudgetsWithSpendingForMonth(
+                            year = yearMonth.year,
+                            month = yearMonth.monthValue,
+                            displayCurrency = targetCurrency
+                        ).distinctUntilChanged(),
+                        p2pPreferences.coupleViewState,
+                        currencyConversionService.rateChangeTrigger
+                    ) { allBudgets, coupleState, _ ->
+                        val myDeviceId = p2pPreferences.getDeviceId()
+                        allBudgets.filterByViewMode(
+                            coupleState.viewMode,
+                            coupleState.coupleEnabled,
+                            myDeviceId,
+                            coupleState.partnerDeviceId
+                        ) { it.budget.ownerId }.toImmutableList()
                     }
-                }.toImmutableList()
-
-                _uiState.update { it.copy(activeBudgets = convertedBudgets) }
-            }
+                }
                 .distinctUntilChanged()
                 .conflate()
-                .collectLatest { }
+                .collectLatest { convertedBudgets ->
+                    _uiState.update { it.copy(activeBudgets = convertedBudgets) }
+                }
         }
 
         viewModelScope.launch {

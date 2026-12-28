@@ -44,9 +44,12 @@ data class EditBudgetState(
     val accountIds: List<String> = emptyList(),
     val color: String = "#4CAF50",
     val currency: String = "INR",
-    val categoryLimits: List<EditCategoryLimit> = emptyList()
+    val categoryLimits: List<EditCategoryLimit> = emptyList(),
+    val currentSpending: BigDecimal = BigDecimal.ZERO,
+    val missingRatePair: Pair<String, String>? = null
 ) {
     val isNewBudget: Boolean get() = budgetId == null
+    val hasInvalidDateRange: Boolean get() = endDate.toLocalDate().isBefore(startDate.toLocalDate())
     
     fun getDefaultName(): String {
         return when (periodType) {

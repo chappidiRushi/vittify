@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
+import com.reddy.vittify.data.database.entity.BudgetType
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
@@ -117,13 +118,13 @@ fun BudgetHistoryScreen(
         ) {
             if (chartPoints.isNotEmpty()) {
                 item(key = "history_chart") {
-                    VittifyPlatter(modifier = Modifier.padding(bottom = spacing.compact)) {
-                        VittifyBalanceChart(
-                            points = chartPoints,
-                            currencyCode = uiState.budget?.currency ?: "INR",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
+                    VittifyBalanceChart(
+                        points = chartPoints,
+                        currencyCode = uiState.budget?.currency ?: "INR",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = spacing.compact)
+                    )
                 }
             }
 
@@ -133,6 +134,7 @@ fun BudgetHistoryScreen(
             ) { index, period ->
                 BudgetHistoryItem(
                     period = period,
+                    isSavings = uiState.budget?.budgetType == BudgetType.SAVINGS,
                     position = ListItemPosition.from(index, uiState.periods.size),
                     onClick = {
                         uiState.budget?.let { budget ->
@@ -148,13 +150,24 @@ fun BudgetHistoryScreen(
 @Composable
 private fun BudgetHistoryItem(
     period: BudgetPeriodHistory,
+    isSavings: Boolean,
     position: ListItemPosition,
     onClick: () -> Unit
 ) {
     val spacing = VittifyTheme.spacing
     val colors = VittifyTheme.colors
     val percent = (period.percentUsed * 100).toInt()
-    val tone = if (period.isOverBudget) FinancialTone.EXPENSE else FinancialTone.NEUTRAL
+    val tone = when {
+        isSavings && period.isOverBudget -> FinancialTone.INCOME
+        isSavings -> FinancialTone.NEUTRAL
+        period.isOverBudget -> FinancialTone.EXPENSE
+        else -> FinancialTone.NEUTRAL
+    }
+    val chipAccent = when {
+        isSavings -> colors.income
+        period.isOverBudget -> colors.expense
+        else -> colors.income
+    }
 
     VittifyPlatter(
         shape = VittifyTheme.shapes.forListPosition(position),
@@ -176,12 +189,16 @@ private fun BudgetHistoryItem(
                 VittifyChip(
                     label = "$percent%",
                     variant = VittifyChipVariant.StatusTag,
-                    accentColor = if (period.isOverBudget) colors.expense else colors.income,
+                    accentColor = chipAccent,
                     compact = true
                 )
             }
 
-            VittifyProgressBar(progress = period.percentUsed)
+            VittifyProgressBar(
+                progress = period.percentUsed,
+                useThresholdColors = !isSavings,
+                fillColorOverride = if (isSavings) colors.income else null
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

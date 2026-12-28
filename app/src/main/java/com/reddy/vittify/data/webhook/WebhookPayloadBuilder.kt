@@ -162,15 +162,18 @@ class WebhookPayloadBuilder @Inject constructor(
 
     private suspend fun buildBudgets(range: WebhookDateRange, currency: String): List<WebhookBudgetPayload> {
         val budgets = budgetRepository.getAllBudgets().first()
-            .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) }
+            .filter { budget ->
+                !budget.isSample &&
+                    budget.currency.equals(currency, ignoreCase = true) &&
+                    !budget.endDate.isBefore(range.start) &&
+                    !budget.startDate.isAfter(range.end)
+            }
         return budgets.map { budget ->
-            val spending = transactionRepository.getTransactionsBetweenDates(
-                budget.startDate,
-                budget.endDate
-            ).first()
-                .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) && it.transactionType == TransactionType.EXPENSE }
-                .sumAmounts()
-            val limits = budgetRepository.getCategoryLimitsForBudgetSync(budget.id)
+            val budgetWithSpending = budgetRepository.getBudgetWithSpending(
+                budget = budget,
+                displayCurrency = currency,
+                excludeSampleTransactions = true
+            )
             WebhookBudgetPayload(
                 id = "budget_${budget.id}",
                 name = budget.name,
@@ -180,8 +183,8 @@ class WebhookPayloadBuilder @Inject constructor(
                 budgetType = budget.budgetType.name,
                 startDate = budget.startDate.format(formatter),
                 endDate = budget.endDate.format(formatter),
-                spending = spending.asPlainStringSafe(),
-                categories = limits.map {
+                spending = budgetWithSpending.currentSpending.asPlainStringSafe(),
+                categories = budgetWithSpending.categoryLimits.map {
                     WebhookBudgetCategoryPayload(
                         category = it.categoryName,
                         limit = it.limitAmount.asPlainStringSafe()

@@ -40,26 +40,33 @@ import androidx.core.graphics.toColorInt
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
+import com.reddy.vittify.data.database.entity.BudgetType
 import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.common.icons.CategoryMapping
 import com.reddy.vittify.presentation.common.mappers.mapBudgetToCardModel
 import com.reddy.vittify.presentation.common.mappers.mapTransactionToRowModel
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartSlice
 import com.reddy.vittify.presentation.ui.components.charts.VittifyDonutChart
+import com.reddy.vittify.presentation.ui.components.charts.VittifyProgressBar
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyAccountCardSkeleton
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyTransactionPlatterSkeleton
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBudgetCard
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
 import com.reddy.vittify.presentation.ui.components.financial.VittifyTransactionRow
 import com.reddy.vittify.presentation.ui.components.financial.resolveCategoryIconSpec
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyDashedDivider
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
@@ -67,6 +74,7 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.features.categories.CategoriesViewModel
+import com.reddy.vittify.presentation.ui.util.ToastManager
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 import kotlinx.collections.immutable.toImmutableList
@@ -149,7 +157,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                             showEditSheet = false
                             budgetViewModel.clearEditState()
                         },
-                        onError = {}
+                        onError = { ToastManager.showError(it) }
                     )
                 },
                 onDelete = {
@@ -162,7 +170,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                                 budgetViewModel.clearEditState()
                                 onNavigateBack()
                             },
-                            onError = {}
+                            onError = { ToastManager.showError(it) }
                         )
                     }
                 },
@@ -230,9 +238,11 @@ fun SharedTransitionScope.BudgetDetailScreen(
                 val cardModel = remember(budgetWithSpending) {
                     mapBudgetToCardModel(budgetWithSpending)
                 }
+                val isSavings = budgetWithSpending.budget.budgetType == BudgetType.SAVINGS
+                val otherLabel = stringResource(R.string.other_categories)
                 val fallbackColor = VittifyTheme.colors.income
                 val otherColor = MaterialTheme.colorScheme.outlineVariant
-                val donutSlices = remember(uiState.categoryLimitsWithSpending, categoriesMap, budgetWithSpending, context, fallbackColor, otherColor) {
+                val donutSlices = remember(uiState.categoryLimitsWithSpending, categoriesMap, budgetWithSpending, context, fallbackColor, otherColor, otherLabel) {
                     val limits = uiState.categoryLimitsWithSpending
                     val allocatedSum = limits.fold(BigDecimal.ZERO) { acc, item -> acc + item.currentSpending }
                     val unallocated = (budgetWithSpending.currentSpending - allocatedSum).coerceAtLeast(BigDecimal.ZERO)
@@ -268,7 +278,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                         } else 0f
                         limitSlices + VittifyChartSlice(
                             id = "__other__",
-                            label = "Other",
+                            label = otherLabel,
                             formattedAmount = CurrencyFormatter.formatCurrency(
                                 unallocated,
                                 budgetWithSpending.budget.currency
@@ -298,7 +308,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = innerPadding.calculateTopPadding() + spacing.tight,
-                        bottom = innerPadding.calculateBottomPadding() + spacing.hero
+                        bottom = innerPadding.calculateBottomPadding() + spacing.hero * 3
                     ),
                     verticalArrangement = Arrangement.spacedBy(spacing.standard)
                 ) {
@@ -336,17 +346,122 @@ fun SharedTransitionScope.BudgetDetailScreen(
                         }
                     }
 
+                    if (uiState.categoryLimitsWithSpending.isNotEmpty()) {
+                        item(key = "category_limits") {
+                            val colors = VittifyTheme.colors
+                            Column(
+                                modifier = Modifier.padding(horizontal = spacing.standard),
+                                verticalArrangement = Arrangement.spacedBy(spacing.tight)
+                            ) {
+                                VittifySectionHeader(title = stringResource(R.string.category_limits))
+                                VittifyPlatter {
+                                    Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
+                                        uiState.categoryLimitsWithSpending.forEachIndexed { idx, limitWithSpending ->
+                                            val cat = categoriesMap[limitWithSpending.limit.categoryName]
+                                            val currency = budgetWithSpending.budget.currency
+                                            val isOver = limitWithSpending.isOverLimit
+                                            val rawPercent = if (limitWithSpending.limit.limitAmount > BigDecimal.ZERO) {
+                                                ((limitWithSpending.currentSpending.toFloat() / limitWithSpending.limit.limitAmount.toFloat()) * 100f).toInt()
+                                            } else 0
+                                            val statusTone = when {
+                                                isSavings && isOver -> FinancialTone.INCOME
+                                                isSavings -> FinancialTone.NEUTRAL
+                                                isOver -> FinancialTone.EXPENSE
+                                                else -> FinancialTone.NEUTRAL
+                                            }
+                                            val statusColor = when {
+                                                isSavings -> colors.income
+                                                isOver -> colors.expense
+                                                else -> colors.income
+                                            }
+                                            val statusText = when {
+                                                isSavings && isOver -> stringResource(R.string.goal_reached)
+                                                isOver -> stringResource(
+                                                    R.string.exceeded_by
+                                                ) + " " + CurrencyFormatter.formatCurrency(limitWithSpending.remaining.abs(), currency)
+                                                isSavings -> CurrencyFormatter.formatCurrency(limitWithSpending.remaining.abs(), currency) + " " + stringResource(R.string.to_go).lowercase()
+                                                else -> stringResource(
+                                                    R.string.budget_left_format,
+                                                    CurrencyFormatter.formatCurrency(limitWithSpending.remaining.abs(), currency),
+                                                    CurrencyFormatter.formatCurrency(limitWithSpending.limit.limitAmount, currency)
+                                                )
+                                            }
+                                            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+                                                ) {
+                                                    VittifyCategoryBadge(
+                                                        iconSpec = resolveCategoryIconSpec(
+                                                            context = context,
+                                                            iconName = cat?.iconName,
+                                                            iconResId = cat?.iconResId ?: 0,
+                                                            fallbackVector = Icons.Rounded.Category
+                                                        ),
+                                                        tone = if (isSavings) VittifyBadgeTone.GREEN else VittifyBadgeTone.ORANGE
+                                                    )
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = limitWithSpending.limit.categoryName,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.onSurface
+                                                        )
+                                                        Text(
+                                                            text = statusText,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = statusColor
+                                                        )
+                                                    }
+                                                    Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                                                        VittifyMoneyText(
+                                                            money = MoneyFormatter.format(limitWithSpending.currentSpending, currency, tone = statusTone),
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            showDirection = false
+                                                        )
+                                                        Text(
+                                                            text = stringResource(
+                                                                R.string.of_limit_format,
+                                                                CurrencyFormatter.formatCurrency(limitWithSpending.limit.limitAmount, currency)
+                                                            ) + " • $rawPercent%",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                                VittifyProgressBar(
+                                                    progress = limitWithSpending.percentUsed,
+                                                    useThresholdColors = !isSavings,
+                                                    fillColorOverride = if (isSavings) colors.income else null
+                                                )
+                                            }
+                                            if (idx < uiState.categoryLimitsWithSpending.lastIndex) {
+                                                VittifyHorizontalDivider()
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (donutSlices.isNotEmpty()) {
                         item(key = "category_breakdown") {
                             Column(
                                 modifier = Modifier.padding(horizontal = spacing.standard),
                                 verticalArrangement = Arrangement.spacedBy(spacing.tight)
                             ) {
-                                VittifySectionHeader(title = stringResource(R.string.category_limits))
+                                VittifySectionHeader(
+                                    title = stringResource(
+                                        if (isSavings) R.string.income_breakdown else R.string.spending_breakdown
+                                    )
+                                )
                                 VittifyDonutChart(
                                     slices = donutSlices,
                                     totalFormatted = totalAllocatedSpent,
-                                    totalLabel = "Spent"
+                                    totalLabel = stringResource(if (isSavings) R.string.saved_label else R.string.spent_label)
                                 )
                             }
                         }
@@ -372,7 +487,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                                 VittifyStateView(
                                     mode = VittifyStateMode.Empty,
                                     title = stringResource(R.string.no_transactions_yet),
-                                    message = stringResource(R.string.transactions_appear_here),
+                                    message = stringResource(R.string.budget_transactions_appear_here),
                                     icon = Icons.AutoMirrored.Rounded.ReceiptLong
                                 )
                             }

@@ -10,6 +10,7 @@ import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.sync.dao.SyncChangeDao
+import com.reddy.vittify.data.sync.model.BudgetCategoryLimitsSyncPayload
 import com.reddy.vittify.data.sync.model.SubcategorySyncPayload
 import com.reddy.vittify.data.sync.model.SyncChangeEntity
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,11 @@ class SyncChangeTracker @Inject constructor(
 
     fun trackBudget(entity: BudgetEntity, operation: String) {
         trackChange(SyncChangeEntity.TYPE_BUDGET, entity.id.toString(), operation, entity)
+    }
+
+    fun trackBudgetCategoryLimits(payload: BudgetCategoryLimitsSyncPayload, operation: String = SyncChangeEntity.OP_UPDATE) {
+        val key = "${payload.budgetOwnerId}:${payload.budgetName}:${payload.budgetYear}:${payload.budgetMonth}"
+        trackChange(SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS, key, operation, payload)
     }
 
     fun trackSubcategory(payload: SubcategorySyncPayload, operation: String) {

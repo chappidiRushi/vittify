@@ -2,15 +2,18 @@ package com.reddy.vittify.presentation.ui.features.budgets
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.BudgetEntity
 import com.reddy.vittify.data.database.entity.BudgetPeriod
 import com.reddy.vittify.data.database.entity.BudgetType
 import com.reddy.vittify.data.repository.BudgetRepository
+import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
@@ -44,9 +47,31 @@ data class BudgetHistoryUiState(
 )
 
 @HiltViewModel
-class BudgetHistoryViewModel @Inject constructor(
-    private val budgetRepository: BudgetRepository
+class BudgetHistoryViewModel private constructor(
+    private val budgetRepository: BudgetRepository,
+    private val currencyRepositoryOrNull: CurrencyRepository?,
+    private val currencyConversionServiceOrNull: CurrencyConversionService?,
+    private val marker: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        budgetRepository: BudgetRepository,
+        currencyRepository: CurrencyRepository,
+        currencyConversionService: CurrencyConversionService
+    ) : this(
+        budgetRepository = budgetRepository,
+        currencyRepositoryOrNull = currencyRepository,
+        currencyConversionServiceOrNull = currencyConversionService,
+        marker = Unit
+    )
+
+    constructor(budgetRepository: BudgetRepository) : this(
+        budgetRepository = budgetRepository,
+        currencyRepositoryOrNull = null,
+        currencyConversionServiceOrNull = null,
+        marker = Unit
+    )
 
     private val _uiState = MutableStateFlow(BudgetHistoryUiState())
     val uiState: StateFlow<BudgetHistoryUiState> = _uiState.asStateFlow()
@@ -57,16 +82,25 @@ class BudgetHistoryViewModel @Inject constructor(
             try {
                 val budget = budgetRepository.getBudgetById(budgetId)
                 if (budget != null) {
+                    val targetCurrency = currencyRepositoryOrNull?.effectiveBaseCurrencyCode?.first() ?: budget.currency
+                    val displayBudget = if (!targetCurrency.equals(budget.currency, ignoreCase = true) && currencyConversionServiceOrNull != null) {
+                        budget.copy(
+                            amount = currencyConversionServiceOrNull.convertAmount(budget.amount, budget.currency, targetCurrency),
+                            currency = targetCurrency
+                        )
+                    } else {
+                        budget
+                    }
                     val periods = calculateHistoricalPeriods(budget)
                     val historyWithSpending = periods.map { period ->
-                        val spending = calculateSpendingForPeriod(budget, period.first, period.second)
+                        val spending = calculateSpendingForPeriod(budget, period.first, period.second, targetCurrency)
                         BudgetPeriodHistory(
                             name = formatPeriodName(period.first, period.second, budget.periodType),
                             startDate = period.first,
                             endDate = period.second,
-                            amount = budget.amount,
+                            amount = displayBudget.amount,
                             spent = spending,
-                            currency = budget.currency
+                            currency = displayBudget.currency
                         )
                     }
 
@@ -80,7 +114,7 @@ class BudgetHistoryViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            budget = budget,
+                            budget = displayBudget,
                             periods = historyWithSpending,
                             chartPoints = chartPoints
                         )
@@ -96,7 +130,6 @@ class BudgetHistoryViewModel @Inject constructor(
 
     private fun calculateHistoricalPeriods(budget: BudgetEntity): List<Pair<LocalDateTime, LocalDateTime>> {
         val periods = mutableListOf<Pair<LocalDateTime, LocalDateTime>>()
-        val now = LocalDateTime.now()
         val creationDate = budget.createdAt
         
         // If Custom (one-time), only show the original period
@@ -104,31 +137,29 @@ class BudgetHistoryViewModel @Inject constructor(
             return listOf(budget.startDate to budget.endDate)
         }
 
-        var currentStart = budget.startDate
-        var currentEnd = budget.endDate
+        val anchorStartDate = budget.startDate.toLocalDate()
+        var nextStartDate = anchorStartDate
 
         // Add current period
-        periods.add(currentStart to currentEnd)
+        periods.add(budget.startDate to budget.endDate)
 
         // Go backwards until the budget's actual creation date (or creation month for monthly/yearly)
         val creationLocalDate = creationDate.toLocalDate()
         val creationYearMonth = YearMonth.from(creationDate)
         
+        var step = 1L
         while (true) {
-            val prevStart = when (budget.periodType) {
-                BudgetPeriod.DAILY -> currentStart.minusDays(1).toLocalDate().atStartOfDay()
-                BudgetPeriod.WEEKLY -> currentStart.minusWeeks(1).toLocalDate().atStartOfDay()
-                BudgetPeriod.MONTHLY -> currentStart.minusMonths(1).toLocalDate().atStartOfDay()
-                BudgetPeriod.YEARLY -> currentStart.minusYears(1).toLocalDate().atStartOfDay()
+            val prevStartLocal = when (budget.periodType) {
+                BudgetPeriod.DAILY -> anchorStartDate.minusDays(step)
+                BudgetPeriod.WEEKLY -> anchorStartDate.minusWeeks(step)
+                BudgetPeriod.MONTHLY -> anchorStartDate.minusMonths(step)
+                BudgetPeriod.YEARLY -> anchorStartDate.minusYears(step)
                 else -> break
             }
-            
-            val prevEnd = when (budget.periodType) {
-                BudgetPeriod.DAILY -> prevStart.toLocalDate().atTime(LocalTime.MAX)
-                BudgetPeriod.WEEKLY -> prevStart.toLocalDate().plusDays(6).atTime(LocalTime.MAX)
-                BudgetPeriod.MONTHLY -> prevStart.toLocalDate().plusMonths(1).minusDays(1).atTime(LocalTime.MAX)
-                BudgetPeriod.YEARLY -> prevStart.toLocalDate().plusYears(1).minusDays(1).atTime(LocalTime.MAX)
-                else -> break
+            val prevStart = prevStartLocal.atStartOfDay()
+            // End exactly the day before the next period starts so month-end dates never overlap
+            val prevEnd = nextStartDate.minusDays(1).atTime(LocalTime.MAX).let { candidate ->
+                if (candidate.isBefore(prevStart)) prevStartLocal.atTime(LocalTime.MAX) else candidate
             }
 
             val isBeforeCreation = when (budget.periodType) {
@@ -140,8 +171,8 @@ class BudgetHistoryViewModel @Inject constructor(
             }
 
             periods.add(prevStart to prevEnd)
-            currentStart = prevStart
-            currentEnd = prevEnd
+            nextStartDate = prevStartLocal
+            step++
             
             // Safety break to prevent infinite loops (back up to 2 years)
             if (periods.size > 24) break
@@ -153,14 +184,14 @@ class BudgetHistoryViewModel @Inject constructor(
     private suspend fun calculateSpendingForPeriod(
         budget: BudgetEntity,
         startDate: LocalDateTime,
-        endDate: LocalDateTime
+        endDate: LocalDateTime,
+        displayCurrency: String
     ): BigDecimal {
-        // Create a temporary budget entity for calculation
         val tempBudget = budget.copy(
             startDate = startDate,
             endDate = endDate
         )
-        val spending = budgetRepository.getBudgetWithSpending(tempBudget)
+        val spending = budgetRepository.getBudgetWithSpending(tempBudget, displayCurrency = displayCurrency)
         return spending.currentSpending
     }
 
@@ -172,10 +203,18 @@ class BudgetHistoryViewModel @Inject constructor(
         
         return when (periodType) {
             BudgetPeriod.MONTHLY -> {
-                if (start.year == now.year) {
-                    start.format(DateTimeFormatter.ofPattern("MMMM d"))
+                if (start.dayOfMonth == 1) {
+                    if (start.year == now.year) {
+                        start.format(DateTimeFormatter.ofPattern("MMMM"))
+                    } else {
+                        start.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+                    }
                 } else {
-                    start.format(DateTimeFormatter.ofPattern("MMMM d, yyyy"))
+                    if (start.year == now.year && end.year == now.year) {
+                        "${start.format(DateTimeFormatter.ofPattern("MMM d"))} - ${end.format(DateTimeFormatter.ofPattern("MMM d"))}"
+                    } else {
+                        "${start.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))} - ${end.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}"
+                    }
                 }
             }
             BudgetPeriod.WEEKLY -> {

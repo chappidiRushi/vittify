@@ -7,6 +7,8 @@ import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.SyncChangeTracker
 import com.reddy.vittify.data.sync.SyncJsonSerializer
 import com.reddy.vittify.data.sync.dao.SyncChangeDao
+import com.reddy.vittify.data.sync.model.BudgetCategoryLimitSyncItem
+import com.reddy.vittify.data.sync.model.BudgetCategoryLimitsSyncPayload
 import com.reddy.vittify.data.sync.model.HandshakePayload
 import com.reddy.vittify.data.sync.model.P2pPacket
 import com.reddy.vittify.data.sync.model.PairedDevice
@@ -718,8 +720,9 @@ class P2pSyncEngine @Inject constructor(
                 }
             }
 
-            // 5. Budgets
+            // 5. Budgets & category limits
             val budgets = database.budgetDao().getAllBudgets().first()
+            val allCategoryLimits = database.budgetDao().getAllCategoryLimits().first().groupBy { it.budgetId }
             for (b in budgets) {
                 if (isLocalOwner(b.ownerId)) {
                     val stampedBudget = if (b.ownerId.isBlank()) b.copy(ownerId = myDeviceId) else b
@@ -734,6 +737,27 @@ class P2pSyncEngine @Inject constructor(
                             isSynced = false
                         )
                     )
+                    val limits = allCategoryLimits[b.id].orEmpty()
+                    if (limits.isNotEmpty()) {
+                        val payload = BudgetCategoryLimitsSyncPayload(
+                            budgetOwnerId = stampedBudget.ownerId,
+                            budgetName = stampedBudget.name,
+                            budgetYear = stampedBudget.year,
+                            budgetMonth = stampedBudget.month,
+                            limits = limits.map { BudgetCategoryLimitSyncItem(it.categoryName, it.limitAmount) }
+                        )
+                        allChanges.add(
+                            SyncChangeEntity(
+                                entityType = SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS,
+                                entityId = "${stampedBudget.ownerId}:${stampedBudget.name}:${stampedBudget.year}:${stampedBudget.month}",
+                                operation = SyncChangeEntity.OP_UPDATE,
+                                payloadJson = serializer.toJson(payload),
+                                timestamp = now,
+                                originDeviceId = myDeviceId,
+                                isSynced = false
+                            )
+                        )
+                    }
                 }
             }
 
@@ -975,8 +999,9 @@ class P2pSyncEngine @Inject constructor(
             }
         }
 
-        // 6. Budgets
+        // 6. Budgets & category limits
         val budgets = database.budgetDao().getAllBudgets().first()
+        val allCategoryLimitsForPayload = database.budgetDao().getAllCategoryLimits().first().groupBy { it.budgetId }
         for (b in budgets) {
             if (isLocalOwner(b.ownerId)) {
                 val stampedBudget = if (b.ownerId.isBlank()) b.copy(ownerId = myDeviceId) else b
@@ -990,6 +1015,26 @@ class P2pSyncEngine @Inject constructor(
                         originDeviceId = myDeviceId
                     )
                 )
+                val limits = allCategoryLimitsForPayload[b.id].orEmpty()
+                if (limits.isNotEmpty()) {
+                    val payload = BudgetCategoryLimitsSyncPayload(
+                        budgetOwnerId = stampedBudget.ownerId,
+                        budgetName = stampedBudget.name,
+                        budgetYear = stampedBudget.year,
+                        budgetMonth = stampedBudget.month,
+                        limits = limits.map { BudgetCategoryLimitSyncItem(it.categoryName, it.limitAmount) }
+                    )
+                    allPayloads.add(
+                        SyncChangePayload(
+                            entityType = SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS,
+                            entityId = "${stampedBudget.ownerId}:${stampedBudget.name}:${stampedBudget.year}:${stampedBudget.month}",
+                            operation = SyncChangeEntity.OP_UPDATE,
+                            payloadJson = serializer.toJson(payload),
+                            timestamp = System.currentTimeMillis(),
+                            originDeviceId = myDeviceId
+                        )
+                    )
+                }
             }
         }
 
