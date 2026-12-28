@@ -12,6 +12,7 @@ import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.domain.model.rule.TransactionField
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
+import com.reddy.vittify.domain.service.RuleTagApplier
 import com.reddy.vittify.data.manager.TransactionDeduplication
 import com.reddy.vittify.data.manager.DedupResult
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
@@ -31,6 +32,7 @@ class SmsTransactionProcessor @Inject constructor(
     private val subscriptionRepository: SubscriptionRepository,
     private val ruleRepository: RuleRepository,
     private val ruleEngine: RuleEngine,
+    private val ruleTagApplier: RuleTagApplier,
     private val balanceUpdateProcessor: BalanceUpdateProcessor,
     private val userPreferencesRepository: UserPreferencesRepository
 ) {
@@ -229,6 +231,7 @@ class SmsTransactionProcessor @Inject constructor(
                     val applicationsWithId = ruleApplications.map { 
                         it.copy(transactionId = rowId.toString())
                     }
+                    ruleTagApplier.applyTagModifications(rowId, applicationsWithId, finalEntityForInsert.ownerId.ifBlank { null })
                     ruleRepository.saveRuleApplications(applicationsWithId)
                 }
 

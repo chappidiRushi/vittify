@@ -82,6 +82,12 @@ data class BackupStatistics(
     @SerializedName("total_account_balances")
     val totalAccountBalances: Int = 0,
 
+    @SerializedName("total_tags")
+    val totalTags: Int = 0,
+
+    @SerializedName("total_ledger_entries")
+    val totalLedgerEntries: Int = 0,
+
     @SerializedName("date_range")
     val dateRange: DateRange? = null
 )
@@ -144,7 +150,25 @@ data class DatabaseSnapshot(
     val exchangeRates: List<ExchangeRateEntity> = emptyList(),
 
     @SerializedName("transaction_items")
-    val transactionItems: List<TransactionItemEntity> = emptyList()
+    val transactionItems: List<TransactionItemEntity> = emptyList(),
+
+    @SerializedName("tags")
+    val tags: List<TagEntity> = emptyList(),
+
+    @SerializedName("transaction_tags")
+    val transactionTags: List<TransactionTagEntity> = emptyList(),
+
+    @SerializedName("transaction_item_tags")
+    val transactionItemTags: List<TransactionItemTagEntity> = emptyList(),
+
+    @SerializedName("budget_tags")
+    val budgetTags: List<BudgetTagEntity> = emptyList(),
+
+    @SerializedName("budget_scope_categories")
+    val budgetScopeCategories: List<BudgetScopeCategoryEntity> = emptyList(),
+
+    @SerializedName("person_ledger_entries")
+    val personLedgerEntries: List<PersonLedgerEntryEntity> = emptyList()
 )
 
 data class WebhookProfileBackup(

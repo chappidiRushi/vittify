@@ -87,8 +87,6 @@ class NearbyP2pTransport @Inject constructor(
 
         override fun onConnectionResult(endpointId: String, resolution: ConnectionResolution) {
             if (resolution.status.isSuccess) {
-                Log.d(TAG, "Successfully connected to endpoint: $endpointId")
-                connectedEndpoints[endpointId] = endpointId
                 val name = endpointNames[endpointId] ?: "Vittify Device"
                 Log.d(TAG, "Successfully connected to endpoint: $endpointId ($name)")
                 connectedEndpoints[endpointId] = name
@@ -219,6 +217,9 @@ class NearbyP2pTransport @Inject constructor(
         return try {
             val payload = Payload.fromBytes(packetBytes)
             connectionsClient.sendPayload(endpoints, payload)
+                .addOnFailureListener { e ->
+                    Log.e(TAG, "Nearby async sendPayload failed for ${endpoints.size} endpoints", e)
+                }
             true
         } catch (e: Exception) {
             Log.e(TAG, "Failed to broadcast packet to ${endpoints.size} endpoints", e)

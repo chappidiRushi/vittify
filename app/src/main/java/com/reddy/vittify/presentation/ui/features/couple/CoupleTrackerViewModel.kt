@@ -276,6 +276,7 @@ class CoupleTrackerViewModel @Inject constructor(
     fun toggleCoupleTracking(enabled: Boolean) {
         if (!enabled) {
             syncEngine.stopSync()
+            p2pPreferences.setInitialDataSeeded(false)
             p2pPreferences.setCoupleTrackingEnabled(false)
             _uiState.update { it.copy(isCoupleTrackingEnabled = false) }
             coupleSyncScheduler.cancelHourlySync()
@@ -483,19 +484,14 @@ class CoupleTrackerViewModel @Inject constructor(
     }
 
     fun confirmUnpair() {
-        syncEngine.stopSync()
         coupleSyncScheduler.cancelHourlySync()
-        p2pPreferences.unpairPartner()
         _uiState.update {
             it.copy(
-                partnerUserId = null,
-                partnerName = null,
                 showUnpairDialog = false,
-                statusMessage = "Unpaired from partner"
+                statusMessage = "Unpairing from partner..."
             )
         }
         viewModelScope.launch {
-            coupleSyncScheduler.cancelHourlySync()
             syncEngine.unpair(notifyPartner = true)
             _uiState.update {
                 it.copy(

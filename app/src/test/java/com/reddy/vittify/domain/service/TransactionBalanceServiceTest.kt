@@ -547,6 +547,8 @@ class TransactionBalanceServiceTest {
     private class FakeAccountBalanceDao : AccountBalanceDao() {
         private val accounts = mutableListOf<AccountBalanceEntity>()
 
+        override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(accounts.find { it.id == id })
+
         fun seedBalance(entity: AccountBalanceEntity) {
             accounts.removeAll { it.id == entity.id || (it.bankName == entity.bankName && it.accountLast4 == entity.accountLast4) }
             accounts.add(entity)

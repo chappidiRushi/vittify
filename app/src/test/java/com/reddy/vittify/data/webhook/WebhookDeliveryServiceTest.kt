@@ -104,6 +104,7 @@ class WebhookDeliveryServiceTest {
 
         val result = service.deliver("https://example.com/hook", emptyList(), sampleEnvelope)
 
+        assertEquals("non-retryable 400 should not be retried", 1, attempts.size)
         assertFalse(result.success)
         assertEquals(400, result.httpStatus)
         assertFalse("4xx (non-429) is not retryable", result.retryable)

@@ -106,6 +106,8 @@ class SecondPassDeletionTransferAnalyticsBugHuntTest {
     @Inject lateinit var cloudSyncEngine: CloudSyncEngine
     @Inject lateinit var dataSanitizationRepository: DataSanitizationRepository
     @Inject lateinit var webCompanionGateway: AppWebCompanionGateway
+    @Inject lateinit var tagRepository: com.reddy.vittify.data.repository.TagRepository
+    @Inject lateinit var personLedgerRepository: com.reddy.vittify.data.repository.PersonLedgerRepository
 
     private lateinit var context: Context
 
@@ -195,6 +197,8 @@ class SecondPassDeletionTransferAnalyticsBugHuntTest {
         p2pPreferences = p2pPreferences,
         receiptTransactionParser = receiptTransactionParser,
         aiPreferencesRepository = aiPreferencesRepository,
+        tagRepository = tagRepository,
+        personLedgerRepository = personLedgerRepository,
         attachmentService = attachmentService,
         context = context
     )
@@ -207,6 +211,8 @@ class SecondPassDeletionTransferAnalyticsBugHuntTest {
         currencyRepository = currencyRepository,
         currencyConversionService = currencyConversionService,
         p2pPreferences = p2pPreferences,
+        tagRepository = tagRepository,
+        personLedgerRepository = personLedgerRepository,
         savedStateHandle = SavedStateHandle(),
         context = context
     )
@@ -227,6 +233,7 @@ class SecondPassDeletionTransferAnalyticsBugHuntTest {
         budgetRepository = budgetRepository,
         cloudSyncEngine = cloudSyncEngine,
         p2pPreferences = p2pPreferences,
+        personLedgerRepository = personLedgerRepository,
         context = context
     )
 
@@ -773,7 +780,8 @@ class SecondPassDeletionTransferAnalyticsBugHuntTest {
             accountBalanceDao = database.accountBalanceDao(),
             currencyRepository = currencyRepository,
             currencyConversionService = currencyConversionService,
-            p2pPreferences = p2pPreferences
+            p2pPreferences = p2pPreferences,
+            tagRepository = tagRepository
         )
         vm.initEditBudget(convertedWithSpending.budget)
         delay(400)

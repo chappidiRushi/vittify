@@ -7,9 +7,13 @@ import com.reddy.vittify.data.repository.BudgetRepository
 import com.reddy.vittify.data.repository.CategoryLimitWithSpending
 import com.reddy.vittify.data.database.dao.AccountBalanceDao
 import com.reddy.vittify.data.database.entity.BudgetPeriod
+import com.reddy.vittify.data.database.entity.BudgetScopeMode
 import com.reddy.vittify.data.database.entity.BudgetTrackType
 import com.reddy.vittify.data.database.entity.BudgetType
+import com.reddy.vittify.data.database.entity.TagEntity
+import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,7 +45,8 @@ class BudgetViewModel @Inject constructor(
     private val accountBalanceDao: AccountBalanceDao,
     private val currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
-    private val p2pPreferences: P2pSyncPreferencesRepository
+    private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val tagRepository: TagRepository
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(BudgetUiState())
@@ -58,7 +63,27 @@ class BudgetViewModel @Inject constructor(
     init {
         loadBudgets()
         loadAccounts()
+        loadTags()
         observeBaseCurrency()
+    }
+
+    private fun loadTags() {
+        viewModelScope.launch {
+            combine(
+                tagRepository.getAllTags(),
+                p2pPreferences.coupleViewState
+            ) { tags, coupleState ->
+                val myDeviceId = p2pPreferences.getDeviceId()
+                tags.filterByViewMode(
+                    coupleState.viewMode,
+                    coupleState.coupleEnabled,
+                    myDeviceId,
+                    coupleState.partnerDeviceId
+                ) { it.ownerId }
+            }.collect { tags ->
+                _uiState.update { it.copy(allTags = tags) }
+            }
+        }
     }
 
     fun setViewMode(mode: ViewMode) {
@@ -95,6 +120,27 @@ class BudgetViewModel @Inject constructor(
         val myDeviceId: String
     )
 
+    private fun buildTxOwnerFilter(
+        accounts: List<com.reddy.vittify.data.database.entity.AccountBalanceEntity>,
+        coupleState: com.reddy.vittify.data.sync.model.CoupleViewState,
+        myDeviceId: String
+    ): ((com.reddy.vittify.data.database.entity.TransactionEntity) -> Boolean)? {
+        if (!coupleState.coupleEnabled || coupleState.viewMode == ViewMode.COMBINED) return null
+        val partnerId = coupleState.partnerDeviceId ?: return null
+        val accountOwnerMap = accounts.associate { it.id to it.ownerId }
+        val accountLast4OwnerMap = accounts.filter { it.ownerId.isNotBlank() }.associate { it.accountLast4 to it.ownerId }
+        return { tx ->
+            val owner = tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
+                ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
+                ?: tx.ownerId
+            when (coupleState.viewMode) {
+                ViewMode.PERSONAL -> owner == myDeviceId || owner.isBlank()
+                ViewMode.PARTNER -> owner == partnerId
+                ViewMode.COMBINED -> true
+            }
+        }
+    }
+
     fun loadBudgets() {
         budgetsCollectionJob?.cancel()
         budgetsCollectionJob = viewModelScope.launch {
@@ -105,12 +151,19 @@ class BudgetViewModel @Inject constructor(
                         budgetRepository.getAllBudgets(),
                         transactionRepository.getAllTransactions(),
                         budgetRepository.getAllCategoryLimits(),
-                        accountBalanceDao.getAllLatestBalances()
-                    ) { budgets, _, _, _ -> budgets },
+                        accountBalanceDao.getAllLatestBalances(),
+                        combine(
+                            budgetRepository.getAllBudgetTags(),
+                            budgetRepository.getAllScopeCategories(),
+                            tagRepository.getAllTransactionTags(),
+                            tagRepository.getAllTransactionItemTags(),
+                            budgetRepository.getAllLedgerEntries()
+                        ) { _, _, _, _, _ -> Unit }
+                    ) { budgets, _, _, accounts, _ -> budgets to accounts },
                     currencyRepository.effectiveBaseCurrencyCode,
                     p2pPreferences.coupleViewState,
                     currencyConversionService.rateChangeTrigger
-                ) { allRawBudgets, targetCurrency, coupleState, _ ->
+                ) { (allRawBudgets, accounts), targetCurrency, coupleState, _ ->
                     val myDeviceId = p2pPreferences.getDeviceId()
                     val filteredBudgets = allRawBudgets.filterByViewMode(
                         coupleState.viewMode,
@@ -118,8 +171,13 @@ class BudgetViewModel @Inject constructor(
                         myDeviceId,
                         coupleState.partnerDeviceId
                     ) { it.ownerId }
+                    val txFilter = buildTxOwnerFilter(accounts, coupleState, myDeviceId)
                     val converted = filteredBudgets.map { budget ->
-                        budgetRepository.getBudgetWithSpending(budget, displayCurrency = targetCurrency)
+                        budgetRepository.getBudgetWithSpending(
+                            budget = budget,
+                            displayCurrency = targetCurrency,
+                            transactionFilter = txFilter
+                        )
                     }
                     BudgetCombineResult(converted, coupleState.viewMode, coupleState.coupleEnabled, coupleState.partnerName, myDeviceId)
                 }.collect { result ->
@@ -156,13 +214,21 @@ class BudgetViewModel @Inject constructor(
                     budgetRepository.getAllBudgets(),
                     transactionRepository.getAllTransactions(),
                     budgetRepository.getAllCategoryLimits(),
-                    accountBalanceDao.getAllLatestBalances()
-                ) { allBudgets, _, _, _ -> allBudgets },
+                    accountBalanceDao.getAllLatestBalances(),
+                    combine(
+                        budgetRepository.getAllBudgetTags(),
+                        budgetRepository.getAllScopeCategories(),
+                        tagRepository.getAllTransactionTags(),
+                        tagRepository.getAllTransactionItemTags(),
+                        budgetRepository.getAllLedgerEntries()
+                    ) { _, _, _, _, _ -> Unit }
+                ) { allBudgets, _, _, accounts, _ -> allBudgets to accounts },
                 currencyRepository.effectiveBaseCurrencyCode,
+                p2pPreferences.coupleViewState,
                 currencyConversionService.rateChangeTrigger
-            ) { allBudgets, effectiveCurrency, _ ->
-                allBudgets.find { it.id == budgetId } to effectiveCurrency
-            }.collect { (found, effectiveCurrency) ->
+            ) { (allBudgets, accounts), effectiveCurrency, coupleState, _ ->
+                Triple(allBudgets.find { it.id == budgetId }, effectiveCurrency, accounts to coupleState)
+            }.collect { (found, effectiveCurrency, ownerContext) ->
                 if (found != null) {
                     var targetBudget = found
                     
@@ -180,11 +246,13 @@ class BudgetViewModel @Inject constructor(
                         }
                     }
 
+                    val txFilter = buildTxOwnerFilter(ownerContext.first, ownerContext.second, p2pPreferences.getDeviceId())
                     // Compute spending, budget limit, and category limits directly in effectiveCurrency
                     // so there is zero double-FX round-trip drift or unconverted category limit.
                     val budgetWithSpending = budgetRepository.getBudgetWithSpending(
                         budget = targetBudget,
-                        displayCurrency = effectiveCurrency
+                        displayCurrency = effectiveCurrency,
+                        transactionFilter = txFilter
                     )
 
                     val categoryLimitsWithSpending = budgetWithSpending.categoryLimits.map { limit ->
@@ -217,12 +285,14 @@ class BudgetViewModel @Inject constructor(
             combine(
                 budgetRepository.getAllBudgets(),
                 currencyRepository.effectiveBaseCurrencyCode,
-                currencyConversionService.rateChangeTrigger
-            ) { allBudgets, mainCurrency, _ ->
-                Triple(allBudgets.find { it.id == budgetId }, mainCurrency, Unit)
+                currencyConversionService.rateChangeTrigger,
+                accountBalanceDao.getAllLatestBalances(),
+                p2pPreferences.coupleViewState
+            ) { allBudgets, mainCurrency, _, accounts, coupleState ->
+                Triple(allBudgets.find { it.id == budgetId }, mainCurrency, accounts to coupleState)
             }
                 .distinctUntilChanged()
-                .collectLatest { (latestBudget, mainCurrency, _) ->
+                .collectLatest { (latestBudget, mainCurrency, ownerContext) ->
                     val budget = latestBudget ?: return@collectLatest
                     val collectionBudget = if (startDate != null && endDate != null) {
                         try {
@@ -233,7 +303,12 @@ class BudgetViewModel @Inject constructor(
                         } catch (e: Exception) { budget }
                     } else budget
 
-                    budgetRepository.getTransactionsForBudget(collectionBudget, preserveOriginalCurrency = true)
+                    val txFilter = buildTxOwnerFilter(ownerContext.first, ownerContext.second, p2pPreferences.getDeviceId())
+                    budgetRepository.getTransactionsForBudget(
+                        budget = collectionBudget,
+                        preserveOriginalCurrency = true,
+                        transactionFilter = txFilter
+                    )
                         .collectLatest { transactions ->
                             val converted = transactions
                                 .filter { !it.currency.equals(mainCurrency, ignoreCase = true) }
@@ -306,6 +381,9 @@ class BudgetViewModel @Inject constructor(
             // Always load the raw DB entity so display-converted amounts/currencies never overwrite raw limits
             val rawBudget = budgetRepository.getBudgetById(budget.id) ?: budget
             val limits = budgetRepository.getCategoryLimitsForBudgetSync(rawBudget.id)
+            val scopeCats = budgetRepository.getScopeCategoriesForBudgetSync(rawBudget.id)
+            val scopeTagIds = budgetRepository.getTagIdsForBudgetSync(rawBudget.id).toSet()
+            val allTagsById = tagRepository.getAllTagsSync().associateBy { it.id }
             val currentSpending = budgetRepository.getBudgetWithSpending(
                 budget = rawBudget,
                 displayCurrency = rawBudget.currency
@@ -331,7 +409,12 @@ class BudgetViewModel @Inject constructor(
                         limitAmount = limit.limitAmount
                     )
                 },
-                currentSpending = currentSpending
+                currentSpending = currentSpending,
+                scopeMode = rawBudget.scopeMode,
+                netReimbursements = rawBudget.netReimbursements,
+                scopeCategories = scopeCats.map { it.categoryName }.distinct(),
+                scopeEventTagIds = scopeTagIds.filter { allTagsById[it]?.type == TagType.TAG }.toSet(),
+                scopePersonTagIds = scopeTagIds.filter { allTagsById[it]?.type == TagType.PERSON }.toSet()
             )
         }
     }
@@ -482,6 +565,32 @@ class BudgetViewModel @Inject constructor(
         _editBudgetState.update { it.copy(color = color) }
     }
 
+    fun updateScopeMode(mode: BudgetScopeMode) {
+        _editBudgetState.update { it.copy(scopeMode = mode) }
+    }
+
+    fun updateNetReimbursements(enabled: Boolean) {
+        _editBudgetState.update { it.copy(netReimbursements = enabled) }
+    }
+
+    fun updateScopeCategories(categories: List<String>) {
+        _editBudgetState.update { it.copy(scopeCategories = categories) }
+    }
+
+    fun updateScopeEventTagIds(tagIds: Set<Long>) {
+        _editBudgetState.update { it.copy(scopeEventTagIds = tagIds) }
+    }
+
+    fun updateScopePersonTagIds(personIds: Set<Long>) {
+        _editBudgetState.update { it.copy(scopePersonTagIds = personIds) }
+    }
+
+    fun quickCreateTag(name: String, type: TagType, onCreated: (TagEntity) -> Unit) {
+        viewModelScope.launch {
+            tagRepository.getOrCreateTag(name, type)?.let(onCreated)
+        }
+    }
+
     private fun calculateEndDate(startDate: LocalDateTime, periodType: BudgetPeriod): LocalDateTime {
         val baseDate = startDate.toLocalDate()
         return when (periodType) {
@@ -554,10 +663,19 @@ class BudgetViewModel @Inject constructor(
                                 accountIds = state.accountIds,
                                 color = state.color,
                                 currency = state.currency,
+                                scopeMode = state.scopeMode,
+                                netReimbursements = state.netReimbursements,
                                 updatedAt = LocalDateTime.now()
                             )
                         )
                         budgetRepository.replaceCategoryLimits(state.budgetId, limitPairs)
+                        budgetRepository.replaceBudgetScope(
+                            budgetId = state.budgetId,
+                            scopeMode = state.scopeMode,
+                            netReimbursements = state.netReimbursements,
+                            categories = state.scopeCategories.map { it to "" },
+                            tagIds = state.scopeEventTagIds + state.scopePersonTagIds
+                        )
                     } else {
                         onError("Budget no longer exists")
                         return@launch
@@ -576,11 +694,20 @@ class BudgetViewModel @Inject constructor(
                         budgetType = state.budgetType,
                         accountIds = state.accountIds,
                         color = state.color,
-                        currency = state.currency
+                        currency = state.currency,
+                        scopeMode = state.scopeMode,
+                        netReimbursements = state.netReimbursements
                     )
                     
                     val budgetId = budgetRepository.insertBudget(budget)
                     budgetRepository.replaceCategoryLimits(budgetId, limitPairs)
+                    budgetRepository.replaceBudgetScope(
+                        budgetId = budgetId,
+                        scopeMode = state.scopeMode,
+                        netReimbursements = state.netReimbursements,
+                        categories = state.scopeCategories.map { it to "" },
+                        tagIds = state.scopeEventTagIds + state.scopePersonTagIds
+                    )
                 }
                 
                 onSuccess()

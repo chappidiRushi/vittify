@@ -153,7 +153,6 @@ class P2pSyncPreferencesRepository @Inject constructor(
     }
 
     fun setDeviceName(name: String) {
-        prefs.edit().putString(KEY_DEVICE_NAME, name.trim()).apply()
         val trimmed = name.trim()
         prefs.edit().putString(KEY_DEVICE_NAME, trimmed).apply()
         _deviceNameFlow.value = trimmed

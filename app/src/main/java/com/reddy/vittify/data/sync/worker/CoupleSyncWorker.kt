@@ -99,10 +99,8 @@ class CoupleSyncWorker @AssistedInject constructor(
         }
 
         try {
-            // Ensure the engine and transports are started
-            p2pSyncEngine.startSync(force = false)
+            // Ensure the engine and transports are started once for this sync window
             p2pSyncEngine.startSync(force = true)
-            transportCoordinator.retryAll()
 
             val startTime = System.currentTimeMillis()
             var connected = false

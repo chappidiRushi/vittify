@@ -76,7 +76,7 @@ data class P2pPacket(
 @Keep
 data class HandshakePayload(
     val lastSyncTimestamp: Long,
-    val schemaVersion: Int = 64,
+    val schemaVersion: Int = 68,
     val permissions: Map<String, Boolean> = emptyMap(),
     val partnerUserId: String? = null,
     val userName: String? = null,

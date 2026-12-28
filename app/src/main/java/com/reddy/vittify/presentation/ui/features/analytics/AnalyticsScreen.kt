@@ -9,7 +9,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,10 +37,13 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -48,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -120,6 +127,7 @@ enum class BreakdownType {
 fun AnalyticsScreen(
     analyticsViewModel: AnalyticsViewModel = hiltViewModel(),
     onNavigateToTransactions: (category: String?, merchant: String?, period: String?, currency: String?) -> Unit = { _, _, _, _ -> },
+    onNavigateToTagTransactions: (tagId: Long, period: String?, currency: String?) -> Unit = { _, _, _ -> },
     animatedContentScope: AnimatedContentScope? = null
 ) {
     val spacing = VittifyTheme.spacing
@@ -356,6 +364,8 @@ fun AnalyticsScreen(
                 uiState.totalSpending <= BigDecimal.ZERO &&
                     uiState.transactionCount == 0 &&
                     uiState.categoryRows.isEmpty() &&
+                    uiState.peopleRows.isEmpty() &&
+                    uiState.tagRows.isEmpty() &&
                     uiState.topMerchants.isEmpty() -> {
                     item(key = "empty_analytics", contentType = "empty") {
                         VittifyPlatter(
@@ -547,6 +557,82 @@ fun AnalyticsScreen(
                         }
                     }
 
+                    if (uiState.peopleRows.isNotEmpty()) {
+                        item(key = "people_header", contentType = "section_header") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.standard),
+                                verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                VittifySectionHeader(title = "People")
+                                Text(
+                                    text = "Shared bills count under each person assigned. Split items show each person's share.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = uiState.peopleRows,
+                            key = { _, item -> "person_${item.tagId}" },
+                            contentType = { _, _ -> "tag_row" }
+                        ) { index, person ->
+                            TagBreakdownRow(
+                                item = person,
+                                isPerson = true,
+                                position = ListItemPosition.from(index, uiState.peopleRows.size),
+                                onClick = {
+                                    onNavigateToTagTransactions(
+                                        person.tagId,
+                                        selectedPeriod.name,
+                                        selectedCurrency
+                                    )
+                                },
+                                modifier = Modifier.padding(horizontal = spacing.standard)
+                            )
+                        }
+                    }
+
+                    if (uiState.tagRows.isNotEmpty()) {
+                        item(key = "tags_header", contentType = "section_header") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = spacing.standard),
+                                verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                VittifySectionHeader(title = "Tags")
+                                Text(
+                                    text = "Bills with multiple tags count under each tag, so rows may overlap.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        itemsIndexed(
+                            items = uiState.tagRows,
+                            key = { _, item -> "tag_${item.tagId}" },
+                            contentType = { _, _ -> "tag_row" }
+                        ) { index, tag ->
+                            TagBreakdownRow(
+                                item = tag,
+                                isPerson = false,
+                                position = ListItemPosition.from(index, uiState.tagRows.size),
+                                onClick = {
+                                    onNavigateToTagTransactions(
+                                        tag.tagId,
+                                        selectedPeriod.name,
+                                        selectedCurrency
+                                    )
+                                },
+                                modifier = Modifier.padding(horizontal = spacing.standard)
+                            )
+                        }
+                    }
+
                     if (uiState.topMerchants.isNotEmpty()) {
                         item(key = "merchants_header", contentType = "section_header") {
                             VittifySectionHeader(
@@ -681,6 +767,87 @@ private fun CategoryBreakdownRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    )
+}
+
+@Composable
+private fun TagBreakdownRow(
+    item: TagBreakdownUiModel,
+    isPerson: Boolean,
+    position: ListItemPosition,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+    val fallbackColor = if (isPerson) MaterialTheme.colorScheme.primary else VittifyTheme.colors.transfer
+    val tint = remember(item.colorHex, fallbackColor) {
+        runCatching { Color(item.colorHex.toColorInt()) }.getOrElse { fallbackColor }
+    }
+    val countText = when (item.transactionCount) {
+        0 -> "No transactions in period"
+        1 -> "1 TXN"
+        else -> stringResource(R.string.transactions_format, item.transactionCount)
+    }
+    val supportingText = if (!item.balanceLabel.isNullOrBlank()) {
+        "$countText • ${item.balanceLabel}"
+    } else {
+        countText
+    }
+
+    VittifyListItem(
+        position = position,
+        onClick = onClick,
+        modifier = modifier,
+        leading = {
+            Box(
+                modifier = Modifier
+                    .size(sizes.categoryBadge)
+                    .clip(shapes.badge)
+                    .background(tint.copy(alpha = VittifyTheme.alpha.badgeContainer)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPerson) Icons.Rounded.Person else Icons.Rounded.LocalOffer,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(sizes.iconLg)
+                )
+            }
+        },
+        headline = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(spacing.tight))
+                VittifyMoneyText(
+                    money = item.money,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    showDirection = false
+                )
+            }
+        },
+        supporting = {
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     )
 }

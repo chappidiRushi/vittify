@@ -204,6 +204,7 @@ class RuleEngine @Inject constructor(
                 val account = transaction.accountId?.let { accountBalanceRepository.getAccountById(it) }
                 account?.id ?: ""
             }
+            TransactionField.TAG, TransactionField.PERSON -> ""
         }
     }
 
@@ -225,6 +226,26 @@ class RuleEngine @Inject constructor(
         for (action in actions) {
             // Skip BLOCK actions as they don't modify the transaction
             if (action.actionType == ActionType.BLOCK) {
+                continue
+            }
+
+            if (action.actionType == ActionType.ADD_TAG || action.actionType == ActionType.REMOVE_TAG) {
+                val tagName = action.value.trim()
+                if (tagName.isNotEmpty()) {
+                    val targetField = if (action.field == TransactionField.PERSON) {
+                        TransactionField.PERSON
+                    } else {
+                        TransactionField.TAG
+                    }
+                    modifications.add(
+                        FieldModification(
+                            field = targetField,
+                            oldValue = null,
+                            newValue = tagName,
+                            actionType = action.actionType
+                        )
+                    )
+                }
                 continue
             }
 

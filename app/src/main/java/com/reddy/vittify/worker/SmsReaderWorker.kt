@@ -62,6 +62,7 @@ class SmsReaderWorker @AssistedInject constructor(
     private val unrecognizedSmsRepository: UnrecognizedSmsRepository,
     private val ruleRepository: RuleRepository,
     private val ruleEngine: RuleEngine,
+    private val ruleTagApplier: com.reddy.vittify.domain.service.RuleTagApplier,
     private val transactionBalanceService: TransactionBalanceService
 ) : CoroutineWorker(appContext, workerParams) {
     
@@ -405,6 +406,7 @@ class SmsReaderWorker @AssistedInject constructor(
                                         it.copy(transactionId = rowId.toString())
                                     }
                                     ruleRepository.saveRuleApplications(applicationsWithId)
+                                    ruleTagApplier.applyTagModifications(rowId, applicationsWithId, finalEntityForInsert.ownerId.ifBlank { null })
                                     Log.d(TAG, "Saved ${ruleApplications.size} rule applications for transaction: $rowId")
                                 }
                                 

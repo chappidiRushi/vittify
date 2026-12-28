@@ -139,7 +139,6 @@ class WebRtcP2pTransport @Inject constructor(
                     clusterId = clusterId
                 )
                 transmitSignalingMessage(msg, currentKey)
-                delay(3000L)
                 delay(5000L)
             }
         }

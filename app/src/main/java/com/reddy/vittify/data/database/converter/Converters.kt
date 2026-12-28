@@ -5,8 +5,11 @@ import com.reddy.vittify.data.database.entity.CategoryType
 import com.reddy.vittify.data.database.entity.SubscriptionState
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.database.entity.BudgetPeriod
+import com.reddy.vittify.data.database.entity.BudgetScopeMode
 import com.reddy.vittify.data.database.entity.BudgetTrackType
 import com.reddy.vittify.data.database.entity.BudgetType
+import com.reddy.vittify.data.database.entity.LedgerDirection
+import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.data.database.entity.WebhookDataType
 import com.reddy.vittify.data.database.entity.WebhookLogStatus
 import com.reddy.vittify.data.database.entity.WebhookRangePreset
@@ -131,6 +134,36 @@ class Converters {
         } catch (e: Exception) {
             BudgetType.EXPENSE
         }
+    }
+
+    @TypeConverter
+    fun fromBudgetScopeMode(value: BudgetScopeMode): String = value.name
+
+    @TypeConverter
+    fun toBudgetScopeMode(value: String): BudgetScopeMode = try {
+        BudgetScopeMode.valueOf(value)
+    } catch (e: Exception) {
+        BudgetScopeMode.ALL
+    }
+
+    @TypeConverter
+    fun fromTagType(value: TagType): String = value.name
+
+    @TypeConverter
+    fun toTagType(value: String): TagType = try {
+        TagType.valueOf(value)
+    } catch (e: Exception) {
+        TagType.TAG
+    }
+
+    @TypeConverter
+    fun fromLedgerDirection(value: LedgerDirection): String = value.name
+
+    @TypeConverter
+    fun toLedgerDirection(value: String): LedgerDirection = try {
+        LedgerDirection.valueOf(value)
+    } catch (e: Exception) {
+        LedgerDirection.LENT
     }
 
     @TypeConverter

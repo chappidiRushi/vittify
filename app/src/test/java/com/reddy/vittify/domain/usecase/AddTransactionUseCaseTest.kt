@@ -592,6 +592,7 @@ class AddTransactionUseCaseTest {
         override suspend fun deleteZeroAmountTransactions(): Int = 0
         override suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int = 0
         override suspend fun unlinkTransactionsForAccount(accountId: String): Int = 0
+        override suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int = 0
         override suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int = 0
     }
 
@@ -624,6 +625,8 @@ class AddTransactionUseCaseTest {
 
     private class FakeAccountBalanceDao : AccountBalanceDao() {
         private val accounts = mutableListOf<AccountBalanceEntity>()
+
+        override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(accounts.find { it.id == id })
 
         fun seedBalance(entity: AccountBalanceEntity) {
             accounts.removeAll { it.bankName == entity.bankName && it.accountLast4 == entity.accountLast4 }

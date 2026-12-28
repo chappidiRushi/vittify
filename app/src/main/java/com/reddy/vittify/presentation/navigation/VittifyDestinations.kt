@@ -303,6 +303,7 @@ data class Transactions(
     val period: String? = null,
     val currency: String? = null,
     val type: String? = null,
+    val tagId: Long? = null,
     val focusSearch: Boolean = false
 )
 
@@ -312,6 +313,7 @@ data class Transactions(
 @Serializable data class CurrencySettings(val targetOptionId: String? = null)
 @Serializable object Subscriptions
 @Serializable object Categories
+@Serializable data class PeopleAndTags(val initialTab: String = "PERSON", val personId: Long? = null)
 
 @Serializable object Analytics
 

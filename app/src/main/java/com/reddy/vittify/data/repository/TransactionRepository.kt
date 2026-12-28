@@ -26,7 +26,8 @@ class TransactionRepository @Inject constructor(
     private val syncChangeTracker: dagger.Lazy<com.reddy.vittify.data.sync.SyncChangeTracker>? = null,
     private val p2pPreferences: dagger.Lazy<com.reddy.vittify.data.sync.P2pSyncPreferencesRepository>? = null,
     private val accountBalanceDao: dagger.Lazy<com.reddy.vittify.data.database.dao.AccountBalanceDao>? = null,
-    private val currencyConversionService: dagger.Lazy<com.reddy.vittify.data.currency.CurrencyConversionService>? = null
+    private val currencyConversionService: dagger.Lazy<com.reddy.vittify.data.currency.CurrencyConversionService>? = null,
+    private val personLedgerRepository: dagger.Lazy<PersonLedgerRepository>? = null
 ) {
     fun getAllTransactions(): Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
         .map { list -> list.filter { !it.transactionType.isBalanceMarker() } }
@@ -171,7 +172,10 @@ class TransactionRepository @Inject constructor(
         if (!existing.isDeleted) {
             val deletedEntity = existing.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deletedEntity)
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(existing.id)
             syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        } else if (hardDelete) {
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(existing.id)
         }
     }
 
@@ -187,7 +191,10 @@ class TransactionRepository @Inject constructor(
         if (!transaction.isDeleted) {
             val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deletedEntity)
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(id)
             syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        } else if (hardDelete) {
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(id)
         }
     }
 
@@ -245,6 +252,7 @@ class TransactionRepository @Inject constructor(
         toMutate.filter { !it.isDeleted }.forEach {
             val deleted = it.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deleted)
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(it.id)
             syncChangeTracker?.get()?.trackTransaction(deleted, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
         }
     }
@@ -271,6 +279,7 @@ class TransactionRepository @Inject constructor(
             val items = getItemsForTransactionSync(transaction.id)
             if (items.isNotEmpty()) {
                 insertTransactionItems(items.map { it.copy(id = 0, transactionId = newId) })
+                trackTransactionItemsSnapshot(newId)
             }
             transactionBalanceService.get().applyTransaction(
                 transaction = duplicate.copy(id = newId),
@@ -385,6 +394,26 @@ class TransactionRepository @Inject constructor(
 
     suspend fun deleteItemsForTransaction(transactionId: Long) =
         transactionItemDao.deleteItemsForTransaction(transactionId)
+
+    suspend fun trackTransactionItemsSnapshot(transactionId: Long) {
+        val tracker = syncChangeTracker?.get() ?: return
+        val tx = transactionDao.getTransactionById(transactionId) ?: return
+        if (tx.uuid.isBlank()) return
+        val items = transactionItemDao.getItemsForTransactionSync(transactionId).sortedBy { it.id }
+        tracker.trackTransactionItems(
+            com.reddy.vittify.data.sync.model.TransactionItemsSyncPayload(
+                transactionUuid = tx.uuid,
+                items = items.map {
+                    com.reddy.vittify.data.sync.model.TransactionItemSyncItem(
+                        name = it.name,
+                        amount = it.amount,
+                        category = it.category,
+                        subcategory = it.subcategory
+                    )
+                }
+            )
+        )
+    }
 
     suspend fun getOtherTransactionCountForMerchant(merchantName: String, excludeId: Long): Int {
         return transactionDao.getTransactionCountForMerchant(merchantName, excludeId)

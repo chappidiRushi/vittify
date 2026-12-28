@@ -66,7 +66,13 @@ data class BudgetEntity(
     val isSample: Boolean = false,
 
     @ColumnInfo(name = "owner_id", defaultValue = "")
-    val ownerId: String = ""
+    val ownerId: String = "",
+
+    @ColumnInfo(name = "scope_mode", defaultValue = "ALL")
+    val scopeMode: BudgetScopeMode = BudgetScopeMode.ALL,
+
+    @ColumnInfo(name = "net_reimbursements", defaultValue = "0")
+    val netReimbursements: Boolean = false
 )
 
 enum class BudgetPeriod {

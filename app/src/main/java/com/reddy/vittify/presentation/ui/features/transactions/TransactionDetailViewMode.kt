@@ -311,7 +311,12 @@ internal fun TransactionDetailReceiptCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val catDesc = listOfNotNull(item.category, item.subcategory).joinToString(" • ")
+                            val catDesc = listOfNotNull(
+                                item.category,
+                                item.subcategory,
+                                item.peopleNames.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                                item.tagNames.takeIf { it.isNotEmpty() }?.joinToString(", ") { "#$it" }
+                            ).joinToString(" • ")
                             Text(
                                 text = catDesc,
                                 style = MaterialTheme.typography.bodySmall,
@@ -344,6 +349,47 @@ internal fun TransactionDetailReceiptCard(
         )
 
         VittifyHorizontalDivider()
+
+        // People (separate row)
+        if (uiState.assignedPeople.isNotEmpty()) {
+            ReceiptKeyValueRow(
+                label = "People",
+                value = uiState.assignedPeople.joinToString(", ") { it.name },
+                badgeSpec = null
+            )
+            VittifyHorizontalDivider()
+        }
+
+        // Tags (separate row)
+        if (uiState.assignedEventTags.isNotEmpty()) {
+            ReceiptKeyValueRow(
+                label = "Tags",
+                value = uiState.assignedEventTags.joinToString(", ") { it.name },
+                badgeSpec = null
+            )
+            VittifyHorizontalDivider()
+        }
+
+        // Balance / Debt status row
+        if (uiState.ledgerEntries.isNotEmpty()) {
+            val tagsById = uiState.allTags.associateBy { it.id }
+            val summary = uiState.ledgerEntries.joinToString("\n") { entry ->
+                val pName = tagsById[entry.personTagId]?.name ?: "Person"
+                val label = when (entry.direction) {
+                    com.reddy.vittify.data.database.entity.LedgerDirection.LENT -> "$pName owes"
+                    com.reddy.vittify.data.database.entity.LedgerDirection.BORROWED -> "You owe $pName"
+                    com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_RECEIVED -> "$pName repaid"
+                    com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_PAID -> "You repaid $pName"
+                }
+                "$label ${com.reddy.vittify.utils.CurrencyFormatter.formatCurrency(entry.amount, entry.currency)}"
+            }
+            ReceiptKeyValueRow(
+                label = "Balance",
+                value = summary,
+                badgeSpec = null
+            )
+            VittifyHorizontalDivider()
+        }
 
         // Account / Transfer Row
         if (isTransfer) {

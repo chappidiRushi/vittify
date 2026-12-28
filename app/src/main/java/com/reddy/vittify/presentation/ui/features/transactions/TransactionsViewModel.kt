@@ -75,6 +75,7 @@ class TransactionsViewModel @Inject constructor(
     currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
     private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val tagRepository: com.reddy.vittify.data.repository.TagRepository,
     private val savedStateHandle: SavedStateHandle,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -84,7 +85,9 @@ class TransactionsViewModel @Inject constructor(
         val subcategory: Set<String>,
         val amountRange: Pair<BigDecimal, BigDecimal>?,
         val accounts: Set<String>,
-        val currencies: Set<String>
+        val currencies: Set<String>,
+        val peopleTagIds: Set<Long>,
+        val eventTagIds: Set<Long>
     )
 
     private data class FilterCriteria(
@@ -97,7 +100,9 @@ class TransactionsViewModel @Inject constructor(
         val accounts: Set<String>,
         val currencies: Set<String>,
         val typeFilter: Set<TransactionTypeFilter>,
-        val sortOption: SortOption
+        val sortOption: SortOption,
+        val peopleTagIds: Set<Long> = emptySet(),
+        val eventTagIds: Set<Long> = emptySet()
     )
 
     private data class ComputedTransactionsSnapshot(
@@ -141,6 +146,15 @@ class TransactionsViewModel @Inject constructor(
 
     private val _currenciesFilter = MutableStateFlow<Set<String>>(emptySet())
     val currenciesFilter: StateFlow<Set<String>> = _currenciesFilter.asStateFlow()
+
+    private val _peopleTagFilter = MutableStateFlow<Set<Long>>(emptySet())
+    val peopleTagFilter: StateFlow<Set<Long>> = _peopleTagFilter.asStateFlow()
+
+    private val _eventTagFilter = MutableStateFlow<Set<Long>>(emptySet())
+    val eventTagFilter: StateFlow<Set<Long>> = _eventTagFilter.asStateFlow()
+
+    val allTags: StateFlow<List<com.reddy.vittify.data.database.entity.TagEntity>> = tagRepository.getAllTags()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _transactionTypeFilter = MutableStateFlow<Set<TransactionTypeFilter>>(emptySet())
     val transactionTypeFilter: StateFlow<Set<TransactionTypeFilter>> = _transactionTypeFilter.asStateFlow()
@@ -189,7 +203,9 @@ class TransactionsViewModel @Inject constructor(
             _subcategoryFilter,
             _amountRangeFilter,
             _accountsFilter,
-            _currenciesFilter
+            _currenciesFilter,
+            _peopleTagFilter,
+            _eventTagFilter
         )
     ) { filters ->
         @Suppress("UNCHECKED_CAST")
@@ -203,7 +219,11 @@ class TransactionsViewModel @Inject constructor(
         val accEmpty = (filters[4] as Set<*>).isEmpty()
         @Suppress("UNCHECKED_CAST")
         val curEmpty = (filters[5] as Set<*>).isEmpty()
-        listOf(!typeEmpty, !catEmpty, !subEmpty, !amountNull, !accEmpty, !curEmpty).count { it }
+        @Suppress("UNCHECKED_CAST")
+        val peopleEmpty = (filters[6] as Set<*>).isEmpty()
+        @Suppress("UNCHECKED_CAST")
+        val tagsEmpty = (filters[7] as Set<*>).isEmpty()
+        listOf(!typeEmpty, !catEmpty, !subEmpty, !amountNull, !accEmpty, !curEmpty, !peopleEmpty, !tagsEmpty).count { it }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -310,9 +330,9 @@ class TransactionsViewModel @Inject constructor(
             subcategoryFilter,
             amountRangeFilter,
             accountsFilter,
-            currenciesFilter
-        ) { category, subcategory, amountRange, accounts, currencies ->
-            AttributeFilters(category, subcategory, amountRange, accounts, currencies)
+            combine(currenciesFilter, peopleTagFilter, eventTagFilter) { c, p, t -> Triple(c, p, t) }
+        ) { category, subcategory, amountRange, accounts, (currencies, peopleIds, eventIds) ->
+            AttributeFilters(category, subcategory, amountRange, accounts, currencies, peopleIds, eventIds)
         },
         transactionTypeFilter,
         sortOption
@@ -327,7 +347,9 @@ class TransactionsViewModel @Inject constructor(
             accounts = attr.accounts,
             currencies = attr.currencies,
             typeFilter = typeFilter,
-            sortOption = sort
+            sortOption = sort,
+            peopleTagIds = attr.peopleTagIds,
+            eventTagIds = attr.eventTagIds
         )
     }
         .debounce(16)
@@ -369,16 +391,16 @@ class TransactionsViewModel @Inject constructor(
                     categories,
                     subcategories,
                     accountsMap,
-                    prefsFlow
-                ) { sourceTransactions, categoriesMap, subcategoriesMap, accMap, (baseCurrencyCode, coupleState) ->
+                    combine(prefsFlow, tagRepository.observeTagMaps()) { p, tm -> p to tm }
+                ) { sourceTransactions, categoriesMap, subcategoriesMap, accMap, (prefPair, tagMaps) ->
                     Triple(
                         sourceTransactions,
                         Triple(categoriesMap, subcategoriesMap, accMap),
-                        baseCurrencyCode to coupleState
+                        Triple(prefPair.first, prefPair.second, tagMaps)
                     )
                 }.mapLatest { (sourceTransactions, maps, config) ->
                     val (categoriesMap, subcategoriesMap, accMap) = maps
-                    val (baseCurrencyCode, coupleState) = config
+                    val (baseCurrencyCode, coupleState, tagMaps) = config
                     computeTransactionsSnapshot(
                         sourceTransactions = sourceTransactions,
                         criteria = criteria,
@@ -386,7 +408,8 @@ class TransactionsViewModel @Inject constructor(
                         subcategoriesMap = subcategoriesMap,
                         accountsMap = accMap,
                         baseCurrencyCode = baseCurrencyCode,
-                        coupleState = coupleState
+                        coupleState = coupleState,
+                        tagMaps = tagMaps
                     )
                 }
             }
@@ -496,6 +519,24 @@ class TransactionsViewModel @Inject constructor(
         _amountRangeFilter.value = null
         _accountsFilter.value = emptySet()
         _currenciesFilter.value = emptySet()
+        _peopleTagFilter.value = emptySet()
+        _eventTagFilter.value = emptySet()
+    }
+
+    fun togglePeopleTagFilter(tagId: Long) {
+        _peopleTagFilter.update { cur -> if (tagId in cur) cur - tagId else cur + tagId }
+    }
+
+    fun clearPeopleTagFilter() {
+        _peopleTagFilter.value = emptySet()
+    }
+
+    fun toggleEventTagFilter(tagId: Long) {
+        _eventTagFilter.update { cur -> if (tagId in cur) cur - tagId else cur + tagId }
+    }
+
+    fun clearEventTagFilter() {
+        _eventTagFilter.value = emptySet()
     }
 
     fun setTransactionTypeFilter(filter: TransactionTypeFilter) {
@@ -631,10 +672,11 @@ class TransactionsViewModel @Inject constructor(
         merchant: String?,
         period: String?,
         currency: String?,
-        type: String?
+        type: String?,
+        tagId: Long? = null
     ) {
         if (!hasAppliedInitialFilters) {
-            applyRouteFilters(category, merchant, period, currency, type)
+            applyRouteFilters(category, merchant, period, currency, type, tagId)
             hasAppliedInitialFilters = true
         }
     }
@@ -644,10 +686,11 @@ class TransactionsViewModel @Inject constructor(
         merchant: String?,
         period: String?,
         currency: String?,
-        type: String?
+        type: String?,
+        tagId: Long? = null
     ) {
         runWithFilterChangeLoading {
-            applyRouteFilters(category, merchant, period, currency, type)
+            applyRouteFilters(category, merchant, period, currency, type, tagId)
         }
     }
 
@@ -656,7 +699,8 @@ class TransactionsViewModel @Inject constructor(
         merchant: String?,
         period: String?,
         currency: String?,
-        type: String?
+        type: String?,
+        tagId: Long? = null
     ) {
         clearCategoryFilter()
         clearExtendedFilters()
@@ -702,6 +746,17 @@ class TransactionsViewModel @Inject constructor(
         currency?.takeIf { it.isNotBlank() }?.let {
             _currenciesFilter.value = setOf(it)
         }
+
+        tagId?.let { id ->
+            viewModelScope.launch {
+                val tag = tagRepository.getTagById(id) ?: return@launch
+                if (tag.type == com.reddy.vittify.data.database.entity.TagType.PERSON) {
+                    _peopleTagFilter.value = setOf(id)
+                } else {
+                    _eventTagFilter.value = setOf(id)
+                }
+            }
+        }
     }
 
     private fun decodeUrlParam(value: String): String {
@@ -744,7 +799,8 @@ class TransactionsViewModel @Inject constructor(
         subcategoriesMap: Map<String, SubcategoryEntity>,
         accountsMap: Map<String, AccountBalanceEntity>,
         baseCurrencyCode: String,
-        coupleState: CoupleViewState
+        coupleState: CoupleViewState,
+        tagMaps: com.reddy.vittify.data.repository.TransactionTagMaps = com.reddy.vittify.data.repository.TransactionTagMaps()
     ): ComputedTransactionsSnapshot {
         val myDeviceId = p2pPreferences.getDeviceId()
         val accountOwnerMap = accountsMap.values.associate { it.id to it.ownerId }
@@ -810,17 +866,27 @@ class TransactionsViewModel @Inject constructor(
             val matchesCurrency = criteria.currencies.isEmpty() || criteria.currencies.contains(tx.currency)
             if (!matchesCurrency) return@filter false
 
+            val assignedTagIds = tagMaps.txTagIds[tx.id].orEmpty()
+            val matchesPeople = criteria.peopleTagIds.isEmpty() || assignedTagIds.any { it in criteria.peopleTagIds }
+            if (!matchesPeople) return@filter false
+
+            val matchesTags = criteria.eventTagIds.isEmpty() || assignedTagIds.any { it in criteria.eventTagIds }
+            if (!matchesTags) return@filter false
+
             if (!hasQuery) return@filter true
 
             val matchesMerchant = tx.merchantName.contains(query, ignoreCase = true)
             val matchesDescription = tx.description?.contains(query, ignoreCase = true) == true
             val matchesSmsBody = tx.smsBody?.contains(query, ignoreCase = true) == true
+            val matchesTagNames = assignedTagIds.any { tid ->
+                tagMaps.tagsById[tid]?.name?.contains(query, ignoreCase = true) == true
+            }
             val matchesNumericAmount = isNumericQuery && try {
                 tx.amount.toPlainString().replace(",", "").contains(cleanedNumericQuery)
             } catch (_: Exception) {
                 false
             }
-            matchesMerchant || matchesDescription || matchesSmsBody || matchesNumericAmount
+            matchesMerchant || matchesDescription || matchesSmsBody || matchesTagNames || matchesNumericAmount
         }
 
         val sorted = sortTransactions(filtered, criteria.sortOption)
@@ -855,19 +921,50 @@ class TransactionsViewModel @Inject constructor(
 
         val splitIds = transactionRepository.getSplitTransactionIds(sorted.map { it.id }).toSet()
 
+        val hasTagFilter = criteria.peopleTagIds.isNotEmpty() || criteria.eventTagIds.isNotEmpty()
+        val splitItemsByTxId = if (hasTagFilter && splitIds.isNotEmpty()) {
+            transactionRepository.getItemsForTransactions(splitIds.toList()).groupBy { it.transactionId }
+        } else {
+            emptyMap()
+        }
+        val activeScopeFilter = if (hasTagFilter) {
+            com.reddy.vittify.domain.model.ScopeFilter(
+                scopeMode = com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED,
+                eventTagIds = criteria.eventTagIds,
+                personTagIds = criteria.peopleTagIds
+            )
+        } else null
+
         var income = BigDecimal.ZERO
         var expenses = BigDecimal.ZERO
         var credit = BigDecimal.ZERO
         var transfer = BigDecimal.ZERO
         var investment = BigDecimal.ZERO
         for (tx in sorted) {
-            val valAmount = convertedAmounts[tx.id] ?: tx.amount
+            val baseAmount = if (activeScopeFilter != null && tx.id in splitIds) {
+                val items = splitItemsByTxId[tx.id].orEmpty()
+                val rate = if (!tx.currency.equals(baseCurrencyCode, ignoreCase = true)) {
+                    ratesByCurrency[tx.currency]
+                } else null
+                com.reddy.vittify.domain.model.ScopeMatcher.evaluateTransaction(
+                    transaction = tx,
+                    items = items,
+                    txTagIds = tagMaps.txTagIds[tx.id].orEmpty(),
+                    itemTagIds = tagMaps.itemTagIds,
+                    filter = activeScopeFilter,
+                    convertAmount = { amt ->
+                        if (rate != null) amt.multiply(rate).setScale(2, RoundingMode.HALF_UP) else amt
+                    }
+                ).matchedAmount
+            } else {
+                convertedAmounts[tx.id] ?: tx.amount
+            }
             when (tx.transactionType) {
-                TransactionType.INCOME -> income += valAmount
-                TransactionType.EXPENSE -> expenses += valAmount
-                TransactionType.CREDIT -> credit += valAmount
-                TransactionType.TRANSFER -> transfer += valAmount
-                TransactionType.INVESTMENT -> investment += valAmount
+                TransactionType.INCOME -> income += baseAmount
+                TransactionType.EXPENSE -> expenses += baseAmount
+                TransactionType.CREDIT -> credit += baseAmount
+                TransactionType.TRANSFER -> transfer += baseAmount
+                TransactionType.INVESTMENT -> investment += baseAmount
                 else -> Unit
             }
         }

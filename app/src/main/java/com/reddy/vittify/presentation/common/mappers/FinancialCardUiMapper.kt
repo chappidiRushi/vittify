@@ -83,7 +83,17 @@ fun mapAccountToCardModel(
 fun mapBudgetToCardModel(budgetWithSpending: BudgetWithSpending): BudgetCardUiModel {
     val budget = budgetWithSpending.budget
     val isSavings = budget.budgetType == BudgetType.SAVINGS
-    val periodLabel = "${budgetWithSpending.daysRemaining}d left"
+    val scopeLabels = buildList {
+        budgetWithSpending.scopeCategories.forEach { add(it.categoryName) }
+        budgetWithSpending.scopeEventTags.forEach { add(it.name) }
+        budgetWithSpending.scopePeople.forEach { add(it.name) }
+    }
+    val suffix = when {
+        budgetWithSpending.hasEmptyScopeWarning -> " • Filters removed"
+        scopeLabels.isNotEmpty() -> " • ${scopeLabels.take(2).joinToString(", ")}${if (scopeLabels.size > 2) " +${scopeLabels.size - 2}" else ""}"
+        else -> ""
+    }
+    val periodLabel = "${budgetWithSpending.daysRemaining}d left$suffix"
     val tone = when {
         isSavings && budgetWithSpending.isOverBudget -> FinancialTone.INCOME
         isSavings -> FinancialTone.NEUTRAL

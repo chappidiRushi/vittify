@@ -155,6 +155,7 @@ class P2pSyncViewModel @Inject constructor(
     fun toggleSync(enabled: Boolean) {
         if (!enabled) {
             syncEngine.stopSync()
+            p2pPreferences.setInitialDataSeeded(false)
             p2pPreferences.setSyncEnabled(false)
             _uiState.update { it.copy(isSyncEnabled = false) }
         } else if (_uiState.value.clusterId == null) {
@@ -338,17 +339,19 @@ class P2pSyncViewModel @Inject constructor(
     }
 
     fun unpairAndReset() {
-        syncEngine.stopSync()
-        p2pPreferences.clearPairingConfig()
-        _uiState.update {
-            it.copy(
-                isSyncEnabled = false,
-                clusterId = null,
-                secretKeyBase64 = null,
-                pairedDevices = persistentListOf(),
-                lastSyncTimestamp = 0L,
-                qrBitmap = null
-            )
+        viewModelScope.launch {
+            syncEngine.unpair(notifyPartner = true)
+            _uiState.update {
+                it.copy(
+                    isSyncEnabled = false,
+                    clusterId = null,
+                    secretKeyBase64 = null,
+                    pairedDevices = persistentListOf(),
+                    lastSyncTimestamp = 0L,
+                    qrBitmap = null,
+                    statusBanner = "Sync group reset and unpaired"
+                )
+            }
         }
     }
 }

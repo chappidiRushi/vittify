@@ -113,6 +113,7 @@ fun EditBudgetSheet(
     categories: List<CategoryEntity>,
     subcategoriesMap: Map<Long, List<SubcategoryEntity>> = emptyMap(),
     allAccounts: List<AccountBalanceEntity> = emptyList(),
+    allTags: List<com.reddy.vittify.data.database.entity.TagEntity> = emptyList(),
     onAmountChange: (BigDecimal) -> Unit,
     onNameChange: (String) -> Unit,
     onStartDateChange: (LocalDateTime) -> Unit,
@@ -124,6 +125,12 @@ fun EditBudgetSheet(
     onColorChange: (String) -> Unit,
     onAddCategoryLimit: (String, BigDecimal) -> Unit,
     onRemoveCategoryLimit: (String) -> Unit,
+    onScopeModeChange: (com.reddy.vittify.data.database.entity.BudgetScopeMode) -> Unit = {},
+    onNetReimbursementsChange: (Boolean) -> Unit = {},
+    onScopeCategoriesChange: (List<String>) -> Unit = {},
+    onScopeEventTagIdsChange: (Set<Long>) -> Unit = {},
+    onScopePersonTagIdsChange: (Set<Long>) -> Unit = {},
+    onQuickCreateTag: (String, com.reddy.vittify.data.database.entity.TagType, (com.reddy.vittify.data.database.entity.TagEntity) -> Unit) -> Unit = { _, _, _ -> },
     onSave: () -> Unit,
     onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit
@@ -143,6 +150,12 @@ fun EditBudgetSheet(
     var pendingCategoryName by remember { mutableStateOf<String?>(null) }
     var showTypeInfoSheet by remember { mutableStateOf(false) }
     var showTrackInfoSheet by remember { mutableStateOf(false) }
+    var showScopeCategoriesSheet by remember { mutableStateOf(false) }
+    var showScopeTagsSheet by remember { mutableStateOf(false) }
+    var showScopePeopleSheet by remember { mutableStateOf(false) }
+
+    val peopleOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON } }
+    val eventTagOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG } }
 
     val fallbackColor = VittifyTheme.colors.income
     val parsedColor = remember(budgetState.color, fallbackColor) {
@@ -549,6 +562,66 @@ fun EditBudgetSheet(
             onClick = { showAccountSheet = true }
         )
 
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+            VittifySectionHeader(title = "Scope")
+            VittifySegmentedSwitcher(
+                options = persistentListOf(
+                    VittifySwitcherOption(com.reddy.vittify.data.database.entity.BudgetScopeMode.ALL, "All transactions"),
+                    VittifySwitcherOption(com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED, "Filtered")
+                ),
+                selected = budgetState.scopeMode,
+                onSelect = onScopeModeChange
+            )
+            if (budgetState.scopeMode == com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED) {
+                VittifyPickerField(
+                    label = "Categories",
+                    value = if (budgetState.scopeCategories.isEmpty()) null else budgetState.scopeCategories.joinToString(", "),
+                    placeholder = "Any category",
+                    leadingIcon = Icons.Rounded.Category,
+                    onClick = { showScopeCategoriesSheet = true }
+                )
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                    allTags = eventTagOptions,
+                    selectedIds = budgetState.scopeEventTagIds,
+                    placeholder = "Any tag (e.g. Pregnancy)",
+                    onClick = { showScopeTagsSheet = true }
+                )
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                    allTags = peopleOptions,
+                    selectedIds = budgetState.scopePersonTagIds,
+                    placeholder = "Any person (e.g. Mom, Wife)",
+                    onClick = { showScopePeopleSheet = true }
+                )
+                val catPart = budgetState.scopeCategories.takeIf { it.isNotEmpty() }?.let { "in ${it.joinToString(" or ")}" }
+                val tagNames = eventTagOptions.filter { it.id in budgetState.scopeEventTagIds }.map { it.name }
+                val peopleNames = peopleOptions.filter { it.id in budgetState.scopePersonTagIds }.map { it.name }
+                val tagPart = tagNames.takeIf { it.isNotEmpty() }?.let { "tagged ${it.joinToString(" or ")}" }
+                val personPart = peopleNames.takeIf { it.isNotEmpty() }?.let { "for ${it.joinToString(" or ")}" }
+                val parts = listOfNotNull(catPart, tagPart, personPart)
+                val summary = if (parts.isEmpty()) {
+                    "Pick at least one category, tag, or person. Empty filtered budgets track nothing."
+                } else {
+                    "Counts matching transactions ${parts.joinToString(" and ")}."
+                }
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (parts.isEmpty()) VittifyTheme.colors.warning else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = spacing.micro)
+                )
+                if (budgetState.budgetType == BudgetType.EXPENSE && (budgetState.scopePersonTagIds.isNotEmpty() || budgetState.scopeEventTagIds.isNotEmpty())) {
+                    com.reddy.vittify.presentation.ui.components.buttons.VittifyChip(
+                        label = if (budgetState.netReimbursements) "Subtracting repayments (Net)" else "Subtract repayments",
+                        variant = com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant.Filter,
+                        selected = budgetState.netReimbursements,
+                        onClick = { onNetReimbursementsChange(!budgetState.netReimbursements) }
+                    )
+                }
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -699,5 +772,58 @@ fun EditBudgetSheet(
         }
 
         Spacer(modifier = Modifier.height(spacing.standard))
+    }
+
+    if (showScopeCategoriesSheet) {
+        val isSavings = budgetState.budgetType == BudgetType.SAVINGS
+        val options = remember(categories, context, isSavings) {
+            categories.filter { if (isSavings) it.isIncome else !it.isIncome }.map { cat ->
+                VittifySelectionOption(
+                    key = cat.name,
+                    title = cat.name,
+                    iconSpec = resolveCategoryIconSpec(context, cat.iconName, cat.iconResId, Icons.Rounded.Category),
+                    badgeTone = if (isSavings) VittifyBadgeTone.GREEN else VittifyBadgeTone.ORANGE
+                )
+            }.toImmutableList()
+        }
+        VittifySelectionBottomSheet(
+            title = "Filter categories",
+            options = options,
+            selectedKeys = budgetState.scopeCategories.toImmutableSet(),
+            multiSelect = true,
+            noneOptionLabel = "Any category",
+            onNoneSelected = {
+                onScopeCategoriesChange(emptyList())
+                showScopeCategoriesSheet = false
+            },
+            applyButtonLabel = stringResource(R.string.done),
+            onMultiSelectApply = { selected ->
+                onScopeCategoriesChange(selected.toList())
+                showScopeCategoriesSheet = false
+            },
+            onDismiss = { showScopeCategoriesSheet = false }
+        )
+    }
+
+    if (showScopeTagsSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            options = eventTagOptions,
+            selectedIds = budgetState.scopeEventTagIds,
+            onApply = onScopeEventTagIdsChange,
+            onQuickCreate = { n, cb -> onQuickCreateTag(n, com.reddy.vittify.data.database.entity.TagType.TAG, cb) },
+            onDismiss = { showScopeTagsSheet = false }
+        )
+    }
+
+    if (showScopePeopleSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            options = peopleOptions,
+            selectedIds = budgetState.scopePersonTagIds,
+            onApply = onScopePersonTagIdsChange,
+            onQuickCreate = { n, cb -> onQuickCreateTag(n, com.reddy.vittify.data.database.entity.TagType.PERSON, cb) },
+            onDismiss = { showScopePeopleSheet = false }
+        )
     }
 }

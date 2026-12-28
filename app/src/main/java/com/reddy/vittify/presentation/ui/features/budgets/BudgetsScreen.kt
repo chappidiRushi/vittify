@@ -99,6 +99,7 @@ fun SharedTransitionScope.BudgetsScreen(
                 categories = categories,
                 subcategoriesMap = subcategories,
                 allAccounts = uiState.allAccounts,
+                allTags = uiState.allTags,
                 onAmountChange = budgetViewModel::updateBudgetAmount,
                 onNameChange = budgetViewModel::updateBudgetName,
                 onStartDateChange = budgetViewModel::updateStartDate,
@@ -110,6 +111,12 @@ fun SharedTransitionScope.BudgetsScreen(
                 onColorChange = budgetViewModel::updateColor,
                 onAddCategoryLimit = budgetViewModel::addCategoryLimit,
                 onRemoveCategoryLimit = budgetViewModel::removeCategoryLimit,
+                onScopeModeChange = budgetViewModel::updateScopeMode,
+                onNetReimbursementsChange = budgetViewModel::updateNetReimbursements,
+                onScopeCategoriesChange = budgetViewModel::updateScopeCategories,
+                onScopeEventTagIdsChange = budgetViewModel::updateScopeEventTagIds,
+                onScopePersonTagIdsChange = budgetViewModel::updateScopePersonTagIds,
+                onQuickCreateTag = budgetViewModel::quickCreateTag,
                 onSave = {
                     budgetViewModel.saveBudget(
                         onSuccess = {

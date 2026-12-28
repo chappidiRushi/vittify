@@ -16,7 +16,7 @@ import java.time.LocalDateTime
 @Entity(
     tableName = "cards",
     indices = [
-        Index(value = ["bank_name", "card_last4"], unique = true),
+        Index(value = ["owner_id", "bank_name", "card_last4"], unique = true),
         Index(value = ["card_last4"]),
         Index(value = ["account_last4"]),
         Index(value = ["account_id"])

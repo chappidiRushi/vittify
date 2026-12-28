@@ -98,6 +98,8 @@ class TransactionDetailViewModel @Inject constructor(
     private val p2pPreferences: P2pSyncPreferencesRepository,
     private val receiptTransactionParser: ReceiptTransactionParser,
     private val aiPreferencesRepository: AiPreferencesRepository,
+    private val tagRepository: com.reddy.vittify.data.repository.TagRepository,
+    private val personLedgerRepository: com.reddy.vittify.data.repository.PersonLedgerRepository,
     val attachmentService: AttachmentService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -283,6 +285,22 @@ class TransactionDetailViewModel @Inject constructor(
             .flowOn(Dispatchers.Default)
             .onEach { presentation ->
                 _uiState.update { state ->
+                    val currentItemIds = state.transactionItems.map { it.id }
+                    val presentationItemIds = presentation.receiptItems.map { it.id }
+                    val existingTagsById = state.receiptItems.associateBy { it.id }
+                    val nextReceiptItems = if (presentationItemIds != currentItemIds) {
+                        // Skip stale emission whose item IDs don't match the latest loaded transactionItems
+                        state.receiptItems
+                    } else {
+                        presentation.receiptItems.map { item ->
+                            val prev = existingTagsById[item.id]
+                            if (prev != null && (prev.peopleNames.isNotEmpty() || prev.tagNames.isNotEmpty())) {
+                                item.copy(peopleNames = prev.peopleNames, tagNames = prev.tagNames)
+                            } else {
+                                item
+                            }
+                        }.let { kotlinx.collections.immutable.persistentListOf<ReceiptSplitItemDisplay>().addAll(it) }
+                    }
                     state.copy(
                         merchantIconSpec = presentation.merchantIconSpec,
                         categoryIconSpec = presentation.categoryIconSpec,
@@ -296,7 +314,7 @@ class TransactionDetailViewModel @Inject constructor(
                         formattedMinute = presentation.formattedMinute,
                         isAm = presentation.isAm,
                         formattedNextBillingDate = presentation.formattedNextBillingDate,
-                        receiptItems = presentation.receiptItems
+                        receiptItems = nextReceiptItems
                     )
                 }
             }
@@ -487,6 +505,20 @@ class TransactionDetailViewModel @Inject constructor(
                     subMap = subs,
                     isCreditCardAccount = account?.isCreditCard ?: true
                 )
+                val allTagsList = tagRepository.getAllTagsSync()
+                val tagsById = allTagsList.associateBy { it.id }
+                val txTagIds = if (transaction != null) tagRepository.getTagIdsForTransactionSync(transaction.id).toSet() else emptySet()
+                val itemTagIdsMap = if (transaction != null) tagRepository.getItemTagsMapForTransactionSync(transaction.id) else emptyMap()
+                val assignedPeople = txTagIds.mapNotNull { tagsById[it] }.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON }
+                val assignedEventTags = txTagIds.mapNotNull { tagsById[it] }.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG }
+                val ledgerEntries = if (transaction != null) personLedgerRepository.getEntriesForTransactionSync(transaction.id) else emptyList()
+                val enrichedReceiptItems = presentation.receiptItems.map { ri ->
+                    val rTags = itemTagIdsMap[ri.id].orEmpty().mapNotNull { tagsById[it] }
+                    ri.copy(
+                        peopleNames = rTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON }.map { it.name },
+                        tagNames = rTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG }.map { it.name }
+                    )
+                }.let { kotlinx.collections.immutable.persistentListOf<ReceiptSplitItemDisplay>().addAll(it) }
 
                 _uiState.update {
                     it.copy(
@@ -509,7 +541,11 @@ class TransactionDetailViewModel @Inject constructor(
                         formattedMinute = presentation.formattedMinute,
                         isAm = presentation.isAm,
                         formattedNextBillingDate = presentation.formattedNextBillingDate,
-                        receiptItems = presentation.receiptItems
+                        receiptItems = enrichedReceiptItems,
+                        allTags = allTagsList,
+                        assignedPeople = assignedPeople,
+                        assignedEventTags = assignedEventTags,
+                        ledgerEntries = ledgerEntries
                     )
                 }
             }
@@ -566,6 +602,16 @@ class TransactionDetailViewModel @Inject constructor(
         }
 
         _uiState.update { state ->
+            val tagsById = state.allTags.associateBy { it.id }
+            val existingDebt = state.ledgerEntries.firstOrNull {
+                it.transactionItemId == null &&
+                    (it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.LENT ||
+                        it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.BORROWED)
+            }
+            val existingSettle = state.ledgerEntries.firstOrNull {
+                it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_RECEIVED ||
+                    it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_PAID
+            }
             state.copy(
                 editableTransaction = state.transaction?.copy(),
                 isEditMode = true,
@@ -574,11 +620,48 @@ class TransactionDetailViewModel @Inject constructor(
                 customCycleCount = count,
                 customCycleUnit = unit,
                 customCycleEndDate = endDate,
-                editableItems = state.transactionItems.map { it.copy() }
+                editableItems = state.transactionItems.map { it.copy() },
+                editablePeopleIds = state.assignedPeople.map { it.id }.toSet(),
+                editableEventTagIds = state.assignedEventTags.map { it.id }.toSet(),
+                editableDebtMode = com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.fromLedgerDirection(existingDebt?.direction),
+                editableSettleWithPersonId = existingSettle?.personTagId,
+                editableItemPeopleIds = emptyMap(),
+                editableItemEventTagIds = emptyMap(),
+                editableItemDebtModes = emptyMap()
             )
         }
         _uiState.value.transaction?.let { txn ->
             _editableAttachments.value = attachmentService.parseAttachments(txn.attachments)
+            viewModelScope.launch {
+                val (itemPeople, itemTags, itemDebts) = withContext(Dispatchers.IO) {
+                    val items = transactionRepository.getItemsForTransactionSync(txn.id)
+                    val tagsById = tagRepository.getAllTagsSync().associateBy { it.id }
+                    val itemTagMap = tagRepository.getItemTagsMapForTransactionSync(txn.id)
+                    val entries = personLedgerRepository.getEntriesForTransactionSync(txn.id)
+                    val pMap = mutableMapOf<Int, Set<Long>>()
+                    val tMap = mutableMapOf<Int, Set<Long>>()
+                    val dMap = mutableMapOf<Int, com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode>()
+                    items.forEachIndexed { idx, item ->
+                        val tagIds = itemTagMap[item.id].orEmpty()
+                        pMap[idx] = tagIds.filter { tagsById[it]?.type == com.reddy.vittify.data.database.entity.TagType.PERSON }.toSet()
+                        tMap[idx] = tagIds.filter { tagsById[it]?.type == com.reddy.vittify.data.database.entity.TagType.TAG }.toSet()
+                        val debtEntry = entries.firstOrNull {
+                            it.transactionItemId == item.id &&
+                                (it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.LENT ||
+                                    it.direction == com.reddy.vittify.data.database.entity.LedgerDirection.BORROWED)
+                        }
+                        dMap[idx] = com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.fromLedgerDirection(debtEntry?.direction)
+                    }
+                    Triple(pMap, tMap, dMap)
+                }
+                _uiState.update {
+                    it.copy(
+                        editableItemPeopleIds = itemPeople,
+                        editableItemEventTagIds = itemTags,
+                        editableItemDebtModes = itemDebts
+                    )
+                }
+            }
             viewModelScope.launch {
                 val (matches, rows) = withContext(Dispatchers.Default) {
                     val found = transactionRepository.getTransactionsByMerchantContains(
@@ -971,16 +1054,88 @@ class TransactionDetailViewModel @Inject constructor(
         }
     }
 
+    fun updateEditablePeople(personIds: Set<Long>) {
+        _uiState.update { state ->
+            state.copy(
+                editablePeopleIds = personIds,
+                editableDebtMode = if (personIds.isEmpty()) com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE else state.editableDebtMode,
+                editableSettleWithPersonId = state.editableSettleWithPersonId?.takeIf { it in personIds }
+            )
+        }
+    }
+
+    fun updateEditableEventTags(tagIds: Set<Long>) {
+        _uiState.update { it.copy(editableEventTagIds = tagIds) }
+    }
+
+    fun updateEditableDebtMode(mode: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode) {
+        _uiState.update { it.copy(editableDebtMode = mode, editableSettleWithPersonId = null) }
+    }
+
+    fun updateEditableItemPeople(index: Int, personIds: Set<Long>) {
+        _uiState.update { state ->
+            val pMap = state.editableItemPeopleIds.toMutableMap()
+            pMap[index] = personIds
+            val dMap = state.editableItemDebtModes.toMutableMap()
+            if (personIds.isEmpty()) dMap[index] = com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE
+            state.copy(editableItemPeopleIds = pMap, editableItemDebtModes = dMap)
+        }
+    }
+
+    fun updateEditableItemEventTags(index: Int, tagIds: Set<Long>) {
+        _uiState.update { state ->
+            val tMap = state.editableItemEventTagIds.toMutableMap()
+            tMap[index] = tagIds
+            state.copy(editableItemEventTagIds = tMap)
+        }
+    }
+
+    fun updateEditableItemDebtMode(index: Int, mode: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode) {
+        _uiState.update { state ->
+            val dMap = state.editableItemDebtModes.toMutableMap()
+            dMap[index] = mode
+            state.copy(editableItemDebtModes = dMap)
+        }
+    }
+
+    fun quickCreateTag(name: String, type: com.reddy.vittify.data.database.entity.TagType, onCreated: (com.reddy.vittify.data.database.entity.TagEntity) -> Unit) {
+        viewModelScope.launch {
+            val tag = tagRepository.getOrCreateTag(name, type)
+            if (tag != null) {
+                val refreshed = tagRepository.getAllTagsSync()
+                _uiState.update { it.copy(allTags = refreshed) }
+                onCreated(tag)
+            }
+        }
+    }
+
     fun addEditableItem() {
-        val currentItems = _uiState.value.editableItems
-        val transactionId = _uiState.value.transaction?.id ?: 0L
+        val state = _uiState.value
+        val currentItems = state.editableItems
+        val newIndex = currentItems.size
+        val transactionId = state.transaction?.id ?: 0L
         val newItem = TransactionItemEntity(
             transactionId = transactionId,
             name = "",
             amount = BigDecimal.ZERO,
-            category = _uiState.value.editableTransaction?.category ?: "Miscellaneous"
+            category = state.editableTransaction?.category ?: "Miscellaneous"
         )
-        _uiState.update { it.copy(editableItems = currentItems + newItem) }
+        val pMap = state.editableItemPeopleIds.toMutableMap()
+        val tMap = state.editableItemEventTagIds.toMutableMap()
+        val dMap = state.editableItemDebtModes.toMutableMap()
+        if (state.editablePeopleIds.isNotEmpty() && !pMap.containsKey(newIndex)) pMap[newIndex] = state.editablePeopleIds
+        if (state.editableEventTagIds.isNotEmpty() && !tMap.containsKey(newIndex)) tMap[newIndex] = state.editableEventTagIds
+        if (state.editableDebtMode != com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE && !dMap.containsKey(newIndex)) {
+            dMap[newIndex] = state.editableDebtMode
+        }
+        _uiState.update {
+            it.copy(
+                editableItems = currentItems + newItem,
+                editableItemPeopleIds = pMap,
+                editableItemEventTagIds = tMap,
+                editableItemDebtModes = dMap
+            )
+        }
     }
 
     fun updateEditableItem(index: Int, updatedItem: TransactionItemEntity) {
@@ -1015,7 +1170,21 @@ class TransactionDetailViewModel @Inject constructor(
                     }
                     else -> currentTxn
                 }
-                state.copy(editableItems = currentItems, editableTransaction = updatedTxn)
+                fun <V> shiftDown(map: Map<Int, V>): Map<Int, V> = buildMap {
+                    map.forEach { (k, v) ->
+                        when {
+                            k < index -> put(k, v)
+                            k > index -> put(k - 1, v)
+                        }
+                    }
+                }
+                state.copy(
+                    editableItems = currentItems,
+                    editableTransaction = updatedTxn,
+                    editableItemPeopleIds = shiftDown(state.editableItemPeopleIds),
+                    editableItemEventTagIds = shiftDown(state.editableItemEventTagIds),
+                    editableItemDebtModes = shiftDown(state.editableItemDebtModes)
+                )
             }
             recalculateTotalFromItems()
         }
@@ -1129,9 +1298,67 @@ class TransactionDetailViewModel @Inject constructor(
 
                     transactionRepository.deleteItemsForTransaction(updatedTxn.id)
                     if (state.editableItems.isNotEmpty()) {
-                        transactionRepository.insertTransactionItems(
-                            state.editableItems.map { it.copy(id = 0, transactionId = updatedTxn.id) }
+                        val itemTagIdsByItemId = mutableMapOf<Long, Set<Long>>()
+                        val newDebtEntries = mutableListOf<com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity>()
+                        state.editableItems.forEachIndexed { idx, item ->
+                            val newItemId = transactionRepository.insertTransactionItem(
+                                item.copy(id = 0, transactionId = updatedTxn.id)
+                            )
+                            val pIds = state.editableItemPeopleIds[idx].orEmpty()
+                            val tIds = state.editableItemEventTagIds[idx].orEmpty()
+                            itemTagIdsByItemId[newItemId] = pIds + tIds
+                            val debtDir = (state.editableItemDebtModes[idx] ?: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE).toLedgerDirection()
+                            if (debtDir != null && pIds.isNotEmpty() && item.amount > BigDecimal.ZERO) {
+                                val count = BigDecimal(pIds.size)
+                                val base = item.amount.divide(count, 2, java.math.RoundingMode.DOWN)
+                                val rem = item.amount - base.multiply(count)
+                                pIds.toList().forEachIndexed { pidx, pid ->
+                                    newDebtEntries.add(
+                                        com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity(
+                                            personTagId = pid,
+                                            transactionId = updatedTxn.id,
+                                            transactionItemId = newItemId,
+                                            direction = debtDir,
+                                            amount = if (pidx == 0) base + rem else base,
+                                            currency = updatedTxn.currency,
+                                            note = item.name.ifBlank { updatedTxn.merchantName },
+                                            dateTime = updatedTxn.dateTime,
+                                            ownerId = updatedTxn.ownerId
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        transactionRepository.trackTransactionItemsSnapshot(updatedTxn.id)
+                        tagRepository.replaceSplitTransactionTags(updatedTxn.id, itemTagIdsByItemId)
+                        personLedgerRepository.replaceDebtEntriesForTransaction(updatedTxn.id, newDebtEntries)
+                    } else {
+                        transactionRepository.trackTransactionItemsSnapshot(updatedTxn.id)
+                        tagRepository.replaceTransactionTags(
+                            updatedTxn.id,
+                            state.editablePeopleIds + state.editableEventTagIds
                         )
+                        val debtDir = state.editableDebtMode.toLedgerDirection()
+                        if (debtDir != null && state.editablePeopleIds.isNotEmpty() && updatedTxn.amount > BigDecimal.ZERO) {
+                            val count = BigDecimal(state.editablePeopleIds.size)
+                            val base = updatedTxn.amount.divide(count, 2, java.math.RoundingMode.DOWN)
+                            val rem = updatedTxn.amount - base.multiply(count)
+                            val entries = state.editablePeopleIds.toList().mapIndexed { pidx, pid ->
+                                com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity(
+                                    personTagId = pid,
+                                    transactionId = updatedTxn.id,
+                                    direction = debtDir,
+                                    amount = if (pidx == 0) base + rem else base,
+                                    currency = updatedTxn.currency,
+                                    note = updatedTxn.description ?: updatedTxn.merchantName,
+                                    dateTime = updatedTxn.dateTime,
+                                    ownerId = updatedTxn.ownerId
+                                )
+                            }
+                            personLedgerRepository.replaceDebtEntriesForTransaction(updatedTxn.id, entries)
+                        } else {
+                            personLedgerRepository.replaceDebtEntriesForTransaction(updatedTxn.id, emptyList())
+                        }
                     }
 
                     syncSubscriptionForTransaction(
@@ -1159,7 +1386,6 @@ class TransactionDetailViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         transaction = normalizedTransaction,
-                        transactionItems = state.editableItems,
                         saveSuccess = true,
                         isEditMode = false,
                         editableTransaction = null,
@@ -1174,6 +1400,7 @@ class TransactionDetailViewModel @Inject constructor(
                     )
                 }
                 findLinkedSubscription(normalizedTransaction)
+                loadTransaction(normalizedTransaction.id)
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to save changes: ${e.message}") }
             } finally {

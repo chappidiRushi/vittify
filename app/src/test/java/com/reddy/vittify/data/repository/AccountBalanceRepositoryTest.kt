@@ -373,6 +373,8 @@ class AccountBalanceRepositoryTest {
         var suffixLookupCount = 0
         val accounts = mutableListOf<AccountBalanceEntity>()
 
+        override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(accounts.find { it.id == id })
+
         init {
             latestBalances.values.forEach { seedBalance(it) }
         }

@@ -25,6 +25,7 @@ import com.reddy.vittify.presentation.navigation.Home
 import com.reddy.vittify.presentation.navigation.ImportWizard
 import com.reddy.vittify.presentation.navigation.Licenses
 import com.reddy.vittify.presentation.navigation.ManageAccounts
+import com.reddy.vittify.presentation.navigation.PeopleAndTags
 import com.reddy.vittify.presentation.navigation.ManageArchivedTransactions
 import com.reddy.vittify.presentation.navigation.NotificationSettings
 import com.reddy.vittify.presentation.navigation.P2pDeviceSync
@@ -82,6 +83,7 @@ fun NavGraphBuilder.settingsNavGraph(
             targetSettingId = targetSettingId,
             onNavigateBack = { navController.safePopBackStack() },
             onNavigateToCategories = { navController.safeNavigate(Categories) },
+            onNavigateToPeopleAndTags = { navController.safeNavigate(PeopleAndTags()) },
             onNavigateToManageAccounts = { navController.safeNavigate(ManageAccounts) },
             onNavigateToRules = { navController.safeNavigate(Rules) },
             onNavigateToAppearance = { navController.safeNavigate(Appearance()) },

@@ -335,6 +335,59 @@ internal fun TransactionDetailEditContent(
                     },
                     onClick = onCategoryClick
                 )
+
+                if (uiState.editableItems.isEmpty()) {
+                    var showEditPeopleSheet by remember { mutableStateOf(false) }
+                    var showEditTagsSheet by remember { mutableStateOf(false) }
+                    val peopleOptions = remember(uiState.allTags) {
+                        uiState.allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON }
+                    }
+                    val eventTagOptions = remember(uiState.allTags) {
+                        uiState.allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG }
+                    }
+                    com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                        type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                        allTags = peopleOptions,
+                        selectedIds = uiState.editablePeopleIds,
+                        onClick = { showEditPeopleSheet = true }
+                    )
+                    com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                        type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                        allTags = eventTagOptions,
+                        selectedIds = uiState.editableEventTagIds,
+                        onClick = { showEditTagsSheet = true }
+                    )
+                    if (uiState.editablePeopleIds.isNotEmpty()) {
+                        com.reddy.vittify.presentation.ui.features.tags.DebtTrackingModePicker(
+                            selectedMode = uiState.editableDebtMode,
+                            onModeChange = viewModel::updateEditableDebtMode
+                        )
+                    }
+                    if (showEditPeopleSheet) {
+                        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+                            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                            options = peopleOptions,
+                            selectedIds = uiState.editablePeopleIds,
+                            onApply = viewModel::updateEditablePeople,
+                            onQuickCreate = { name, cb ->
+                                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.PERSON, cb)
+                            },
+                            onDismiss = { showEditPeopleSheet = false }
+                        )
+                    }
+                    if (showEditTagsSheet) {
+                        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+                            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                            options = eventTagOptions,
+                            selectedIds = uiState.editableEventTagIds,
+                            onApply = viewModel::updateEditableEventTags,
+                            onQuickCreate = { name, cb ->
+                                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.TAG, cb)
+                            },
+                            onDismiss = { showEditTagsSheet = false }
+                        )
+                    }
+                }
             }
         }
 
@@ -561,10 +614,18 @@ internal fun TransactionDetailEditContent(
 
         EditableItemsSection(
             items = uiState.editableItems,
+            allTags = uiState.allTags,
+            itemPeopleIds = uiState.editableItemPeopleIds,
+            itemEventTagIds = uiState.editableItemEventTagIds,
+            itemDebtModes = uiState.editableItemDebtModes,
             onAddItem = viewModel::addEditableItem,
             onUpdateItem = viewModel::updateEditableItem,
             onRemoveItem = viewModel::removeEditableItem,
-            onSelectCategory = onItemCategoryClick
+            onSelectCategory = onItemCategoryClick,
+            onApplyItemPeople = viewModel::updateEditableItemPeople,
+            onApplyItemTags = viewModel::updateEditableItemEventTags,
+            onItemDebtModeChange = viewModel::updateEditableItemDebtMode,
+            onQuickCreateTag = viewModel::quickCreateTag
         )
     }
 }
@@ -572,12 +633,45 @@ internal fun TransactionDetailEditContent(
 @Composable
 private fun EditableItemsSection(
     items: List<TransactionItemEntity>,
+    allTags: List<com.reddy.vittify.data.database.entity.TagEntity>,
+    itemPeopleIds: Map<Int, Set<Long>>,
+    itemEventTagIds: Map<Int, Set<Long>>,
+    itemDebtModes: Map<Int, com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode>,
     onAddItem: () -> Unit,
     onUpdateItem: (Int, TransactionItemEntity) -> Unit,
     onRemoveItem: (Int) -> Unit,
-    onSelectCategory: (Int) -> Unit
+    onSelectCategory: (Int) -> Unit,
+    onApplyItemPeople: (Int, Set<Long>) -> Unit,
+    onApplyItemTags: (Int, Set<Long>) -> Unit,
+    onItemDebtModeChange: (Int, com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode) -> Unit,
+    onQuickCreateTag: (String, com.reddy.vittify.data.database.entity.TagType, (com.reddy.vittify.data.database.entity.TagEntity) -> Unit) -> Unit
 ) {
     val spacing = VittifyTheme.spacing
+    var pickingPeopleIdx by remember { mutableStateOf<Int?>(null) }
+    var pickingTagsIdx by remember { mutableStateOf<Int?>(null) }
+    val peopleOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON } }
+    val eventTagOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG } }
+
+    pickingPeopleIdx?.let { idx ->
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            options = peopleOptions,
+            selectedIds = itemPeopleIds[idx].orEmpty(),
+            onApply = { onApplyItemPeople(idx, it) },
+            onQuickCreate = { n, cb -> onQuickCreateTag(n, com.reddy.vittify.data.database.entity.TagType.PERSON, cb) },
+            onDismiss = { pickingPeopleIdx = null }
+        )
+    }
+    pickingTagsIdx?.let { idx ->
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            options = eventTagOptions,
+            selectedIds = itemEventTagIds[idx].orEmpty(),
+            onApply = { onApplyItemTags(idx, it) },
+            onQuickCreate = { n, cb -> onQuickCreateTag(n, com.reddy.vittify.data.database.entity.TagType.TAG, cb) },
+            onDismiss = { pickingTagsIdx = null }
+        )
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -600,9 +694,17 @@ private fun EditableItemsSection(
             EditableSplitItemRow(
                 index = index,
                 item = item,
+                peopleOptions = peopleOptions,
+                eventTagOptions = eventTagOptions,
+                selectedPeopleIds = itemPeopleIds[index].orEmpty(),
+                selectedEventTagIds = itemEventTagIds[index].orEmpty(),
+                debtMode = itemDebtModes[index] ?: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE,
                 onUpdateItem = onUpdateItem,
                 onRemoveItem = onRemoveItem,
-                onSelectCategory = onSelectCategory
+                onSelectCategory = onSelectCategory,
+                onPickPeople = { pickingPeopleIdx = index },
+                onPickTags = { pickingTagsIdx = index },
+                onDebtModeChange = { onItemDebtModeChange(index, it) }
             )
         }
     }
@@ -612,9 +714,17 @@ private fun EditableItemsSection(
 private fun EditableSplitItemRow(
     index: Int,
     item: TransactionItemEntity,
+    peopleOptions: List<com.reddy.vittify.data.database.entity.TagEntity>,
+    eventTagOptions: List<com.reddy.vittify.data.database.entity.TagEntity>,
+    selectedPeopleIds: Set<Long>,
+    selectedEventTagIds: Set<Long>,
+    debtMode: com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode,
     onUpdateItem: (Int, TransactionItemEntity) -> Unit,
     onRemoveItem: (Int) -> Unit,
-    onSelectCategory: (Int) -> Unit
+    onSelectCategory: (Int) -> Unit,
+    onPickPeople: () -> Unit,
+    onPickTags: () -> Unit,
+    onDebtModeChange: (com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode) -> Unit
 ) {
     val spacing = VittifyTheme.spacing
     val (amountText, onAmountInputChanged) = rememberDecimalInputState(
@@ -667,6 +777,34 @@ private fun EditableSplitItemRow(
                 isRequired = true,
                 onClick = { onSelectCategory(index) }
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+            ) {
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                    allTags = peopleOptions,
+                    selectedIds = selectedPeopleIds,
+                    compact = true,
+                    onClick = onPickPeople,
+                    modifier = Modifier.weight(1f)
+                )
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                    allTags = eventTagOptions,
+                    selectedIds = selectedEventTagIds,
+                    compact = true,
+                    onClick = onPickTags,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (selectedPeopleIds.isNotEmpty()) {
+                com.reddy.vittify.presentation.ui.features.tags.DebtTrackingModePicker(
+                    selectedMode = debtMode,
+                    onModeChange = onDebtModeChange,
+                    title = "Item balance"
+                )
+            }
         }
     }
 }

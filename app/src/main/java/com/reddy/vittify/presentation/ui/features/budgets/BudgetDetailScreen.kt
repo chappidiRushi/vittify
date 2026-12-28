@@ -140,6 +140,7 @@ fun SharedTransitionScope.BudgetDetailScreen(
                 categories = categories,
                 subcategoriesMap = subcategories,
                 allAccounts = uiState.allAccounts,
+                allTags = uiState.allTags,
                 onAmountChange = budgetViewModel::updateBudgetAmount,
                 onNameChange = budgetViewModel::updateBudgetName,
                 onStartDateChange = budgetViewModel::updateStartDate,
@@ -151,6 +152,12 @@ fun SharedTransitionScope.BudgetDetailScreen(
                 onColorChange = budgetViewModel::updateColor,
                 onAddCategoryLimit = budgetViewModel::addCategoryLimit,
                 onRemoveCategoryLimit = budgetViewModel::removeCategoryLimit,
+                onScopeModeChange = budgetViewModel::updateScopeMode,
+                onNetReimbursementsChange = budgetViewModel::updateNetReimbursements,
+                onScopeCategoriesChange = budgetViewModel::updateScopeCategories,
+                onScopeEventTagIdsChange = budgetViewModel::updateScopeEventTagIds,
+                onScopePersonTagIdsChange = budgetViewModel::updateScopePersonTagIds,
+                onQuickCreateTag = budgetViewModel::quickCreateTag,
                 onSave = {
                     budgetViewModel.saveBudget(
                         onSuccess = {
@@ -322,6 +329,30 @@ fun SharedTransitionScope.BudgetDetailScreen(
                         }
                     }
 
+                    if (budgetWithSpending.hasEmptyScopeWarning || budgetWithSpending.reimbursedAmount > BigDecimal.ZERO) {
+                        item(key = "scope_notice") {
+                            Column(
+                                modifier = Modifier.padding(horizontal = spacing.standard),
+                                verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                            ) {
+                                if (budgetWithSpending.hasEmptyScopeWarning) {
+                                    Text(
+                                        text = "No active scope filters remain. Edit this budget to choose a category, tag, or person.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VittifyTheme.colors.warning
+                                    )
+                                }
+                                if (budgetWithSpending.reimbursedAmount > BigDecimal.ZERO) {
+                                    Text(
+                                        text = "Gross ${CurrencyFormatter.formatCurrency(budgetWithSpending.grossSpending, budgetWithSpending.budget.currency)} minus ${CurrencyFormatter.formatCurrency(budgetWithSpending.reimbursedAmount, budgetWithSpending.budget.currency)} repaid",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = VittifyTheme.colors.income
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     item(key = "date_span") {
                         Row(
                             modifier = Modifier
@@ -468,17 +499,29 @@ fun SharedTransitionScope.BudgetDetailScreen(
                     }
 
                     item(key = "tx_header") {
-                        VittifySectionHeader(
-                            title = stringResource(R.string.transactions),
-                            trailingContent = {
-                                VittifyChip(
-                                    label = transactions.size.toString(),
-                                    variant = VittifyChipVariant.StatusTag,
-                                    compact = true
+                        val hasSplitItem = transactions.any { it.id in uiState.splitTransactionIds }
+                        Column(
+                            modifier = Modifier.padding(horizontal = spacing.standard),
+                            verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                        ) {
+                            VittifySectionHeader(
+                                title = stringResource(R.string.transactions),
+                                trailingContent = {
+                                    VittifyChip(
+                                        label = transactions.size.toString(),
+                                        variant = VittifyChipVariant.StatusTag,
+                                        compact = true
+                                    )
+                                }
+                            )
+                            if (hasSplitItem) {
+                                Text(
+                                    text = "Split receipts show full amount below; the budget total counts only matching items.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            },
-                            modifier = Modifier.padding(horizontal = spacing.standard)
-                        )
+                            }
+                        }
                     }
 
                     if (transactions.isEmpty()) {
@@ -504,7 +547,11 @@ fun SharedTransitionScope.BudgetDetailScreen(
                                 accountsMap,
                                 uiState.convertedAmounts,
                                 uiState.splitTransactionIds,
-                                uiState.baseCurrency
+                                uiState.baseCurrency,
+                                uiState.isCoupleTrackingEnabled,
+                                uiState.activeViewMode,
+                                uiState.myDeviceId,
+                                uiState.partnerName
                             ) {
                                 mapTransactionToRowModel(
                                     context = context,
@@ -515,10 +562,10 @@ fun SharedTransitionScope.BudgetDetailScreen(
                                     convertedAmounts = uiState.convertedAmounts,
                                     splitTransactionIds = uiState.splitTransactionIds,
                                     baseCurrency = uiState.baseCurrency,
-                                    isCoupleTrackingEnabled = false,
-                                    activeViewMode = ViewMode.PERSONAL,
-                                    myUserId = "",
-                                    partnerName = null
+                                    isCoupleTrackingEnabled = uiState.isCoupleTrackingEnabled,
+                                    activeViewMode = uiState.activeViewMode,
+                                    myUserId = uiState.myDeviceId,
+                                    partnerName = uiState.partnerName
                                 )
                             }
                             VittifyTransactionRow(

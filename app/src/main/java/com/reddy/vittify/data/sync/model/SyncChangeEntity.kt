@@ -45,6 +45,7 @@ data class SyncChangeEntity(
         const val OP_DELETE = "DELETE"
 
         const val TYPE_TRANSACTION = "TRANSACTION"
+        const val TYPE_TRANSACTION_ITEMS = "TRANSACTION_ITEMS"
         const val TYPE_ACCOUNT = "ACCOUNT"
         const val TYPE_CATEGORY = "CATEGORY"
         const val TYPE_SUBCATEGORY = "SUBCATEGORY"
@@ -53,6 +54,10 @@ data class SyncChangeEntity(
         const val TYPE_RULE = "RULE"
         const val TYPE_CARD = "CARD"
         const val TYPE_SUBSCRIPTION = "SUBSCRIPTION"
+        const val TYPE_TAG = "TAG"
+        const val TYPE_TRANSACTION_TAGS = "TRANSACTION_TAGS"
+        const val TYPE_BUDGET_SCOPE = "BUDGET_SCOPE"
+        const val TYPE_LEDGER_ENTRY = "LEDGER_ENTRY"
     }
 }
 

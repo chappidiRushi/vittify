@@ -104,6 +104,9 @@ fun TransactionTabContent(
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val transactionAttachments by viewModel.transactionAttachments.collectAsStateWithLifecycle()
     val isAiEnabled by viewModel.isAiEnabled.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
+    val peopleOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON } }
+    val eventTagOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG } }
 
     if (uiState.isInitializing) {
         AddFormSkeleton()
@@ -128,6 +131,10 @@ fun TransactionTabContent(
     var showCategorySheet by remember { mutableStateOf(false) }
     var editingItemCategoryIndex by remember { mutableStateOf<Int?>(null) }
     var targetCategoryForSubcategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    var showPeopleSheet by remember { mutableStateOf(false) }
+    var showTagsSheet by remember { mutableStateOf(false) }
+    var editingItemPeopleIndex by remember { mutableStateOf<Int?>(null) }
+    var editingItemTagsIndex by remember { mutableStateOf<Int?>(null) }
 
     val scrollState = rememberScrollState()
     val isTransfer = uiState.transactionType == TransactionType.TRANSFER
@@ -319,6 +326,47 @@ fun TransactionTabContent(
                 onOpenCategorySheet = { showCategorySheet = true }
             )
 
+            if (uiState.items.isEmpty()) {
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                    allTags = peopleOptions,
+                    selectedIds = uiState.selectedPeopleIds,
+                    onClick = { showPeopleSheet = true }
+                )
+
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                    allTags = eventTagOptions,
+                    selectedIds = uiState.selectedEventTagIds,
+                    onClick = { showTagsSheet = true }
+                )
+
+                if (uiState.selectedPeopleIds.isNotEmpty()) {
+                    com.reddy.vittify.presentation.ui.features.tags.DebtTrackingModePicker(
+                        selectedMode = uiState.debtTrackingMode,
+                        onModeChange = viewModel::updateDebtTrackingMode
+                    )
+                    if (uiState.selectedPeopleIds.size == 1 && uiState.debtTrackingMode == com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE) {
+                        val onlyPersonId = uiState.selectedPeopleIds.first()
+                        val onlyPersonName = peopleOptions.find { it.id == onlyPersonId }?.name ?: "them"
+                        val isSettlement = uiState.settleWithPersonId == onlyPersonId
+                        val settleLabel = if (uiState.transactionType == TransactionType.INCOME) {
+                            "Mark as repayment from $onlyPersonName"
+                        } else {
+                            "Mark as repayment to $onlyPersonName"
+                        }
+                        VittifyChip(
+                            label = settleLabel,
+                            variant = VittifyChipVariant.Filter,
+                            selected = isSettlement,
+                            onClick = {
+                                viewModel.updateSettleWithPerson(if (isSettlement) null else onlyPersonId)
+                            }
+                        )
+                    }
+                }
+            }
+
             VittifyTextField(
                 value = uiState.merchant,
                 onValueChange = viewModel::updateTransactionMerchant,
@@ -358,7 +406,14 @@ fun TransactionTabContent(
                 categories = transactionCategories,
                 subcategoriesMap = allSubcategories,
                 onAddSubcategory = { targetCategoryForSubcategory = it },
-                onEditItemCategory = { editingItemCategoryIndex = it }
+                onEditItemCategory = { editingItemCategoryIndex = it },
+                allTags = allTags,
+                itemPeopleIds = uiState.itemPeopleIds,
+                itemEventTagIds = uiState.itemEventTagIds,
+                itemDebtModes = uiState.itemDebtModes,
+                onPickItemPeople = { editingItemPeopleIndex = it },
+                onPickItemTags = { editingItemTagsIndex = it },
+                onItemDebtModeChange = viewModel::updateItemDebtMode
             )
         }
 
@@ -488,6 +543,58 @@ fun TransactionTabContent(
                 viewModel.updateTransactionTime(timePickerState.hour, timePickerState.minute)
                 showTimePicker = false
             }
+        )
+    }
+
+    if (showPeopleSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            options = peopleOptions,
+            selectedIds = uiState.selectedPeopleIds,
+            onApply = viewModel::updateTransactionPeople,
+            onQuickCreate = { name, cb ->
+                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.PERSON, cb)
+            },
+            onDismiss = { showPeopleSheet = false }
+        )
+    }
+
+    if (showTagsSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            options = eventTagOptions,
+            selectedIds = uiState.selectedEventTagIds,
+            onApply = viewModel::updateTransactionEventTags,
+            onQuickCreate = { name, cb ->
+                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.TAG, cb)
+            },
+            onDismiss = { showTagsSheet = false }
+        )
+    }
+
+    editingItemPeopleIndex?.let { idx ->
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            options = peopleOptions,
+            selectedIds = uiState.itemPeopleIds[idx].orEmpty(),
+            onApply = { viewModel.updateItemPeople(idx, it) },
+            onQuickCreate = { name, cb ->
+                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.PERSON, cb)
+            },
+            onDismiss = { editingItemPeopleIndex = null }
+        )
+    }
+
+    editingItemTagsIndex?.let { idx ->
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            options = eventTagOptions,
+            selectedIds = uiState.itemEventTagIds[idx].orEmpty(),
+            onApply = { viewModel.updateItemEventTags(idx, it) },
+            onQuickCreate = { name, cb ->
+                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.TAG, cb)
+            },
+            onDismiss = { editingItemTagsIndex = null }
         )
     }
 }
