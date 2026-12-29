@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.ui.features.tags
 
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.toColorInt
 import com.reddy.vittify.data.database.entity.LedgerDirection
 import com.reddy.vittify.data.database.entity.TagEntity
@@ -45,12 +49,17 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
+import com.reddy.vittify.presentation.ui.components.financial.resolveCategoryIconSpec
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.utils.IconResolutionUtils
 import kotlinx.collections.immutable.persistentListOf
 
 enum class DebtTrackingMode {
@@ -73,8 +82,114 @@ enum class DebtTrackingMode {
     }
 }
 
+fun parseTagColorOrNull(hex: String): Color? =
+    if (hex.isBlank()) {
+        null
+    } else {
+        runCatching { Color(hex.toColorInt()) }.getOrNull()?.takeIf { it.alpha > 0f }
+    }
+
 fun parseTagColor(hex: String, fallback: Color): Color =
-    runCatching { Color(hex.toColorInt()) }.getOrElse { fallback }
+    parseTagColorOrNull(hex) ?: fallback
+
+/**
+ * Renders the leading avatar (for people) or icon badge (for tags) consistently across lists and sheets.
+ */
+@Composable
+fun TagLeadingBadge(
+    tag: TagEntity,
+    badgeSize: Dp,
+    iconSize: Dp,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val shapes = VittifyTheme.shapes
+    val colors = VittifyTheme.colors
+
+    if (tag.type == TagType.PERSON) {
+        if (tag.iconName.isNotBlank()) {
+            val avatarUri = remember(tag.iconName) { Uri.parse(tag.iconName) }
+            val bgColor = parseTagColorOrNull(tag.color) ?: Color.Transparent
+            VittifyProfileAvatar(
+                profileImageUri = avatarUri,
+                backgroundColor = bgColor,
+                size = badgeSize,
+                shape = shapes.pill,
+                contentDescription = tag.name,
+                modifier = modifier
+            )
+        } else {
+            val dotColor = parseTagColor(tag.color, MaterialTheme.colorScheme.primary)
+            Box(
+                modifier = modifier
+                    .size(badgeSize)
+                    .clip(shapes.pill)
+                    .background(dotColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Person,
+                    contentDescription = tag.name,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
+        }
+    } else {
+        val dotColor = parseTagColor(tag.color, colors.transfer)
+        val iconSpec = remember(tag.iconName, context) {
+            resolveCategoryIconSpec(context, tag.iconName, 0, Icons.Rounded.LocalOffer)
+        }
+        VittifyCategoryBadge(
+            iconSpec = iconSpec,
+            badgeShape = VittifyBadgeShape.Squircle,
+            badgeSize = badgeSize,
+            iconSize = iconSize,
+            containerColorOverride = dotColor.copy(alpha = VittifyTheme.alpha.badgeContainer),
+            contentColorOverride = dotColor,
+            contentDescription = tag.name,
+            modifier = modifier
+        )
+    }
+}
+
+/**
+ * Compact leading avatar/icon for [VittifyChip] when the tag has an assigned icon or person avatar.
+ */
+@Composable
+fun TagChipLeading(tag: TagEntity): (@Composable () -> Unit)? {
+    if (tag.iconName.isBlank()) return null
+    val context = LocalContext.current
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
+    if (tag.type == TagType.PERSON) {
+        val avatarUri = remember(tag.iconName) { Uri.parse(tag.iconName) }
+        val bgColor = parseTagColorOrNull(tag.color) ?: Color.Transparent
+        return {
+            VittifyProfileAvatar(
+                profileImageUri = avatarUri,
+                backgroundColor = bgColor,
+                size = sizes.iconSm,
+                shape = shapes.pill,
+                contentDescription = ""
+            )
+        }
+    }
+
+    val resId = remember(tag.iconName, context) {
+        IconResolutionUtils.nameToResId(context, tag.iconName)
+    }
+    if (resId == 0) return null
+    return {
+        Icon(
+            painter = painterResource(id = resId),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(sizes.iconSm)
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,7 +206,7 @@ fun TagFieldPickerRow(
     val resolvedPlaceholder = placeholder ?: when {
         compact -> "None"
         type == TagType.PERSON -> "Select people (e.g. Mom, Wife)"
-        else -> "Select tags (e.g. Pregnancy, Trip)"
+        else -> "Select tags (e.g. Trips, Wedding)"
     }
     val spacing = VittifyTheme.spacing
     val fallbackColor = if (type == TagType.PERSON) MaterialTheme.colorScheme.primary else VittifyTheme.colors.transfer
@@ -128,6 +243,7 @@ fun TagFieldPickerRow(
                         label = tag.name,
                         variant = VittifyChipVariant.StatusTag,
                         accentColor = parseTagColor(tag.color, fallbackColor),
+                        leadingContent = TagChipLeading(tag),
                         compact = true
                     )
                 }
@@ -180,8 +296,6 @@ fun TagMultiSelectBottomSheet(
 ) {
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
-    val shapes = VittifyTheme.shapes
-    val fallbackColor = if (type == TagType.PERSON) MaterialTheme.colorScheme.primary else VittifyTheme.colors.transfer
 
     var query by remember { mutableStateOf("") }
     var workingSelection by remember(selectedIds) { mutableStateOf(selectedIds) }
@@ -230,7 +344,7 @@ fun TagMultiSelectBottomSheet(
                 value = query,
                 onValueChange = { query = it },
                 label = if (type == TagType.PERSON) "Search or add person" else "Search or add tag",
-                placeholder = if (type == TagType.PERSON) "Mom, Dad, Wife..." else "Pregnancy, Goa Trip...",
+                placeholder = if (type == TagType.PERSON) "Mom, Dad, Wife..." else "Trips, Wedding...",
                 leadingIcon = if (type == TagType.PERSON) Icons.Rounded.Person else Icons.Rounded.LocalOffer
             )
 
@@ -271,7 +385,6 @@ fun TagMultiSelectBottomSheet(
                 ) {
                     items(filtered, key = { it.id }) { tag ->
                         val isSelected = tag.id in workingSelection
-                        val dotColor = parseTagColor(tag.color, fallbackColor)
                         VittifyListItem(
                             headline = {
                                 Text(
@@ -290,20 +403,11 @@ fun TagMultiSelectBottomSheet(
                                 }
                             } else null,
                             leading = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(sizes.iconLg)
-                                        .clip(shapes.pill)
-                                        .background(dotColor),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (type == TagType.PERSON) Icons.Rounded.Person else Icons.Rounded.LocalOffer,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(sizes.iconXs)
-                                    )
-                                }
+                                TagLeadingBadge(
+                                    tag = tag,
+                                    badgeSize = sizes.iconLg,
+                                    iconSize = sizes.iconXs
+                                )
                             },
                             trailing = {
                                 if (isSelected) {

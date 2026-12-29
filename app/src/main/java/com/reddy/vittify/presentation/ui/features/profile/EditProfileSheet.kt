@@ -26,9 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,7 +76,13 @@ fun EditProfileSheet(
     onImageChange: (Uri?) -> Unit,
     onBackgroundColorChange: (Color) -> Unit,
     onSave: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    title: String = stringResource(R.string.edit_profile),
+    namePlaceholder: String = stringResource(R.string.profile_default_user),
+    previewSubtitle: String = stringResource(R.string.profile_preview_subtitle),
+    saveButtonText: String = stringResource(R.string.save),
+    errorMessage: String? = null,
+    allowEmptyAvatar: Boolean = false
 ) {
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
@@ -106,7 +114,7 @@ fun EditProfileSheet(
             verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
             Text(
-                text = stringResource(R.string.edit_profile),
+                text = title,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -123,22 +131,44 @@ fun EditProfileSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(spacing.standard)
                 ) {
-                    VittifyProfileAvatar(
-                        profileImageUri = editState.editedProfileImageUri,
-                        backgroundColor = editState.editedProfileBackgroundColor,
-                        size = sizes.avatarLg,
-                        shape = shapes.hero,
-                        contentDescription = stringResource(R.string.profile)
-                    )
+                    if (allowEmptyAvatar && editState.editedProfileImageUri == null) {
+                        val fallbackBg = if (editState.editedProfileBackgroundColor != Color.Transparent) {
+                            editState.editedProfileBackgroundColor
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.avatarLg)
+                                .clip(shapes.hero)
+                                .background(fallbackBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = title,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(sizes.iconXl)
+                            )
+                        }
+                    } else {
+                        VittifyProfileAvatar(
+                            profileImageUri = editState.editedProfileImageUri,
+                            backgroundColor = editState.editedProfileBackgroundColor,
+                            size = sizes.avatarLg,
+                            shape = shapes.hero,
+                            contentDescription = title
+                        )
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
                         Text(
-                            text = editState.editedUserName.ifBlank { stringResource(R.string.profile_default_user) },
+                            text = editState.editedUserName.ifBlank { namePlaceholder },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = stringResource(R.string.profile_preview_subtitle),
+                            text = previewSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -150,11 +180,19 @@ fun EditProfileSheet(
                 value = editState.editedUserName,
                 onValueChange = onNameChange,
                 label = stringResource(R.string.name_label),
-                placeholder = stringResource(R.string.profile_default_user),
+                placeholder = namePlaceholder,
                 leadingIcon = Icons.Rounded.PersonOutline,
                 isRequired = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
                 Text(
@@ -211,7 +249,7 @@ fun EditProfileSheet(
             Spacer(modifier = Modifier.height(spacing.tight))
 
             VittifyButton(
-                text = stringResource(R.string.save),
+                text = saveButtonText,
                 variant = VittifyButtonVariant.Primary,
                 size = VittifyButtonSize.Large,
                 state = if (editState.editedUserName.isNotBlank()) {

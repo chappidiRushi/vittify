@@ -1,5 +1,7 @@
 package com.reddy.vittify.presentation.ui.features.tags
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,7 +21,9 @@ import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.model.coupleViewState
 import com.reddy.vittify.data.sync.model.filterByViewMode
 import com.reddy.vittify.domain.model.ScopeMatcher
+import com.reddy.vittify.utils.ImageUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentListOf
@@ -30,12 +34,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.math.BigDecimal
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -66,6 +70,7 @@ data class TagsUiState(
 
 @HiltViewModel
 class TagsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val tagRepository: TagRepository,
     private val personLedgerRepository: PersonLedgerRepository,
     private val transactionRepository: TransactionRepository,
@@ -211,9 +216,20 @@ class TagsViewModel @Inject constructor(
         _errorMessage.value = null
     }
 
-    fun createTag(name: String, type: TagType, color: String, onSuccess: (TagEntity) -> Unit = {}) {
+    fun createTag(
+        name: String,
+        type: TagType,
+        color: String,
+        iconName: String = "",
+        onSuccess: (TagEntity) -> Unit = {}
+    ) {
         viewModelScope.launch {
-            tagRepository.createTag(name, type, color)
+            val resolvedIconName = if (type == TagType.PERSON && iconName.isNotBlank()) {
+                persistPersonAvatarUri(iconName)
+            } else {
+                iconName
+            }
+            tagRepository.createTag(name, type, color, resolvedIconName)
                 .onSuccess { onSuccess(it) }
                 .onFailure { _errorMessage.value = it.message ?: "Failed to create" }
         }
@@ -226,12 +242,31 @@ class TagsViewModel @Inject constructor(
         }
     }
 
-    fun updateTag(tag: TagEntity, newName: String, newColor: String, onSuccess: () -> Unit = {}) {
+    fun updateTag(
+        tag: TagEntity,
+        newName: String,
+        newColor: String,
+        newIconName: String = tag.iconName,
+        onSuccess: () -> Unit = {}
+    ) {
         viewModelScope.launch {
-            tagRepository.updateTag(tag.copy(name = newName, color = newColor))
+            val resolvedIconName = if (tag.type == TagType.PERSON && newIconName.isNotBlank()) {
+                persistPersonAvatarUri(newIconName)
+            } else {
+                newIconName
+            }
+            tagRepository.updateTag(tag.copy(name = newName, color = newColor, iconName = resolvedIconName))
                 .onSuccess { onSuccess() }
                 .onFailure { _errorMessage.value = it.message ?: "Failed to update" }
         }
+    }
+
+    private suspend fun persistPersonAvatarUri(rawUri: String): String {
+        val parsed = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return ""
+        val persisted = withContext(Dispatchers.IO) {
+            ImageUtils.saveImageToInternalStorage(context, parsed, "person")
+        }
+        return persisted?.toString() ?: rawUri
     }
 
     fun setArchived(tagId: Long, archived: Boolean) {
