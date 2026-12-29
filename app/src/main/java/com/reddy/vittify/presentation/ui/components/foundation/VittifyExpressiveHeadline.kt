@@ -167,6 +167,7 @@ fun VittifyExpressiveHeadline(
     accentColor: Color = MaterialTheme.colorScheme.primary,
     textAlign: TextAlign = TextAlign.Center,
     effect: VittifyTextEffect = VittifyTextEffect.StaggeredCharacterWave,
+    initialDelayMs: Long = 0L,
     replayKey: Any? = Unit
 ) {
     val motion = VittifyTheme.motion
@@ -224,8 +225,11 @@ fun VittifyExpressiveHeadline(
         List(totalUnits) { Animatable(0f) }
     }
 
-    LaunchedEffect(text, usePerCharacter, replayKey, motion.snappyFloatSpec) {
+    LaunchedEffect(text, usePerCharacter, initialDelayMs, replayKey, motion.snappyFloatSpec) {
         animatables.forEach { it.snapTo(0f) }
+        if (initialDelayMs > 0L) {
+            delay(initialDelayMs)
+        }
         animatables.forEachIndexed { index, anim ->
             launch {
                 if (index > 0) {

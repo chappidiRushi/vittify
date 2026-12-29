@@ -15,6 +15,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.reddy.vittify.presentation.navigation.AddTransaction
 import com.reddy.vittify.presentation.navigation.AppLock
@@ -127,6 +128,7 @@ fun VittifyApp(
             VittifyNavHost(
                 navController = navController,
                 startDestination = startDestination,
+                isAppLocked = appLockUiState.isLockEnabled && appLockUiState.isLocked,
                 onEditComplete = onEditComplete
             )
             VittifyToastHost()
@@ -167,9 +169,12 @@ private fun AppNavigationEffects(
     pendingSettingsDestination: Any?,
     onSettingsDestinationHandled: () -> Unit
 ) {
-    LaunchedEffect(isLocked, isLockEnabled) {
-        if (isLocked && isLockEnabled) {
-            val currentRoute = navController.currentDestination?.route
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    val isOnSplash = currentRoute == null || currentRoute.contains("Splash")
+
+    LaunchedEffect(isLocked, isLockEnabled, isOnSplash) {
+        if (!isOnSplash && isLocked && isLockEnabled) {
             if (currentRoute != AppLock::class.qualifiedName) {
                 navController.navigate(AppLock) {
                     launchSingleTop = true

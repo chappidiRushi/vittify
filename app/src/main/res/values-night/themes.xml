@@ -5,11 +5,9 @@
     
     <!-- Splash Screen theme for dark mode -->
     <style name="Theme.Vittify.SplashScreen" parent="Theme.SplashScreen">
-        <!-- Dark background color matching Material Design 3 dark theme -->
-        
+        <item name="windowSplashScreenBackground">#0F1116</item>
         <!-- Set splash screen duration (Android 12+) -->
-        <item name="windowSplashScreenAnimationDuration">3000</item>
-        
+        <item name="windowSplashScreenAnimationDuration">250</item>
         <!-- Set the theme to use after splash screen -->
         <item name="postSplashScreenTheme">@style/Theme.VittifyCompose</item>
     </style>

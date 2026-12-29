@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity() {
             !themeViewModel.themeUiState.value.isLoaded
         }
 
-        // Fade out system splash smoothly so in-app expressive splash hands off seamlessly
+        // Crossfade system splash quickly so in-app expressive splash takes over seamlessly
         splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
             val splashScreenView = splashScreenViewProvider.view
             val fadeOut = android.animation.ObjectAnimator.ofFloat(
@@ -129,8 +129,8 @@ class MainActivity : AppCompatActivity() {
                 1f,
                 0f
             ).apply {
-                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                duration = 300L
+                interpolator = android.view.animation.DecelerateInterpolator()
+                duration = 180L
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
                         splashScreenViewProvider.remove()

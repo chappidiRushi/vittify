@@ -22,17 +22,17 @@ import kotlinx.serialization.Serializable
 // Centralized transition definitions
 object VittifyTransitions {
     
-    // Splash & cold-start transition: cinematic zoom-through dissolution
+    // Splash & cold-start transition: crisp zoom-through dissolution
     val splashExitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         fadeOut(
             animationSpec = tween(
-                durationMillis = 400,
+                durationMillis = 240,
                 easing = FastOutSlowInEasing
             )
         ) + scaleOut(
-            targetScale = 1.08f,
+            targetScale = 1.035f,
             animationSpec = tween(
-                durationMillis = 400,
+                durationMillis = 240,
                 easing = FastOutSlowInEasing
             )
         )
@@ -41,13 +41,13 @@ object VittifyTransitions {
     val splashToNextEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         fadeIn(
             animationSpec = tween(
-                durationMillis = 450,
+                durationMillis = 280,
                 easing = FastOutSlowInEasing
             )
         ) + scaleIn(
-            initialScale = 0.94f,
+            initialScale = 0.97f,
             animationSpec = spring(
-                stiffness = Spring.StiffnessLow,
+                stiffness = Spring.StiffnessMediumLow,
                 dampingRatio = Spring.DampingRatioNoBouncy
             )
         )

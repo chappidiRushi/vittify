@@ -29,6 +29,7 @@ fun VittifyNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier,
     startDestination: Any = Home,
+    isAppLocked: Boolean = false,
     onEditComplete: () -> Unit = {}
 ) {
     val stableStartDestination = remember { startDestination }
@@ -75,7 +76,8 @@ fun VittifyNavHost(
         ) {
             onboardingAuthNavGraph(
                 navController = navController,
-                themeUiState = themeUiState
+                themeUiState = themeUiState,
+                isAppLocked = isAppLocked
             )
 
             coreTabsNavGraph(

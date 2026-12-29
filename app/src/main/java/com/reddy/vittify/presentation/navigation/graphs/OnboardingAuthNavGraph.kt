@@ -1,5 +1,7 @@
 package com.reddy.vittify.presentation.navigation.graphs
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -18,7 +20,8 @@ import com.reddy.vittify.presentation.ui.features.splash.SplashScreen
 
 fun NavGraphBuilder.onboardingAuthNavGraph(
     navController: NavHostController,
-    themeUiState: ThemeUiState
+    themeUiState: ThemeUiState,
+    isAppLocked: Boolean = false
 ) {
     composable<Splash>(
         enterTransition = VittifyTransitions.noneEnter,
@@ -26,10 +29,17 @@ fun NavGraphBuilder.onboardingAuthNavGraph(
         popEnterTransition = VittifyTransitions.noneEnter,
         popExitTransition = VittifyTransitions.splashExitTransition
     ) {
+        val currentIsAppLocked by rememberUpdatedState(isAppLocked)
+        val currentIsOnboardingFinished by rememberUpdatedState(themeUiState.isOnboardingFinished)
         SplashScreen(
             currentAppIcon = themeUiState.currentAppIcon,
+            isReturningUser = themeUiState.isOnboardingFinished,
             onSplashFinished = {
-                val target = if (themeUiState.isOnboardingFinished) Home else OnBoarding
+                val target = when {
+                    currentIsAppLocked -> AppLock
+                    currentIsOnboardingFinished -> Home
+                    else -> OnBoarding
+                }
                 navController.safeNavigate(target) {
                     popUpTo(Splash) { inclusive = true }
                 }
@@ -43,10 +53,16 @@ fun NavGraphBuilder.onboardingAuthNavGraph(
         popEnterTransition = VittifyTransitions.noneEnter,
         popExitTransition = VittifyTransitions.noneExit
     ) {
+        val currentIsOnboardingFinished by rememberUpdatedState(themeUiState.isOnboardingFinished)
         AppLockScreen(
             onUnlocked = {
-                navController.safeNavigate(Home) {
-                    popUpTo(AppLock) { inclusive = true }
+                if (navController.previousBackStackEntry != null) {
+                    navController.popBackStack()
+                } else {
+                    val target = if (currentIsOnboardingFinished) Home else OnBoarding
+                    navController.safeNavigate(target) {
+                        popUpTo(AppLock) { inclusive = true }
+                    }
                 }
             }
         )
