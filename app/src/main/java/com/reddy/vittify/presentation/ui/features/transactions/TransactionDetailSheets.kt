@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
@@ -30,18 +34,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
+import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.ui.components.CategorySelectionSheet
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
+import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
@@ -51,6 +59,9 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVar
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
 import com.reddy.vittify.presentation.ui.components.financial.resolveAccountIconSpec
@@ -71,20 +82,21 @@ import com.reddy.vittify.presentation.ui.icons.ReceiptSearch
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.utils.CurrencyFormatter
 import com.reddy.vittify.utils.IconResolutionUtils
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.vittify.utils.capitalizeFirst
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import java.time.Instant
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 internal sealed interface DetailOverlay {
     data object None : DetailOverlay
     data object AmountPad : DetailOverlay
-    data object CustomCountPad : DetailOverlay
-    data object CustomEndDatePicker : DetailOverlay
-    data object CustomUnitSheet : DetailOverlay
+    data object SubscriptionLinkSheet : DetailOverlay
     data object BillingCycleSheet : DetailOverlay
+    data object CustomCycleSheet : DetailOverlay
     data object DatePicker : DetailOverlay
     data object TimePicker : DetailOverlay
     data object TypeSheet : DetailOverlay
@@ -101,6 +113,7 @@ internal sealed interface DetailOverlay {
 internal fun TransactionDetailOverlaysHost(
     activeOverlay: DetailOverlay,
     onDismissOverlay: () -> Unit,
+    onOpenOverlay: (DetailOverlay) -> Unit,
     onOpenAddSubcategory: (CategoryEntity) -> Unit,
     uiState: TransactionDetailUiState,
     transaction: TransactionEntity?,
@@ -140,87 +153,265 @@ internal fun TransactionDetailOverlaysHost(
             )
         }
 
-        DetailOverlay.CustomCountPad -> {
-            VittifyNumberPadSheet(
-                title = stringResource(R.string.repeat_every),
-                initialValue = uiState.customCycleCount.toString(),
-                currencyCode = "",
-                currencySymbol = "",
-                doneButtonLabel = stringResource(R.string.apply),
-                onDone = { newVal ->
-                    val parsed = newVal.toBigDecimalOrNull()?.toInt()?.coerceIn(1, 365) ?: 1
-                    viewModel.updateSubscriptionCustomCycleCount(parsed)
-                    onDismissOverlay()
-                },
-                onDismissRequest = onDismissOverlay
-            )
-        }
+        DetailOverlay.SubscriptionLinkSheet -> {
+            val spacing = VittifyTheme.spacing
+            val sizes = VittifyTheme.sizes
+            val linkedId = uiState.editableLinkedSubscription?.id ?: uiState.editableTransaction?.subscriptionId
+            val isLinked = uiState.createNewSubscriptionFromEdit ||
+                linkedId != null ||
+                uiState.editableTransaction?.isRecurring == true
+            val dateFormatter = remember { DateTimeFormatter.ofPattern("dd MMM yyyy") }
 
-        DetailOverlay.CustomEndDatePicker -> {
-            val initialMillis = remember(uiState.customCycleEndDate) {
-                uiState.customCycleEndDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-            }
-            val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-            VittifyDatePickerDialog(
-                state = datePickerState,
-                confirmLabel = stringResource(R.string.apply),
-                dismissLabel = stringResource(R.string.cancel),
-                onConfirm = {
-                    datePickerState.selectedDateMillis?.let { millis ->
-                        val date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        viewModel.updateSubscriptionCustomCycleEndDate(date)
-                    }
-                    onDismissOverlay()
-                },
-                onDismiss = onDismissOverlay
-            )
-        }
-
-        DetailOverlay.CustomUnitSheet -> {
-            val units = remember { listOf("day", "week", "month", "year") }
-            val options = remember(units) {
-                units.map { unit ->
-                    VittifySelectionOption(
-                        key = unit,
-                        title = unit.capitalizeFirst()
+            VittifyModalBottomSheet(
+                onDismissRequest = onDismissOverlay,
+                title = stringResource(R.string.link_subscription_title),
+                subtitle = stringResource(R.string.link_subscription_subtitle)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.standard)
+                        .padding(bottom = spacing.standard),
+                    verticalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    VittifyListItem(
+                        position = if (isLinked) ListItemPosition.Top else ListItemPosition.Single,
+                        selected = uiState.createNewSubscriptionFromEdit,
+                        onClick = { onOpenOverlay(DetailOverlay.BillingCycleSheet) },
+                        leading = {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Add),
+                                tone = VittifyBadgeTone.BLUE,
+                                badgeShape = VittifyBadgeShape.Squircle
+                            )
+                        },
+                        headline = {
+                            Text(
+                                text = stringResource(R.string.create_subscription_from_txn),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        supporting = {
+                            Text(
+                                text = stringResource(R.string.create_subscription_from_txn_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     )
-                }.toImmutableList()
+
+                    if (isLinked) {
+                        VittifyListItem(
+                            position = ListItemPosition.Bottom,
+                            onClick = {
+                                viewModel.unlinkSubscription()
+                                onDismissOverlay()
+                            },
+                            leading = {
+                                VittifyCategoryBadge(
+                                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Close),
+                                    tone = VittifyBadgeTone.RED,
+                                    badgeShape = VittifyBadgeShape.Squircle
+                                )
+                            },
+                            headline = {
+                                Text(
+                                    text = stringResource(R.string.unlink_subscription),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = VittifyTheme.colors.expense
+                                )
+                            }
+                        )
+                    }
+
+                    if (uiState.activeSubscriptions.isEmpty()) {
+                        VittifyStateView(
+                            mode = VittifyStateMode.Empty,
+                            title = stringResource(R.string.no_active_subscriptions_yet),
+                            message = ""
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = sizes.bottomBarHeight * 4),
+                            verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
+                        ) {
+                            itemsIndexed(
+                                items = uiState.activeSubscriptions,
+                                key = { _, sub -> sub.id }
+                            ) { index, sub ->
+                                val isSelected = !uiState.createNewSubscriptionFromEdit && linkedId == sub.id
+                                val cycleLabel = SubscriptionUtils.formatBillingCycle(sub.billingCycle)
+                                val nextLabel = sub.nextPaymentDate?.format(dateFormatter)
+                                val supportText = listOfNotNull(cycleLabel, nextLabel).joinToString(" • ")
+
+                                VittifyListItem(
+                                    position = ListItemPosition.from(index, uiState.activeSubscriptions.size),
+                                    selected = isSelected,
+                                    onClick = {
+                                        viewModel.linkToExistingSubscription(sub)
+                                        onDismissOverlay()
+                                    },
+                                    headline = {
+                                        Text(
+                                            text = sub.merchantName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    supporting = if (supportText.isNotEmpty()) {
+                                        {
+                                            Text(
+                                                text = supportText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    } else null,
+                                    trailing = {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                                        ) {
+                                            Text(
+                                                text = CurrencyFormatter.formatCurrency(sub.amount, sub.currency),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            VittifySelectionBottomSheet(
-                title = stringResource(R.string.repeat_every),
-                options = options,
-                selectedKeys = persistentSetOf(uiState.customCycleUnit),
-                searchable = false,
-                onSingleSelect = { unit ->
-                    viewModel.updateSubscriptionCustomCycleUnit(unit)
-                },
-                onDismiss = onDismissOverlay
-            )
         }
 
         DetailOverlay.BillingCycleSheet -> {
+            val spacing = VittifyTheme.spacing
+            val customLabel = stringResource(R.string.custom_recurring)
             val cycles = listOf(
                 stringResource(R.string.weekly_recurring),
                 stringResource(R.string.monthly_recurring),
                 stringResource(R.string.quarterly_recurring),
                 stringResource(R.string.semi_annual_recurring),
                 stringResource(R.string.annual_recurring),
-                stringResource(R.string.custom_recurring)
+                customLabel
             )
-            val options = cycles.map { cycle ->
-                VittifySelectionOption(key = cycle, title = cycle)
-            }.toImmutableList()
-            val selectedCycle = uiState.editableTransaction?.billingCycle ?: stringResource(R.string.monthly_recurring)
-            VittifySelectionBottomSheet(
+            VittifyModalBottomSheet(
+                onDismissRequest = onDismissOverlay,
                 title = stringResource(R.string.billing_cycle),
-                options = options,
-                selectedKeys = persistentSetOf(selectedCycle),
-                searchable = false,
-                onSingleSelect = { cycle ->
-                    viewModel.updateBillingCycle(cycle)
-                },
-                onDismiss = onDismissOverlay
-            )
+                subtitle = stringResource(R.string.create_subscription_from_txn)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.standard)
+                        .padding(bottom = spacing.standard),
+                    verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)
+                ) {
+                    cycles.forEachIndexed { index, cycle ->
+                        val isSelected = uiState.createNewSubscriptionFromEdit &&
+                            uiState.editableTransaction?.billingCycle == cycle
+                        VittifyListItem(
+                            position = ListItemPosition.from(index, cycles.size),
+                            selected = isSelected,
+                            onClick = {
+                                if (cycle == customLabel) {
+                                    onOpenOverlay(DetailOverlay.CustomCycleSheet)
+                                } else {
+                                    viewModel.markCreateNewSubscriptionFromEdit(cycle)
+                                    onDismissOverlay()
+                                }
+                            },
+                            headline = {
+                                Text(
+                                    text = cycle,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        DetailOverlay.CustomCycleSheet -> {
+            val spacing = VittifyTheme.spacing
+            val units = remember { listOf("day", "week", "month", "year") }
+            var countText by remember(uiState.customCycleCount) {
+                mutableStateOf(uiState.customCycleCount.coerceIn(1, 365).toString())
+            }
+            var selectedUnit by remember(uiState.customCycleUnit) {
+                mutableStateOf(uiState.customCycleUnit.ifBlank { "month" })
+            }
+            val parsedCount = countText.toIntOrNull()?.takeIf { it in 1..365 }
+
+            VittifyModalBottomSheet(
+                onDismissRequest = onDismissOverlay,
+                title = stringResource(R.string.custom_recurring),
+                subtitle = stringResource(R.string.repeat_every)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.standard)
+                        .padding(bottom = spacing.standard),
+                    verticalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    VittifyTextField(
+                        value = countText,
+                        onValueChange = { raw ->
+                            countText = raw.filter { it.isDigit() }.take(3)
+                        },
+                        placeholder = "1",
+                        label = stringResource(R.string.repeat_every),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                    ) {
+                        units.forEach { unit ->
+                            VittifyChip(
+                                label = unit.capitalizeFirst(),
+                                variant = VittifyChipVariant.Filter,
+                                selected = selectedUnit == unit,
+                                compact = true,
+                                onClick = { selectedUnit = unit }
+                            )
+                        }
+                    }
+                    VittifyButton(
+                        text = stringResource(R.string.apply),
+                        variant = VittifyButtonVariant.Primary,
+                        state = if (parsedCount != null) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                        onClick = {
+                            if (parsedCount != null) {
+                                viewModel.markCreateNewSubscriptionCustom(parsedCount, selectedUnit)
+                                onDismissOverlay()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
 
         DetailOverlay.DatePicker -> {

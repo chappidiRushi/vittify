@@ -497,6 +497,18 @@ interface TransactionDao {
 
     @Query("UPDATE transactions SET is_duplicate_dismissed = :isDismissed WHERE id IN (:transactionIds)")
     suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean = true): Int
+
+    @Query(
+        """
+        SELECT subscription_id FROM transactions
+        WHERE is_deleted = 0
+          AND subscription_id IS NOT NULL
+          AND LOWER(merchant_name) = LOWER(:merchantName)
+        ORDER BY date_time DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long?
 }
 
 

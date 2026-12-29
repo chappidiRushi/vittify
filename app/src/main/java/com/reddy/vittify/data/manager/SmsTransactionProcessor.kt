@@ -187,19 +187,22 @@ class SmsTransactionProcessor @Inject constructor(
                 Log.d(TAG, "Applied ${ruleApplications.size} rules to transaction")
             }
 
-            // Check if this transaction matches an active subscription
+            // Check if this transaction matches an active subscription (via prior merchant link or fuzzy match)
+            val knownSubId = transactionRepository.findLatestSubscriptionIdByMerchant(entityWithRules.merchantName)
             val matchedSubscription = subscriptionRepository.matchTransactionToSubscription(
-                entityWithRules.merchantName,
-                entityWithRules.amount
+                merchantName = entityWithRules.merchantName,
+                amount = entityWithRules.amount,
+                knownMerchantSubscriptionId = knownSubId
             )
 
+            val rawSmsMerchant = entityWithRules.merchantName
             val finalEntity = if (matchedSubscription != null) {
                 Log.d(TAG, "Transaction matched to active subscription: ${matchedSubscription.merchantName}")
-                subscriptionRepository.updateNextPaymentDateAfterCharge(
-                    matchedSubscription.id,
-                    entityWithRules.dateTime.toLocalDate()
+                entityWithRules.copy(
+                    isRecurring = true,
+                    subscriptionId = matchedSubscription.id,
+                    billingCycle = matchedSubscription.billingCycle
                 )
-                entityWithRules.copy(isRecurring = true)
             } else {
                 entityWithRules
             }
@@ -222,9 +225,48 @@ class SmsTransactionProcessor @Inject constructor(
                 entityWithPreferredMerchant
             }
 
+            // Deduplicate against recent manual transactions (e.g. user logged subscription payment manually before SMS arrived)
+            val windowHours = TransactionDeduplication.MANUAL_SMS_MATCH_WINDOW_HOURS
+            val recentCandidates = transactionRepository.getTransactionsInDateWindow(
+                startDate = finalEntityForInsert.dateTime.minusHours(windowHours),
+                endDate = finalEntityForInsert.dateTime.plusHours(windowHours)
+            )
+            val matchingManual = TransactionDeduplication.findMatchingManualTransaction(
+                incoming = finalEntityForInsert,
+                incomingRawMerchant = rawSmsMerchant,
+                candidates = recentCandidates,
+                matchedSubscription = matchedSubscription
+            )
+            if (matchingManual != null) {
+                val merged = TransactionDeduplication.mergeSmsIntoManualTransaction(
+                    manual = matchingManual,
+                    incoming = finalEntityForInsert,
+                    smsBody = smsBody,
+                    matchedSubscription = matchedSubscription
+                )
+                balanceUpdateProcessor.updateMergedTransaction(matchingManual, merged)
+                transactionRepository.updateTransaction(merged)
+                val linkedSubId = merged.subscriptionId
+                if (linkedSubId != null) {
+                    subscriptionRepository.updateNextPaymentDateAfterCharge(
+                        linkedSubId,
+                        merged.dateTime.toLocalDate()
+                    )
+                }
+                Log.d(TAG, "Merged incoming SMS into existing manual transaction ${matchingManual.id}")
+                return ProcessingResult(true, transactionId = merged.id, reason = "Merged with existing manual transaction")
+            }
+
             val rowId = transactionRepository.insertTransaction(finalEntityForInsert)
             if (rowId != -1L) {
                 Log.d(TAG, "Saved new transaction with ID: $rowId${if (finalEntityForInsert.isRecurring) " (Recurring)" else ""}")
+
+                if (matchedSubscription != null) {
+                    subscriptionRepository.updateNextPaymentDateAfterCharge(
+                        matchedSubscription.id,
+                        finalEntityForInsert.dateTime.toLocalDate()
+                    )
+                }
 
                 // Save rule applications if any rules were applied
                 if (ruleApplications.isNotEmpty()) {

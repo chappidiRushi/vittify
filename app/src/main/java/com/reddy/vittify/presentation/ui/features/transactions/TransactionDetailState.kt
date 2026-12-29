@@ -54,6 +54,9 @@ data class TransactionDetailUiState(
     val deleteSuccess: Boolean = false,
     val duplicateSuccess: Boolean = false,
     val subscription: SubscriptionEntity? = null,
+    val activeSubscriptions: List<SubscriptionEntity> = emptyList(),
+    val editableLinkedSubscription: SubscriptionEntity? = null,
+    val createNewSubscriptionFromEdit: Boolean = false,
     val accountIconName: String? = null,
     val isCustomCycle: Boolean = false,
     val customCycleCount: Int = 1,
@@ -94,5 +97,9 @@ data class TransactionDetailUiState(
     val editableSettleWithPersonId: Long? = null,
     val editableItemPeopleIds: Map<Int, Set<Long>> = emptyMap(),
     val editableItemEventTagIds: Map<Int, Set<Long>> = emptyMap(),
-    val editableItemDebtModes: Map<Int, DebtTrackingMode> = emptyMap()
+    val editableItemDebtModes: Map<Int, DebtTrackingMode> = emptyMap(),
+    val isTransferLabelAuto: Boolean = false,
+    val transferExchangeRate: BigDecimal? = null,
+    val transferTargetAmount: BigDecimal? = null,
+    val isLoadingTransferRate: Boolean = false
 )

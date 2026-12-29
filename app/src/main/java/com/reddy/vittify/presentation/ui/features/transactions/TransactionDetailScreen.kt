@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.compose.animation.AnimatedContentScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -111,8 +110,7 @@ fun TransactionDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
-    val isSystemDark = isSystemInDarkTheme()
-    val isDarkTheme = uiState.darkThemeConfig ?: isSystemDark
+    val isDarkTheme = VittifyTheme.colors.isDark
     val receiptWidthPx = with(density) { sizes.receiptCaptureWidth.roundToPx() }
 
     val launchReceiptScanner = rememberReceiptScannerLauncher { uri ->
@@ -357,6 +355,9 @@ fun TransactionDetailScreen(
                     transaction = txn,
                     selectedAccount = selectedAccount,
                     targetAccount = targetAccount,
+                    hasAvailableAccounts = availableAccounts.isNotEmpty(),
+                    categories = categories,
+                    allSubcategories = allSubcategories,
                     isAiEnabled = isAiEnabled,
                     editableAttachments = editableAttachments,
                     attachmentService = transactionDetailViewModel.attachmentService,
@@ -367,10 +368,7 @@ fun TransactionDetailScreen(
                     onCategoryClick = { activeOverlay = DetailOverlay.CategorySheet },
                     onAccountClick = { activeOverlay = DetailOverlay.AccountSheet },
                     onTargetAccountClick = { activeOverlay = DetailOverlay.TargetAccountSheet },
-                    onBillingCycleClick = { activeOverlay = DetailOverlay.BillingCycleSheet },
-                    onCustomCountClick = { activeOverlay = DetailOverlay.CustomCountPad },
-                    onCustomUnitClick = { activeOverlay = DetailOverlay.CustomUnitSheet },
-                    onCustomEndDateClick = { activeOverlay = DetailOverlay.CustomEndDatePicker },
+                    onSubscriptionLinkClick = { activeOverlay = DetailOverlay.SubscriptionLinkSheet },
                     onScanReceiptClick = {
                         transactionDetailViewModel.onScanReceiptClicked(launchReceiptScanner)
                     },
@@ -378,6 +376,9 @@ fun TransactionDetailScreen(
                     onRemoveAttachment = transactionDetailViewModel::removeAttachment,
                     onItemCategoryClick = { index ->
                         activeOverlay = DetailOverlay.ItemCategorySheet(index)
+                    },
+                    onAddSubcategory = { category ->
+                        activeOverlay = DetailOverlay.AddSubcategory(category)
                     }
                 )
             } else {
@@ -418,6 +419,7 @@ fun TransactionDetailScreen(
     TransactionDetailOverlaysHost(
         activeOverlay = activeOverlay,
         onDismissOverlay = { activeOverlay = DetailOverlay.None },
+        onOpenOverlay = { overlay -> activeOverlay = overlay },
         onOpenAddSubcategory = { cat -> activeOverlay = DetailOverlay.AddSubcategory(cat) },
         uiState = uiState,
         transaction = uiState.transaction,

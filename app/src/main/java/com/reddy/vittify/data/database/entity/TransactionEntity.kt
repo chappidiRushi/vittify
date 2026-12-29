@@ -52,7 +52,9 @@ data class TransactionEntity(
         @SerializedName(value = "ownerId", alternate = ["owner_id"])
         @ColumnInfo(name = "owner_id", defaultValue = "") val ownerId: String = "",
         @SerializedName(value = "isDuplicateDismissed", alternate = ["is_duplicate_dismissed"])
-        @ColumnInfo(name = "is_duplicate_dismissed", defaultValue = "0") val isDuplicateDismissed: Boolean = false
+        @ColumnInfo(name = "is_duplicate_dismissed", defaultValue = "0") val isDuplicateDismissed: Boolean = false,
+        @SerializedName(value = "subscriptionId", alternate = ["subscription_id"])
+        @ColumnInfo(name = "subscription_id") val subscriptionId: Long? = null
 )
 
 enum class TransactionType(@StringRes val labelRes: Int) {

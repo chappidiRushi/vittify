@@ -594,6 +594,7 @@ class AddTransactionUseCaseTest {
         override suspend fun unlinkTransactionsForAccount(accountId: String): Int = 0
         override suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int = 0
         override suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int = 0
+        override suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long? = null
     }
 
     private class FakeSubscriptionDao : SubscriptionDao {
@@ -602,6 +603,7 @@ class AddTransactionUseCaseTest {
         override fun getAllSubscriptions(): Flow<List<com.reddy.vittify.data.database.entity.SubscriptionEntity>> = flowOf(emptyList())
         override fun getSubscriptionsByState(state: com.reddy.vittify.data.database.entity.SubscriptionState): Flow<List<com.reddy.vittify.data.database.entity.SubscriptionEntity>> = flowOf(emptyList())
         override fun getActiveSubscriptions(): Flow<List<com.reddy.vittify.data.database.entity.SubscriptionEntity>> = flowOf(emptyList())
+        override suspend fun getActiveSubscriptionsList(): List<com.reddy.vittify.data.database.entity.SubscriptionEntity> = emptyList()
         override fun getUpcomingSubscriptions(date: java.time.LocalDate): Flow<List<com.reddy.vittify.data.database.entity.SubscriptionEntity>> = flowOf(emptyList())
         override suspend fun getActiveSubscriptionByMerchant(merchantName: String): com.reddy.vittify.data.database.entity.SubscriptionEntity? = null
         override suspend fun getHiddenSubscriptionByMerchant(merchantName: String): com.reddy.vittify.data.database.entity.SubscriptionEntity? = null

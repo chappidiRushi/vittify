@@ -670,6 +670,18 @@ class TransactionRepository @Inject constructor(
             .filter { it.amount.compareTo(amount) == 0 }
     }
 
+    suspend fun getTransactionsInDateWindow(
+        startDate: LocalDateTime,
+        endDate: LocalDateTime
+    ): List<TransactionEntity> {
+        return transactionDao.findPotentialDuplicates(startDate, endDate)
+    }
+
+    suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long? {
+        if (merchantName.isBlank()) return null
+        return transactionDao.findLatestSubscriptionIdByMerchant(merchantName.trim())
+    }
+
     fun getRecentlyUsedSubcategories(limit: Int = 10): Flow<List<RecentSubcategoryInfo>> =
         transactionDao.getRecentlyUsedSubcategories(limit)
 

@@ -18,6 +18,9 @@ interface SubscriptionDao {
     
     @Query("SELECT * FROM subscriptions WHERE state = 'ACTIVE' ORDER BY next_payment_date ASC")
     fun getActiveSubscriptions(): Flow<List<SubscriptionEntity>>
+
+    @Query("SELECT * FROM subscriptions WHERE state = 'ACTIVE' ORDER BY merchant_name ASC")
+    suspend fun getActiveSubscriptionsList(): List<SubscriptionEntity>
     
     @Query("SELECT * FROM subscriptions WHERE next_payment_date <= :date AND state = 'ACTIVE' ORDER BY next_payment_date ASC")
     fun getUpcomingSubscriptions(date: LocalDate): Flow<List<SubscriptionEntity>>
