@@ -187,20 +187,37 @@ class HomeViewModel @Inject constructor(
 
     private fun observeCoupleTracker() {
         viewModelScope.launch {
-            combine(
+            combine<Any?, CoupleUiProjection>(
                 p2pPreferences.coupleTrackingEnabledFlow,
                 p2pPreferences.activeViewModeFlow,
-                p2pPreferences.partnerNameFlow
-            ) { enabled, viewMode, partnerName ->
-                Triple(enabled, viewMode, partnerName)
-            }.collectLatest { (enabled, viewMode, partnerName) ->
+                p2pPreferences.partnerNameFlow,
+                p2pPreferences.partnerProfileImageUriFlow,
+                p2pPreferences.partnerProfileBackgroundColorFlow,
+                p2pPreferences.partnerOnlineFlow
+            ) { values ->
+                val enabled = values[0] as Boolean
+                val viewMode = values[1] as ViewMode
+                val partnerName = values[2] as String?
+                val partnerAvatarStr = values[3] as String?
+                val partnerAvatarBg = values[4] as Int?
+                val isOnline = values[5] as Boolean
+                CoupleUiProjection(enabled, viewMode, partnerName, partnerAvatarStr, partnerAvatarBg, isOnline)
+            }.collectLatest { proj ->
                 val myUserId = p2pPreferences.getDeviceId()
                 _uiState.update { state ->
-                    val displayName = resolveEffectiveDisplayName(enabled, viewMode, state.userName, partnerName)
+                    val displayName = resolveEffectiveDisplayName(
+                        proj.enabled,
+                        proj.viewMode,
+                        state.userName,
+                        proj.partnerName
+                    )
                     state.copy(
-                        isCoupleTrackingEnabled = enabled,
-                        activeViewMode = viewMode,
-                        partnerName = partnerName,
+                        isCoupleTrackingEnabled = proj.enabled,
+                        activeViewMode = proj.viewMode,
+                        partnerName = proj.partnerName,
+                        partnerProfileImageUri = proj.partnerAvatarStr?.let { it.toUri() },
+                        partnerProfileBackgroundColor = proj.partnerAvatarBg?.let(::Color) ?: Color.Transparent,
+                        isPartnerOnline = proj.isOnline,
                         myUserId = myUserId,
                         effectiveDisplayName = displayName,
                         abbreviatedName = abbreviateName(displayName)
@@ -209,6 +226,15 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
+
+    private data class CoupleUiProjection(
+        val enabled: Boolean,
+        val viewMode: ViewMode,
+        val partnerName: String?,
+        val partnerAvatarStr: String?,
+        val partnerAvatarBg: Int?,
+        val isOnline: Boolean
+    )
 
     fun setViewMode(mode: ViewMode) {
         p2pPreferences.setActiveViewMode(mode)

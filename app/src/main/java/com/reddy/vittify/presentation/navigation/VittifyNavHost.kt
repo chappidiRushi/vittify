@@ -46,7 +46,12 @@ fun VittifyNavHost(
                     isCoupleTrackingEnabled = state.isCoupleTrackingEnabled,
                     activeViewMode = state.activeViewMode,
                     userName = state.userName,
-                    partnerName = state.partnerName
+                    partnerName = state.partnerName,
+                    userProfileImageUri = state.profileImageUri,
+                    userProfileBackgroundColor = state.profileBackgroundColor,
+                    partnerProfileImageUri = state.partnerProfileImageUri,
+                    partnerProfileBackgroundColor = state.partnerProfileBackgroundColor,
+                    isPartnerOnline = state.isPartnerOnline
                 )
             }
             .distinctUntilChanged()

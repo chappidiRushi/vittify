@@ -15,6 +15,7 @@ import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.engine.P2pSyncEngine
 import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
@@ -44,7 +45,8 @@ class ProfileViewModel @Inject constructor(
     private val accountBalanceRepository: AccountBalanceRepository,
     private val subscriptionRepository: SubscriptionRepository,
     private val currencyRepository: CurrencyRepository,
-    private val currencyConversionService: CurrencyConversionService
+    private val currencyConversionService: CurrencyConversionService,
+    private val p2pSyncEngine: P2pSyncEngine
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProfileScreenState())
@@ -245,6 +247,7 @@ class ProfileViewModel @Inject constructor(
             userPreferencesRepository.updateProfileBackgroundColor(
                 editState.editedProfileBackgroundColor.toArgb()
             )
+            p2pSyncEngine.broadcastProfileUpdate()
 
             _state.update { it.copy(isEditSheetOpen = false) }
         }

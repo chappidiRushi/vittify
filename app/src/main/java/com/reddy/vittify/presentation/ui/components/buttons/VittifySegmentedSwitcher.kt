@@ -50,6 +50,8 @@ data class VittifySwitcherOption<T>(
     val value: T,
     val label: String,
     val icon: ImageVector? = null,
+    val leadingContent: (@Composable () -> Unit)? = null,
+    val statusDotColor: Color? = null,
     val badgeCount: Int? = null,
     val accentColor: Color? = null
 )
@@ -178,7 +180,10 @@ fun <T> VittifySegmentedSwitcher(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        if (option.icon != null) {
+                        if (option.leadingContent != null) {
+                            option.leadingContent.invoke()
+                            Spacer(modifier = Modifier.width(if (isCrowded) spacing.hairline else spacing.micro))
+                        } else if (option.icon != null) {
                             Icon(
                                 imageVector = option.icon,
                                 contentDescription = null,
@@ -186,6 +191,15 @@ fun <T> VittifySegmentedSwitcher(
                                 modifier = Modifier.size(if (isCrowded) sizes.iconXxs else sizes.iconXs)
                             )
                             Spacer(modifier = Modifier.width(if (isCrowded) spacing.hairline else spacing.micro))
+                        }
+                        if (option.statusDotColor != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.statusDot)
+                                    .clip(shapes.pill)
+                                    .background(option.statusDotColor)
+                            )
+                            Spacer(modifier = Modifier.width(spacing.micro))
                         }
                         Text(
                             text = option.label,

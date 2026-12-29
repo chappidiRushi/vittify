@@ -1,78 +1,65 @@
 package com.reddy.vittify.presentation.ui.features.onboarding.steps
 
 import android.graphics.Bitmap
-import androidx.compose.animation.AnimatedContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.QrCode
-import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.reddy.vittify.R
+import com.reddy.vittify.data.sync.model.DiscoveredNearbyDevice
+import com.reddy.vittify.data.sync.model.IncomingPairRequest
+import com.reddy.vittify.data.sync.model.OutgoingPairState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
-import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
-import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
-import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
-import com.reddy.vittify.presentation.ui.components.feedback.VittifyLoadingIndicator
-import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyExpressiveHeadline
-import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTextEffect
-import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
+import com.reddy.vittify.presentation.ui.features.sync.DeviceNameRow
+import com.reddy.vittify.presentation.ui.features.sync.DeviceRenameDialog
+import com.reddy.vittify.presentation.ui.features.sync.InlineQrPairingCard
+import com.reddy.vittify.presentation.ui.features.sync.NearbyDevicesCard
+import com.reddy.vittify.presentation.ui.features.sync.PairApprovalDialog
+import com.reddy.vittify.presentation.ui.features.sync.hasAllP2pPermissions
+import com.reddy.vittify.presentation.ui.features.sync.requiredP2pPermissions
 import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
-import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
-private enum class PartnerSyncTab {
-    SHOW_QR,
-    SCAN_QR
-}
-
 /**
- * Step 6: Partner Sync (Couple Pairing Hub) with status pill, QR/scan tabs, and local P2P privacy note.
+ * Step 6: Partner Sync with device naming, Nearby tap-to-pair approval, and inline QR/code fallback.
  */
 @Composable
 fun PartnerSyncStep(
@@ -89,24 +76,61 @@ fun PartnerSyncStep(
     onCopyCode: (String) -> Unit,
     onCompleteSetup: () -> Unit,
     onPairLater: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    myDeviceName: String = "",
+    showDeviceRenameDialog: Boolean = false,
+    deviceNameInput: String = "",
+    onOpenDeviceRename: () -> Unit = {},
+    onDismissDeviceRename: () -> Unit = {},
+    onDeviceNameInputChange: (String) -> Unit = {},
+    onSaveDeviceName: () -> Unit = {},
+    isDiscoveryActive: Boolean = false,
+    nearbyDevices: ImmutableList<DiscoveredNearbyDevice> = persistentListOf(),
+    incomingPairRequest: IncomingPairRequest? = null,
+    outgoingPairState: OutgoingPairState = OutgoingPairState.Idle,
+    pairingCodeError: String? = null,
+    onDiscoveryStateChange: (Boolean, Boolean) -> Unit = { _, _ -> },
+    onTapNearbyDevice: (DiscoveredNearbyDevice) -> Unit = {},
+    onAcceptIncomingPair: (String) -> Unit = {},
+    onRejectIncomingPair: (String) -> Unit = {},
+    onCancelOutgoingPair: () -> Unit = {},
+    onDismissPairError: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
-    val motion = VittifyTheme.motion
     val alpha = VittifyTheme.alpha
     val semanticColors = VittifyTheme.colors
 
-    var selectedTab by remember { mutableStateOf(PartnerSyncTab.SHOW_QR) }
+    var permissionsGranted by remember { mutableStateOf(hasAllP2pPermissions(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        permissionsGranted = results.values.all { it }
+        onDiscoveryStateChange(true, permissionsGranted)
+    }
 
-    val showQrLabel = stringResource(R.string.tab_show_qr)
-    val scanQrLabel = stringResource(R.string.tab_scan_qr)
-    val tabOptions = remember(showQrLabel, scanQrLabel) {
-        persistentListOf(
-            VittifySwitcherOption(PartnerSyncTab.SHOW_QR, showQrLabel, Icons.Rounded.QrCode),
-            VittifySwitcherOption(PartnerSyncTab.SCAN_QR, scanQrLabel, Icons.Rounded.QrCodeScanner)
-        )
+    DisposableEffect(lifecycleOwner, permissionsGranted, isPartnerPaired) {
+        onDiscoveryStateChange(true, permissionsGranted)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    permissionsGranted = hasAllP2pPermissions(context)
+                    onDiscoveryStateChange(true, permissionsGranted)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    onDiscoveryStateChange(false, permissionsGranted)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onDiscoveryStateChange(false, permissionsGranted)
+        }
     }
 
     val headlineText = stringResource(R.string.partner_sync_headline)
@@ -149,7 +173,7 @@ fun PartnerSyncStep(
             }
         }
     ) {
-        // 1. Compact Live Pairing Status Pill
+        // 1. Live Pairing Status Pill
         val pillContainerColor = if (isPartnerPaired) {
             semanticColors.income.copy(alpha = alpha.badgeContainer)
         } else {
@@ -192,135 +216,44 @@ fun PartnerSyncStep(
             }
         }
 
-        // 2. Mode Switcher
-        VittifySegmentedSwitcher(
-            options = tabOptions,
-            selected = selectedTab,
-            onSelect = { selectedTab = it },
-            style = VittifySwitcherStyle.Standard,
-            modifier = Modifier.fillMaxWidth()
+        // 2. Editable Device Name
+        DeviceNameRow(
+            deviceName = myDeviceName,
+            onEditClick = onOpenDeviceRename
         )
 
-        // 3. Mode Content
-        AnimatedContent(
-            targetState = selectedTab,
-            transitionSpec = {
-                fadeIn(motion.quickTweenFloatSpec) togetherWith fadeOut(motion.quickTweenFloatSpec)
-            },
-            label = "partner_sync_tab"
-        ) { tab ->
-            if (tab == PartnerSyncTab.SHOW_QR) {
-                VittifyPlatter(contentPadding = PaddingValues(spacing.compact)) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing.compact)
-                    ) {
-                        // White quiet zone required for camera QR readability even in dark mode
-                        Surface(
-                            shape = shapes.large,
-                            color = Color.White,
-                            tonalElevation = VittifyTheme.elevation.none,
-                            modifier = Modifier
-                                .widthIn(max = sizes.chartHeight + spacing.huge)
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(spacing.micro),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (qrBitmap != null && !isGeneratingQr) {
-                                    Image(
-                                        bitmap = qrBitmap.asImageBitmap(),
-                                        contentDescription = stringResource(R.string.qr_code),
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    VittifyLoadingIndicator()
-                                }
-                            }
-                        }
+        if (!isPartnerPaired) {
+            // 3. Nearby Devices Discovery & Tap-to-Pair Approval
+            NearbyDevicesCard(
+                nearbyDevices = nearbyDevices,
+                outgoingPairState = outgoingPairState,
+                isDiscoveryActive = isDiscoveryActive,
+                hasPermissions = permissionsGranted,
+                onRequestPermissions = {
+                    permissionLauncher.launch(requiredP2pPermissions().toTypedArray())
+                },
+                onTapDevice = onTapNearbyDevice,
+                onCancelOutgoing = onCancelOutgoingPair,
+                onDismissError = onDismissPairError
+            )
 
-                        val displayCode = pairingCode ?: clusterId
-                        displayCode?.let { code ->
-                            VittifyListItem(
-                                position = ListItemPosition.Single,
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                headline = {
-                                    Text(
-                                        text = stringResource(R.string.partner_pairing_key_label),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                },
-                                supporting = {
-                                    Text(
-                                        text = code,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                trailing = {
-                                    VittifyChip(
-                                        label = stringResource(R.string.copy_code_action),
-                                        variant = VittifyChipVariant.Action,
-                                        leadingIcon = Icons.Rounded.ContentCopy,
-                                        compact = true,
-                                        onClick = { onCopyCode(code) }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-            } else {
-                VittifyPlatter {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(spacing.compact)
-                    ) {
-                        VittifyButton(
-                            text = stringResource(R.string.scan_partner_qr_camera),
-                            onClick = onScanPartnerQrCamera,
-                            variant = VittifyButtonVariant.Primary,
-                            size = VittifyButtonSize.Large,
-                            leadingIcon = Icons.Rounded.QrCodeScanner,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+            // 4. Inline QR / Scan Switcher Fallback
+            VittifySectionHeader(title = stringResource(R.string.partner_or_pair_qr_header))
 
-                        HorizontalDivider(color = VittifyTheme.dividerColor())
-
-                        VittifyTextField(
-                            value = pairingInput,
-                            onValueChange = onPairingInputChange,
-                            label = stringResource(R.string.or_enter_code_manually),
-                            placeholder = stringResource(R.string.pairing_code_placeholder)
-                        )
-
-                        VittifyButton(
-                            text = stringResource(R.string.pair_devices_action),
-                            onClick = { onApplyPairingCode(pairingInput) },
-                            variant = VittifyButtonVariant.Tonal,
-                            size = VittifyButtonSize.Medium,
-                            state = if (pairingInput.isNotBlank()) {
-                                VittifyButtonState.Default
-                            } else {
-                                VittifyButtonState.Disabled
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            }
+            InlineQrPairingCard(
+                clusterId = pairingCode ?: clusterId,
+                qrBitmap = qrBitmap,
+                isGeneratingQr = isGeneratingQr,
+                pairingInput = pairingInput,
+                pairingError = pairingCodeError,
+                onPairingInputChange = onPairingInputChange,
+                onApplyPairingCode = onApplyPairingCode,
+                onScanPartnerQrCamera = onScanPartnerQrCamera,
+                onCopyCode = onCopyCode
+            )
         }
 
-        // 4. Quiet Local P2P Privacy Note
+        // 5. Quiet Privacy Note
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -340,5 +273,22 @@ fun PartnerSyncStep(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (showDeviceRenameDialog) {
+        DeviceRenameDialog(
+            name = deviceNameInput,
+            onNameChange = onDeviceNameInputChange,
+            onSave = onSaveDeviceName,
+            onDismiss = onDismissDeviceRename
+        )
+    }
+
+    incomingPairRequest?.let { request ->
+        PairApprovalDialog(
+            request = request,
+            onAccept = { onAcceptIncomingPair(request.endpointId) },
+            onDecline = { onRejectIncomingPair(request.endpointId) }
+        )
     }
 }

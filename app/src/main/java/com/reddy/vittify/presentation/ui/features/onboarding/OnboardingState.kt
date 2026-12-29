@@ -5,8 +5,13 @@ import androidx.compose.runtime.Immutable
 import com.reddy.vittify.R
 import com.reddy.vittify.data.cloud.CloudFileInfo
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
+import com.reddy.vittify.data.sync.model.DiscoveredNearbyDevice
+import com.reddy.vittify.data.sync.model.IncomingPairRequest
+import com.reddy.vittify.data.sync.model.OutgoingPairState
 import com.reddy.vittify.presentation.ui.features.accounts.AccountType
 import com.reddy.vittify.presentation.ui.features.profile.EditProfileState
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 
 @Immutable
 data class OnBoardingUiState(
@@ -69,6 +74,14 @@ data class OnBoardingUiState(
     val partnerName: String? = null,
     val partnerDeviceId: String? = null,
     val pairingInput: String = "",
+    val pairingCodeError: String? = null,
+    val myDeviceName: String = "",
+    val showDeviceRenameDialog: Boolean = false,
+    val deviceNameInput: String = "",
+    val isPairingDiscoveryActive: Boolean = false,
+    val nearbyDevices: ImmutableList<DiscoveredNearbyDevice> = persistentListOf(),
+    val incomingPairRequest: IncomingPairRequest? = null,
+    val outgoingPairState: OutgoingPairState = OutgoingPairState.Idle,
 
     // Global UI Feedback
     val onboardingFinished: Boolean = false

@@ -273,9 +273,9 @@ object GlobalSearchIndex {
         ),
         GlobalSearchSettingItem(
             id = "couple_tracker",
-            title = "Couple Tracker",
+            title = "Partner Sync",
             subtitle = "Track joint spending and pair with your partner",
-            keywords = listOf("couple", "couple tracker", "partner", "wife", "husband", "pair", "qr pair", "household", "shared finances", "joint budget"),
+            keywords = listOf("couple", "couple tracker", "partner", "partner sync", "nearby devices", "device name", "auto-sync", "wife", "husband", "pair", "qr pair", "household", "shared finances", "joint budget"),
             iconVector = Icons.Rounded.People,
             badgeTone = VittifyBadgeTone.RED,
             destination = CoupleTracker,
@@ -1014,9 +1014,9 @@ object GlobalSearchIndex {
         ),
         GlobalSearchPageItem(
             id = "couple_tracker",
-            title = "Couple Tracker",
-            subtitle = "Shared finances and partner spending mode",
-            keywords = listOf("couple", "partner", "couple tracker", "wife", "husband", "pair devices", "household", "shared finances"),
+            title = "Partner Sync",
+            subtitle = "Shared finances and nearby partner pairing",
+            keywords = listOf("couple", "partner", "partner sync", "nearby devices", "device name", "couple tracker", "wife", "husband", "pair devices", "household", "shared finances"),
             iconVector = Icons.Rounded.People,
             destination = CoupleTracker
         ),

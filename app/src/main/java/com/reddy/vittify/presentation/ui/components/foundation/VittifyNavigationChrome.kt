@@ -78,6 +78,8 @@ data class VittifyNavUtilityAction(
     val label: String,
     val icon: ImageVector,
     val contentDescription: String = label,
+    val iconContent: (@Composable () -> Unit)? = null,
+    val statusDotColor: Color? = null,
     val onClick: () -> Unit
 )
 
@@ -142,18 +144,23 @@ fun <T> VittifyBottomBar(
                                     utilityAction.onClick()
                                 },
                                 icon = {
-                                    Icon(
-                                        imageVector = utilityAction.icon,
-                                        contentDescription = utilityAction.contentDescription,
-                                        tint = MaterialTheme.colorScheme.tertiary,
-                                        modifier = Modifier.size(utilityIconSize)
-                                    )
+                                    if (utilityAction.iconContent != null) {
+                                        utilityAction.iconContent.invoke()
+                                    } else {
+                                        Icon(
+                                            imageVector = utilityAction.icon,
+                                            contentDescription = utilityAction.contentDescription,
+                                            tint = MaterialTheme.colorScheme.tertiary,
+                                            modifier = Modifier.size(utilityIconSize)
+                                        )
+                                    }
                                 },
                                 label = if (hideLabels) null else {
                                     {
-                                        NavBarItemLabel(
+                                        NavBarUtilityLabel(
                                             text = utilityAction.label,
-                                            color = MaterialTheme.colorScheme.tertiary
+                                            color = MaterialTheme.colorScheme.tertiary,
+                                            statusDotColor = utilityAction.statusDotColor
                                         )
                                     }
                                 },
@@ -327,6 +334,8 @@ fun <T> VittifyBottomBar(
                                     utilityAction.onClick()
                                 },
                                 icon = utilityAction.icon,
+                                iconContent = utilityAction.iconContent,
+                                statusDotColor = utilityAction.statusDotColor,
                                 contentDescription = utilityAction.contentDescription,
                                 label = utilityAction.label,
                                 showLabel = !hideLabels,
@@ -393,16 +402,21 @@ fun <T> VittifyNavigationRail(
                     utilityAction.onClick()
                 },
                 icon = {
-                    Icon(
-                        imageVector = utilityAction.icon,
-                        contentDescription = utilityAction.contentDescription,
-                        tint = MaterialTheme.colorScheme.tertiary
-                    )
+                    if (utilityAction.iconContent != null) {
+                        utilityAction.iconContent.invoke()
+                    } else {
+                        Icon(
+                            imageVector = utilityAction.icon,
+                            contentDescription = utilityAction.contentDescription,
+                            tint = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
                 },
                 label = {
-                    NavBarItemLabel(
+                    NavBarUtilityLabel(
                         text = utilityAction.label,
-                        color = MaterialTheme.colorScheme.tertiary
+                        color = MaterialTheme.colorScheme.tertiary,
+                        statusDotColor = utilityAction.statusDotColor
                     )
                 }
             )
@@ -420,6 +434,8 @@ private fun FloatingToolbarButton(
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
+    iconContent: (@Composable () -> Unit)? = null,
+    statusDotColor: Color? = null,
     label: String? = null,
     showLabel: Boolean = false,
     animateLabel: Boolean = false
@@ -446,10 +462,14 @@ private fun FloatingToolbarButton(
             .defaultMinSize(minWidth = sizes.minTouchTarget, minHeight = sizes.minTouchTarget)
             .then(modifier)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription
-        )
+        if (iconContent != null) {
+            iconContent()
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription
+            )
+        }
         if (!label.isNullOrEmpty()) {
             if (animateLabel) {
                 AnimatedVisibility(
@@ -464,12 +484,53 @@ private fun FloatingToolbarButton(
                     )
                 }
             } else if (showLabel) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = spacing.tight)
-                )
+                Row(
+                    modifier = Modifier.padding(start = spacing.tight),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                ) {
+                    if (statusDotColor != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(sizes.statusDot)
+                                .clip(shapes.pill)
+                                .background(statusDotColor)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
+        }
+    }
+}
+
+@Composable
+private fun NavBarUtilityLabel(
+    text: String,
+    color: Color,
+    statusDotColor: Color?
+) {
+    val spacing = VittifyTheme.spacing
+    val sizes = VittifyTheme.sizes
+    val shapes = VittifyTheme.shapes
+
+    if (statusDotColor == null) {
+        NavBarItemLabel(text = text, color = color)
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(sizes.statusDot)
+                    .clip(shapes.pill)
+                    .background(statusDotColor)
+            )
+            NavBarItemLabel(text = text, color = color)
         }
     }
 }

@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,16 +16,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsNone
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -82,7 +83,6 @@ import com.reddy.vittify.presentation.navigation.UnrecognizedSms
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
 import com.reddy.vittify.presentation.ui.components.feedback.VittifySnackbarHost
 import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
@@ -98,6 +98,7 @@ import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchResultsOverlay
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
+import com.reddy.vittify.presentation.ui.features.sync.rememberCoupleSwitcherOptions
 import com.reddy.vittify.presentation.ui.icons.Convertshape2
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Setting2
@@ -248,17 +249,24 @@ fun HomeScreen(
     }
 
     val effectiveUserName = remember(uiState.userName) {
-        uiState.userName.ifBlank { null }?.takeIf { it != "User" } ?: "Me"
+        uiState.userName.ifBlank { null }?.takeIf { it != "User" }?.substringBefore(" ") ?: "Me"
     }
     val effectivePartnerName = remember(uiState.partnerName) {
-        uiState.partnerName?.ifBlank { null } ?: "Partner"
+        uiState.partnerName?.ifBlank { null }?.substringBefore(" ") ?: "Partner"
     }
-    val coupleOptions = remember(effectiveUserName, effectivePartnerName) {
-        persistentListOf(
-            VittifySwitcherOption(value = ViewMode.PERSONAL, label = effectiveUserName, icon = Icons.Rounded.Person),
-            VittifySwitcherOption(value = ViewMode.COMBINED, label = "Both", icon = Icons.Rounded.Favorite),
-            VittifySwitcherOption(value = ViewMode.PARTNER, label = effectivePartnerName, icon = Icons.Rounded.Favorite)
-        )
+    val coupleOptions = rememberCoupleSwitcherOptions(
+        effectiveUserName = effectiveUserName,
+        effectivePartnerName = effectivePartnerName,
+        userProfileImageUri = uiState.profileImageUri,
+        userBackgroundColor = uiState.profileBackgroundColor,
+        partnerProfileImageUri = uiState.partnerProfileImageUri,
+        partnerBackgroundColor = uiState.partnerProfileBackgroundColor,
+        isPartnerOnline = uiState.isPartnerOnline
+    )
+    val partnerStatusDotColor = if (uiState.isPartnerOnline) {
+        VittifyTheme.colors.success
+    } else {
+        MaterialTheme.colorScheme.outline
     }
 
     val searchPlaceholder = stringResource(R.string.search_transactions)
@@ -271,10 +279,12 @@ fun HomeScreen(
                 scrollBehavior = scrollBehavior,
                 mode = VittifyTopBarMode.HomeSticky(
                     avatarContent = {
+                        val showPartnerAvatar = uiState.isCoupleTrackingEnabled && uiState.activeViewMode == ViewMode.PARTNER
                         VittifyProfileAvatar(
-                            profileImageUri = uiState.profileImageUri,
-                            backgroundColor = uiState.profileBackgroundColor,
+                            profileImageUri = if (showPartnerAvatar) uiState.partnerProfileImageUri else uiState.profileImageUri,
+                            backgroundColor = if (showPartnerAvatar) uiState.partnerProfileBackgroundColor else uiState.profileBackgroundColor,
                             size = sizes.avatarMd,
+                            defaultAvatarRes = if (showPartnerAvatar) R.drawable.avatar_2 else R.drawable.avatar_1,
                             onClick = onNavigateToSettings
                         )
                     },
@@ -285,14 +295,36 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = uiState.userName,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (uiState.isCoupleTrackingEnabled && uiState.activeViewMode == ViewMode.PARTNER) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.micro)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(sizes.statusDot)
+                                                .clip(VittifyTheme.shapes.pill)
+                                                .background(partnerStatusDotColor)
+                                        )
+                                        Text(
+                                            text = effectivePartnerName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = uiState.userName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = stringResource(resolveGreetingRes()),
                                     style = MaterialTheme.typography.bodySmall,

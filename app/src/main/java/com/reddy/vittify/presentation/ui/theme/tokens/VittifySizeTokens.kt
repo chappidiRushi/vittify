@@ -45,6 +45,8 @@ data class VittifySizeTokens(
     val avatarMd: Dp = 48.dp,
     val avatarLg: Dp = 88.dp,
     val avatarInnerLg: Dp = 76.dp,
+    val avatarMicro: Dp = 18.dp,
+    val statusDot: Dp = 7.dp,
     val toastBadge: Dp = 28.dp,
 
     // Chrome, Dividers & Borders

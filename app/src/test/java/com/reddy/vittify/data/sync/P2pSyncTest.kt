@@ -600,5 +600,57 @@ class P2pSyncTest {
         assertTrue(explicitEmpty.recordIds!!.isEmpty())
         assertNull(legacyNull.recordIds)
     }
+
+    @Test
+    fun testReadableClusterIdFormatAndServiceIdBounds() {
+        val regex = Regex("^vittify-[a-z]{3,6}-[1-9][0-9]$")
+        repeat(50) {
+            val code = com.reddy.vittify.data.sync.qr.P2pPairingParser.generateReadableClusterId()
+            assertTrue("Expected readable cluster code, got: $code", regex.matches(code))
+            val compact = code.replace("-", "")
+            assertTrue("Expected compact code <= 15 chars, got ${compact.length}", compact.length <= 15)
+        }
+    }
+
+    @Test
+    fun testPairingParserNormalizesCaseAndDetectsSelfPairing() {
+        val parsed = com.reddy.vittify.data.sync.qr.P2pPairingParser.parse(
+            rawInput = "  Vittify-Mint-42  ",
+            ownClusterId = "vittify-amber-11",
+            ownDeviceId = "dev-self",
+            cryptoEngine = cryptoEngine
+        )
+        assertTrue(parsed is com.reddy.vittify.data.sync.qr.P2pPairingParser.ParseResult.Valid)
+        val valid = parsed as com.reddy.vittify.data.sync.qr.P2pPairingParser.ParseResult.Valid
+        assertEquals("vittify-mint-42", valid.clusterId)
+
+        val selfParsed = com.reddy.vittify.data.sync.qr.P2pPairingParser.parse(
+            rawInput = "Vittify-Mint-42",
+            ownClusterId = "vittify-mint-42",
+            ownDeviceId = "dev-self",
+            cryptoEngine = cryptoEngine
+        )
+        assertTrue(selfParsed is com.reddy.vittify.data.sync.qr.P2pPairingParser.ParseResult.SelfPairingError)
+    }
+
+    @Test
+    fun testPairingTransferPayloadSerializationRoundtrip() {
+        val payload = com.reddy.vittify.data.sync.model.PairingTransferPayload(
+            clusterId = "vittify-mint-42",
+            secretKeyBase64 = "c2VjcmV0LWtleS1iYXNlNjQ=",
+            senderDeviceId = "dev-a",
+            senderDeviceName = "Rushi's Pixel",
+            isAck = false
+        )
+        val restored = serializer.fromJson(
+            serializer.toJson(payload),
+            com.reddy.vittify.data.sync.model.PairingTransferPayload::class.java
+        )
+        assertEquals(payload.clusterId, restored.clusterId)
+        assertEquals(payload.secretKeyBase64, restored.secretKeyBase64)
+        assertEquals(payload.senderDeviceId, restored.senderDeviceId)
+        assertEquals(payload.senderDeviceName, restored.senderDeviceName)
+        assertEquals(payload.isAck, restored.isAck)
+    }
 }
 

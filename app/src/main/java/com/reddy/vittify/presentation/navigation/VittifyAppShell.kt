@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.navigation
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
@@ -54,8 +56,8 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyFab
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFabSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFabStack
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyBottomBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyNavItem
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyNavUtilityAction
@@ -66,6 +68,8 @@ import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.features.add.AddScreen
 import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeUiState
+import com.reddy.vittify.presentation.ui.features.sync.CoupleOverlapAvatars
+import com.reddy.vittify.presentation.ui.features.sync.rememberCoupleSwitcherOptions
 import com.reddy.vittify.presentation.ui.features.transactions.ExportTransactionsDialog
 import com.reddy.vittify.presentation.ui.icons.Convertshape2
 import com.reddy.vittify.presentation.ui.icons.Iconax
@@ -87,7 +91,12 @@ data class AppShellCoupleState(
     val isCoupleTrackingEnabled: Boolean = false,
     val activeViewMode: ViewMode = ViewMode.PERSONAL,
     val userName: String = "",
-    val partnerName: String? = null
+    val partnerName: String? = null,
+    val userProfileImageUri: Uri? = null,
+    val userProfileBackgroundColor: Color = Color.Transparent,
+    val partnerProfileImageUri: Uri? = null,
+    val partnerProfileBackgroundColor: Color = Color.Transparent,
+    val isPartnerOnline: Boolean = false
 )
 
 /**
@@ -184,10 +193,15 @@ fun VittifyAppShell(
     }
 
     val effectiveUserName = remember(coupleState.userName) {
-        coupleState.userName.ifBlank { null }?.takeIf { it != "User" } ?: "Me"
+        coupleState.userName.ifBlank { null }?.takeIf { it != "User" }?.substringBefore(" ") ?: "Me"
     }
     val effectivePartnerName = remember(coupleState.partnerName) {
-        coupleState.partnerName?.ifBlank { null } ?: "Partner"
+        coupleState.partnerName?.ifBlank { null }?.substringBefore(" ") ?: "Partner"
+    }
+    val partnerOnlineDotColor = if (coupleState.isPartnerOnline) {
+        VittifyTheme.colors.success
+    } else {
+        MaterialTheme.colorScheme.outline
     }
 
     val footerProfileAction = if (themeUiState.profileSwitcherInFooter && coupleState.isCoupleTrackingEnabled) {
@@ -196,23 +210,54 @@ fun VittifyAppShell(
             ViewMode.COMBINED -> "Both" to Icons.Rounded.Favorite
             ViewMode.PARTNER -> effectivePartnerName to Icons.Rounded.Favorite
         }
+        val footerAvatarSize = if (themeUiState.hidePillIndicator && themeUiState.hideNavigationLabels) {
+            sizes.iconXl
+        } else {
+            sizes.iconLg
+        }
         VittifyNavUtilityAction(
             label = label,
             icon = icon,
             contentDescription = label,
+            statusDotColor = if (coupleState.activeViewMode == ViewMode.PARTNER) partnerOnlineDotColor else null,
+            iconContent = {
+                when (coupleState.activeViewMode) {
+                    ViewMode.PERSONAL -> VittifyProfileAvatar(
+                        profileImageUri = coupleState.userProfileImageUri,
+                        backgroundColor = coupleState.userProfileBackgroundColor,
+                        size = footerAvatarSize,
+                        defaultAvatarRes = R.drawable.avatar_1
+                    )
+                    ViewMode.COMBINED -> CoupleOverlapAvatars(
+                        userProfileImageUri = coupleState.userProfileImageUri,
+                        userBackgroundColor = coupleState.userProfileBackgroundColor,
+                        partnerProfileImageUri = coupleState.partnerProfileImageUri,
+                        partnerBackgroundColor = coupleState.partnerProfileBackgroundColor,
+                        avatarSize = sizes.avatarMicro
+                    )
+                    ViewMode.PARTNER -> VittifyProfileAvatar(
+                        profileImageUri = coupleState.partnerProfileImageUri,
+                        backgroundColor = coupleState.partnerProfileBackgroundColor,
+                        size = footerAvatarSize,
+                        defaultAvatarRes = R.drawable.avatar_2
+                    )
+                }
+            },
             onClick = { onViewModeSelected(nextViewMode(coupleState.activeViewMode)) }
         )
     } else {
         null
     }
 
-    val coupleSwitcherOptions = remember(effectiveUserName, effectivePartnerName) {
-        persistentListOf(
-            VittifySwitcherOption(value = ViewMode.PERSONAL, label = effectiveUserName, icon = Icons.Rounded.Person),
-            VittifySwitcherOption(value = ViewMode.COMBINED, label = "Both", icon = Icons.Rounded.Favorite),
-            VittifySwitcherOption(value = ViewMode.PARTNER, label = effectivePartnerName, icon = Icons.Rounded.Favorite)
-        )
-    }
+    val coupleSwitcherOptions = rememberCoupleSwitcherOptions(
+        effectiveUserName = effectiveUserName,
+        effectivePartnerName = effectivePartnerName,
+        userProfileImageUri = coupleState.userProfileImageUri,
+        userBackgroundColor = coupleState.userProfileBackgroundColor,
+        partnerProfileImageUri = coupleState.partnerProfileImageUri,
+        partnerBackgroundColor = coupleState.partnerProfileBackgroundColor,
+        isPartnerOnline = coupleState.isPartnerOnline
+    )
 
     val optionsDesc = stringResource(R.string.options_desc)
     val addTransactionLbl = stringResource(R.string.add_transaction)

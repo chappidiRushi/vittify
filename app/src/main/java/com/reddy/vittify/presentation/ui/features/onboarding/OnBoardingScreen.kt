@@ -380,7 +380,27 @@ fun OnBoardingScreen(
                         onBoardingViewModel.showToast(context.getString(R.string.code_copied_toast))
                     },
                     onCompleteSetup = onBoardingViewModel::finishOnboarding,
-                    onPairLater = onBoardingViewModel::finishOnboarding
+                    onPairLater = onBoardingViewModel::finishOnboarding,
+                    myDeviceName = uiState.myDeviceName,
+                    showDeviceRenameDialog = uiState.showDeviceRenameDialog,
+                    deviceNameInput = uiState.deviceNameInput,
+                    onOpenDeviceRename = onBoardingViewModel::openDeviceRenameDialog,
+                    onDismissDeviceRename = onBoardingViewModel::dismissDeviceRenameDialog,
+                    onDeviceNameInputChange = onBoardingViewModel::updateDeviceNameInput,
+                    onSaveDeviceName = onBoardingViewModel::saveDeviceName,
+                    isDiscoveryActive = uiState.isPairingDiscoveryActive,
+                    nearbyDevices = uiState.nearbyDevices,
+                    incomingPairRequest = uiState.incomingPairRequest,
+                    outgoingPairState = uiState.outgoingPairState,
+                    pairingCodeError = uiState.pairingCodeError,
+                    onDiscoveryStateChange = onBoardingViewModel::updateOnboardingPairingDiscovery,
+                    onTapNearbyDevice = { device ->
+                        onBoardingViewModel.requestNearbyPairing(device.endpointId)
+                    },
+                    onAcceptIncomingPair = onBoardingViewModel::acceptIncomingPair,
+                    onRejectIncomingPair = onBoardingViewModel::rejectIncomingPair,
+                    onCancelOutgoingPair = onBoardingViewModel::cancelOutgoingPair,
+                    onDismissPairError = onBoardingViewModel::clearOutgoingPairError
                 )
             }
         }
@@ -498,8 +518,9 @@ fun Step5ProfilePreview() {
 fun Step6PartnerSyncPreview() {
     AppVittifyTheme {
         PartnerSyncStep(
-            clusterId = "vittify-7a8f3b",
-            pairingCode = "vittify-7a8f3b",
+            clusterId = "vittify-mint-42",
+            pairingCode = "vittify-mint-42",
+            myDeviceName = "Alex's Pixel 8",
             qrBitmap = null,
             isGeneratingQr = false,
             isPartnerPaired = false,

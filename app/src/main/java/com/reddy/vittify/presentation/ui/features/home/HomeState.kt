@@ -58,6 +58,9 @@ data class HomeUiState(
     val isCoupleTrackingEnabled: Boolean = false,
     val activeViewMode: ViewMode = ViewMode.COMBINED,
     val partnerName: String? = null,
+    val partnerProfileImageUri: Uri? = null,
+    val partnerProfileBackgroundColor: Color = Color.Transparent,
+    val isPartnerOnline: Boolean = false,
     val myUserId: String = "",
     val effectiveDisplayName: String = "User",
     val abbreviatedName: String = "USER"
