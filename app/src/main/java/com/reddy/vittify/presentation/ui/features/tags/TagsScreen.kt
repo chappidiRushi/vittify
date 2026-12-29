@@ -1,18 +1,26 @@
 package com.reddy.vittify.presentation.ui.features.tags
 
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
@@ -20,7 +28,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Handshake
 import androidx.compose.material.icons.rounded.LocalOffer
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,6 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.core.graphics.toColorInt
@@ -46,37 +57,45 @@ import com.reddy.vittify.data.database.entity.LedgerDirection
 import com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity
 import com.reddy.vittify.data.database.entity.TagEntity
 import com.reddy.vittify.data.database.entity.TagType
+import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
+import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFab
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
-import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
 import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateMode
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyStateView
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
+import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyMoneyText
+import com.reddy.vittify.presentation.ui.components.financial.resolveCategoryIconSpec
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
 import com.reddy.vittify.presentation.ui.components.foundation.VittifySectionHeader
-import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopAppBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
-import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPickerSheet
+import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyConfirmDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyIconPickerSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomSheet
+import com.reddy.vittify.presentation.ui.features.profile.EditProfileSheet
+import com.reddy.vittify.presentation.ui.features.profile.EditProfileState
 import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import com.reddy.vittify.presentation.ui.util.ToastManager
+import com.reddy.vittify.utils.IconResolutionUtils
 import kotlinx.collections.immutable.persistentListOf
 import java.math.BigDecimal
 import java.time.format.DateTimeFormatter
@@ -119,29 +138,95 @@ fun TagsScreen(
     val selectedPersonModel = uiState.selectedPersonId?.let { pid -> uiState.people.find { it.tag.id == pid } }
 
     if (isEditorOpen) {
-        TagEditorSheet(
-            type = editingTag?.type ?: uiState.selectedTab,
-            existing = editingTag,
-            errorMessage = uiState.errorMessage,
-            onClearError = viewModel::clearError,
-            onSave = { name, color ->
-                val target = editingTag
-                if (target == null) {
-                    viewModel.createTag(name, uiState.selectedTab, color) {
-                        showCreateSheet = false
-                    }
-                } else {
-                    viewModel.updateTag(target, name, color) {
-                        editingTag = null
-                    }
-                }
-            },
-            onDismiss = {
-                viewModel.clearError()
-                showCreateSheet = false
-                editingTag = null
+        val editorType = editingTag?.type ?: uiState.selectedTab
+        if (editorType == TagType.PERSON) {
+            val target = editingTag
+            var personName by remember(target, showCreateSheet) { mutableStateOf(target?.name.orEmpty()) }
+            var personImageUri by remember(target, showCreateSheet) {
+                mutableStateOf(target?.iconName?.takeIf { it.isNotBlank() }?.let(Uri::parse))
             }
-        )
+            var personBackgroundColor by remember(target, showCreateSheet) {
+                mutableStateOf(target?.color?.let(::parseTagColorOrNull) ?: Color.Transparent)
+            }
+            EditProfileSheet(
+                editState = EditProfileState(
+                    editedUserName = personName,
+                    editedProfileImageUri = personImageUri,
+                    editedProfileBackgroundColor = personBackgroundColor,
+                    hasChanges = true
+                ),
+                onNameChange = {
+                    personName = it
+                    if (uiState.errorMessage != null) viewModel.clearError()
+                },
+                onImageChange = { personImageUri = it },
+                onBackgroundColorChange = { personBackgroundColor = it },
+                onSave = {
+                    val trimmedName = personName.trim()
+                    if (trimmedName.isNotEmpty()) {
+                        val colorHex = if (personBackgroundColor.alpha == 0f) {
+                            ""
+                        } else {
+                            String.format("#%06X", 0xFFFFFF and personBackgroundColor.toArgb())
+                        }
+                        val avatarUri = personImageUri?.toString().orEmpty()
+                        if (target == null) {
+                            viewModel.createTag(
+                                name = trimmedName,
+                                type = TagType.PERSON,
+                                color = colorHex,
+                                iconName = avatarUri
+                            ) {
+                                showCreateSheet = false
+                            }
+                        } else {
+                            viewModel.updateTag(
+                                tag = target,
+                                newName = trimmedName,
+                                newColor = colorHex,
+                                newIconName = avatarUri
+                            ) {
+                                editingTag = null
+                            }
+                        }
+                    }
+                },
+                onDismiss = {
+                    viewModel.clearError()
+                    showCreateSheet = false
+                    editingTag = null
+                },
+                title = if (target == null) "Add person" else "Edit person",
+                namePlaceholder = "Mom, Dad, Rahul...",
+                previewSubtitle = "Person preview",
+                saveButtonText = if (target == null) "Save" else "Update",
+                errorMessage = uiState.errorMessage,
+                allowEmptyAvatar = true
+            )
+        } else {
+            TagEditorSheet(
+                existing = editingTag,
+                errorMessage = uiState.errorMessage,
+                onClearError = viewModel::clearError,
+                onSave = { name, color, iconName ->
+                    val target = editingTag
+                    if (target == null) {
+                        viewModel.createTag(name, TagType.TAG, color, iconName) {
+                            showCreateSheet = false
+                        }
+                    } else {
+                        viewModel.updateTag(target, name, color, iconName) {
+                            editingTag = null
+                        }
+                    }
+                },
+                onDismiss = {
+                    viewModel.clearError()
+                    showCreateSheet = false
+                    editingTag = null
+                }
+            )
+        }
     }
 
     uiState.pendingDeleteTag?.let { target ->
@@ -246,7 +331,7 @@ fun TagsScreen(
                             message = if (uiState.selectedTab == TagType.PERSON) {
                                 "Add family members or friends to track spending, counts, and balances."
                             } else {
-                                "Create tags like Pregnancy, Wedding, or Goa Trip to track multi-month events."
+                                "Create tags like Trips, Wedding, or Renovation to track multi-month events."
                             },
                             icon = if (uiState.selectedTab == TagType.PERSON) Icons.Rounded.Person else Icons.Rounded.LocalOffer,
                             actionLabel = if (uiState.selectedTab == TagType.PERSON) "Add person" else "Create tag",
@@ -257,10 +342,6 @@ fun TagsScreen(
                 }
             } else {
                 itemsIndexed(currentList, key = { _, m -> m.tag.id }) { idx, model ->
-                    val dotColor = parseTagColor(
-                        model.tag.color,
-                        if (model.tag.type == TagType.PERSON) MaterialTheme.colorScheme.primary else colors.transfer
-                    )
                     val balance = model.balanceSummary
                     VittifyPlatter(
                         shape = VittifyTheme.shapes.forListPosition(ListItemPosition.from(idx, currentList.size)),
@@ -277,20 +358,11 @@ fun TagsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(spacing.compact)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(sizes.avatarSm)
-                                    .clip(shapes.pill)
-                                    .background(dotColor),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (model.tag.type == TagType.PERSON) Icons.Rounded.Person else Icons.Rounded.LocalOffer,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(sizes.iconMd)
-                                )
-                            }
+                            TagLeadingBadge(
+                                tag = model.tag,
+                                badgeSize = sizes.avatarSm,
+                                iconSize = sizes.iconMd
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(spacing.micro),
@@ -369,103 +441,195 @@ fun TagsScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TagEditorSheet(
-    type: TagType,
     existing: TagEntity?,
     errorMessage: String?,
     onClearError: () -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
     var name by remember(existing) { mutableStateOf(existing?.name.orEmpty()) }
-    var colorHex by remember(existing, type) {
-        mutableStateOf(existing?.color ?: com.reddy.vittify.data.repository.TagRepository.defaultColorForType(type))
+    var colorHex by remember(existing) {
+        mutableStateOf(existing?.color?.takeIf { it.isNotBlank() } ?: TagRepository.defaultColorForType(TagType.TAG))
     }
-    var showColorPicker by remember { mutableStateOf(false) }
+    var iconName by remember(existing) { mutableStateOf(existing?.iconName.orEmpty()) }
+    var showIconSelector by remember { mutableStateOf(false) }
 
-    if (showColorPicker) {
-        VittifyColorPickerSheet(
-            initialColor = runCatching { colorHex.toColorInt() }.getOrElse { 0xFF4CAF50.toInt() },
-            onColorSelected = { colorHex = String.format("#%06X", 0xFFFFFF and it) },
-            onDismissRequest = { showColorPicker = false }
+    val fallbackColor = VittifyTheme.colors.transfer
+    val parsedColor = remember(colorHex, fallbackColor) {
+        parseTagColor(colorHex, fallbackColor)
+    }
+    val iconResId = remember(iconName, context) {
+        if (iconName.isNotBlank()) IconResolutionUtils.nameToResId(context, iconName) else 0
+    }
+    val iconSpec = remember(context, iconName, iconResId) {
+        resolveCategoryIconSpec(context, iconName, iconResId, Icons.Rounded.LocalOffer)
+    }
+
+    if (showIconSelector) {
+        VittifyIconPickerSheet(
+            selectedIconName = iconName,
+            onIconSelected = { chosen -> iconName = chosen },
+            onDismissRequest = { showIconSelector = false },
+            title = "Select tag icon"
         )
     }
 
-    VittifyModalBottomSheet(onDismissRequest = onDismiss) {
+    VittifyModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = spacing.standard, vertical = spacing.tight),
-            verticalArrangement = Arrangement.spacedBy(spacing.compact)
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
             Text(
-                text = when {
-                    existing == null && type == TagType.PERSON -> "Add person"
-                    existing == null -> "Create tag"
-                    type == TagType.PERSON -> "Edit person"
-                    else -> "Edit tag"
-                },
+                text = if (existing == null) "Create tag" else "Edit tag",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.fillMaxWidth()
             )
+
+            // Live chip preview platter (matching subcategory editor)
+            VittifyPlatter(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.tight)
+                ) {
+                    Text(
+                        text = "Preview",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    VittifyChip(
+                        label = name.trim().ifEmpty { "Trips" },
+                        variant = VittifyChipVariant.Action,
+                        accentColor = parsedColor,
+                        leadingContent = {
+                            if (iconResId != 0) {
+                                Icon(
+                                    painter = painterResource(id = iconResId),
+                                    contentDescription = null,
+                                    tint = Color.Unspecified,
+                                    modifier = Modifier.size(sizes.iconSm)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalOffer,
+                                    contentDescription = null,
+                                    tint = parsedColor,
+                                    modifier = Modifier.size(sizes.iconSm)
+                                )
+                            }
+                        },
+                        compact = true,
+                        onClick = null
+                    )
+                }
+            }
+
+            // Icon picker badge + Name input
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(spacing.compact),
-                verticalAlignment = Alignment.Bottom
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(sizes.fabSize)
+                        .clickable { showIconSelector = true },
+                    contentAlignment = Alignment.Center
+                ) {
+                    VittifyCategoryBadge(
+                        iconSpec = iconSpec,
+                        badgeShape = VittifyBadgeShape.Squircle,
+                        badgeSize = sizes.fabSize,
+                        iconSize = sizes.iconLg,
+                        containerColorOverride = parsedColor.copy(alpha = VittifyTheme.alpha.badgeContainer),
+                        contentColorOverride = parsedColor
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(sizes.iconMd)
+                            .clip(shapes.pill)
+                            .background(MaterialTheme.colorScheme.primary)
+                            .border(
+                                width = sizes.borderFocused,
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = shapes.pill
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Select tag icon",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(sizes.iconXxs)
+                        )
+                    }
+                }
+
                 VittifyTextField(
                     value = name,
                     onValueChange = {
                         name = it
                         if (errorMessage != null) onClearError()
                     },
-                    label = if (type == TagType.PERSON) "Name" else "Tag name",
-                    placeholder = if (type == TagType.PERSON) "Mom, Dad, Rahul..." else "Pregnancy, Renovation...",
+                    label = "Tag name",
+                    placeholder = "Trips, Renovation...",
+                    isRequired = true,
                     modifier = Modifier.weight(1f)
                 )
-                VittifySurface(
-                    shape = shapes.input,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    onClick = { showColorPicker = true },
-                    modifier = Modifier.padding(bottom = spacing.micro)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = spacing.compact, vertical = spacing.compact),
-                        horizontalArrangement = Arrangement.spacedBy(spacing.micro),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.iconMd)
-                                .clip(shapes.pill)
-                                .background(parseTagColor(colorHex, MaterialTheme.colorScheme.primary))
-                        )
-                        Icon(imageVector = Icons.Rounded.Palette, contentDescription = "Color")
-                    }
-                }
             }
+
             if (!errorMessage.isNullOrBlank()) {
                 Text(
                     text = errorMessage,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
+
+            VittifyPlatter {
+                VittifyColorPicker(
+                    initialColor = remember(colorHex) {
+                        runCatching { colorHex.toColorInt() }.getOrElse { 0xFF7C4DFF.toInt() }
+                    },
+                    onColorChanged = { colorInt ->
+                        colorHex = String.format("#%06X", 0xFFFFFF and colorInt)
+                    }
+                )
+            }
+
             VittifyButton(
                 text = if (existing == null) "Save" else "Update",
                 variant = VittifyButtonVariant.Primary,
                 size = VittifyButtonSize.Large,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = spacing.standard),
+                state = if (name.isNotBlank()) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
-                    if (name.trim().isNotEmpty()) {
-                        onSave(name.trim(), colorHex)
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty()) {
+                        onSave(trimmed, colorHex, iconName)
                     }
                 }
             )
+
+            Spacer(modifier = Modifier.height(spacing.standard))
         }
     }
 }
@@ -500,17 +664,28 @@ private fun PersonLedgerBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = model.tag.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TagLeadingBadge(
+                        tag = model.tag,
+                        badgeSize = VittifyTheme.sizes.avatarSm,
+                        iconSize = VittifyTheme.sizes.iconMd
                     )
-                    Text(
-                        text = "${MoneyFormatter.format(model.totalSpent, currency).formattedFull} • ${model.transactionCount} TXN",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column {
+                        Text(
+                            text = model.tag.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${MoneyFormatter.format(model.totalSpent, currency).formattedFull} • ${model.transactionCount} TXN",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 VittifyChip(
                     label = "View TXNs",

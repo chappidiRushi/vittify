@@ -1,13 +1,17 @@
 package com.reddy.vittify.presentation.ui.features.onboarding.steps
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -15,11 +19,13 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CreditScore
-import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,7 +43,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.core.graphics.toColorInt
@@ -47,30 +55,45 @@ import com.reddy.vittify.presentation.common.core.MoneyFormatter
 import com.reddy.vittify.presentation.ui.components.CurrencyBottomSheet
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
-import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChip
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyChipVariant
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyBannerTone
 import com.reddy.vittify.presentation.ui.components.feedback.VittifyInlineBanner
 import com.reddy.vittify.presentation.ui.components.financial.AccountCardUiModel
 import com.reddy.vittify.presentation.ui.components.financial.VittifyAccountCard
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.resolveAccountIconSpec
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyExpressiveHeadline
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
-import com.reddy.vittify.presentation.ui.components.inputs.VittifyPickerField
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTextEffect
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.features.accounts.AccountType
 import com.reddy.vittify.presentation.ui.icons.Edit2
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyClickable
 import com.reddy.vittify.utils.CurrencyFormatter
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 
+private val ACCOUNT_COLOR_PRESETS = listOf(
+    "#33B5E5",
+    "#00C853",
+    "#7C4DFF",
+    "#FF5252",
+    "#00B4D8",
+    "#FFA000",
+    "#E91E63",
+    "#263238"
+)
+
 /**
- * Step 4: Primary Account Creation using generic VittifyAccountCard, VittifyTextField, and VittifyChip.
+ * Step 4: Primary Account Creation with live card preview, sliding type switcher, and unified form platter.
  */
 @Composable
 fun AccountCreationStep(
@@ -98,29 +121,31 @@ fun AccountCreationStep(
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
+    val motion = VittifyTheme.motion
 
     var showCurrencySheet by remember { mutableStateOf(false) }
     val last4BringIntoViewRequester = remember { BringIntoViewRequester() }
     val coroutineScope = rememberCoroutineScope()
 
-    val presetColors = remember {
-        listOf(
-            "#33B5E5",
-            "#00C853",
-            "#7C4DFF",
-            "#FF5252",
-            "#00B4D8",
-            "#FFA000",
-            "#E91E63",
-            "#263238"
+    val typeSavings = stringResource(R.string.type_savings)
+    val typeCurrent = stringResource(R.string.type_current)
+    val typeCredit = stringResource(R.string.type_credit)
+    val typeWallet = stringResource(R.string.type_wallet)
+
+    val typeOptions = remember(typeSavings, typeCurrent, typeCredit, typeWallet) {
+        persistentListOf(
+            VittifySwitcherOption(AccountType.SAVINGS, typeSavings),
+            VittifySwitcherOption(AccountType.CURRENT, typeCurrent),
+            VittifySwitcherOption(AccountType.CREDIT, typeCredit),
+            VittifySwitcherOption(AccountType.WALLET, typeWallet)
         )
     }
 
     val typeLabel = when (accountType) {
-        AccountType.SAVINGS -> stringResource(R.string.type_savings)
-        AccountType.CURRENT -> stringResource(R.string.type_current)
-        AccountType.CREDIT -> stringResource(R.string.type_credit)
-        AccountType.WALLET -> stringResource(R.string.type_wallet)
+        AccountType.SAVINGS -> typeSavings
+        AccountType.CURRENT -> typeCurrent
+        AccountType.CREDIT -> typeCredit
+        AccountType.WALLET -> typeWallet
     }
 
     val parsedBalance = remember(balance) {
@@ -128,6 +153,13 @@ fun AccountCreationStep(
     }
     val parsedLimit = remember(creditLimit) {
         creditLimit.toBigDecimalOrNull()?.takeIf { it > BigDecimal.ZERO }
+    }
+    val parsedAccentColor = remember(selectedColorHex) {
+        try {
+            Color(selectedColorHex.toColorInt())
+        } catch (_: Exception) {
+            null
+        }
     }
     val resolvedName = accountName.ifBlank { typeLabel }
     val resolvedIcon = remember(resolvedName, accountType, selectedIconResId) {
@@ -154,7 +186,8 @@ fun AccountCreationStep(
         resolvedIcon,
         cardTone,
         accountType,
-        parsedLimit
+        parsedLimit,
+        parsedAccentColor
     ) {
         val balanceMoney = MoneyFormatter.format(
             amount = parsedBalance,
@@ -176,31 +209,43 @@ fun AccountCreationStep(
             iconSpec = resolvedIcon,
             badgeTone = cardTone,
             creditLimit = limitMoney,
-            utilizationProgress = util
+            utilizationProgress = util,
+            isPrimary = true,
+            isCreditCard = accountType == AccountType.CREDIT,
+            isWallet = accountType == AccountType.WALLET,
+            accentColor = parsedAccentColor
         )
     }
 
-    val isFormValid = accountName.isNotBlank() && balance.isNotBlank() &&
-        (accountType == AccountType.WALLET || last4.length == 4)
+    val headlineText = stringResource(R.string.account_creation_headline)
+    val headlineAccent = stringResource(R.string.account_creation_headline_accent)
 
     OnboardingStepLayout(
-        title = stringResource(R.string.create_account_title),
+        title = headlineText,
         subtitle = stringResource(R.string.create_account_subtitle),
         modifier = modifier,
+        titleContent = {
+            VittifyExpressiveHeadline(
+                text = headlineText,
+                accentText = headlineAccent,
+                effect = VittifyTextEffect.WordRise,
+                replayKey = "account_headline"
+            )
+        },
         footer = {
             VittifyButton(
                 text = stringResource(R.string.save_and_continue_action),
                 onClick = onSaveAndContinue,
                 variant = VittifyButtonVariant.Primary,
                 size = VittifyButtonSize.Large,
-                state = if (isFormValid) VittifyButtonState.Default else VittifyButtonState.Disabled,
+                trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
                 modifier = Modifier.fillMaxWidth()
             )
             VittifyButton(
-                text = stringResource(R.string.skip),
+                text = stringResource(R.string.skip_for_now),
                 onClick = onSkip,
                 variant = VittifyButtonVariant.Text,
-                size = VittifyButtonSize.Medium,
+                size = VittifyButtonSize.Compact,
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -210,7 +255,11 @@ fun AccountCreationStep(
             isCompactCarouselTile = false
         )
 
-        AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
+        AnimatedVisibility(
+            visible = !errorMessage.isNullOrBlank(),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
             errorMessage?.let { error ->
                 VittifyInlineBanner(
                     message = error,
@@ -220,36 +269,12 @@ fun AccountCreationStep(
             }
         }
 
-        VittifyPlatter {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                Text(
-                    text = stringResource(R.string.account_type_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(AccountType.entries, key = { it.name }) { type ->
-                        val label = when (type) {
-                            AccountType.SAVINGS -> stringResource(R.string.type_savings)
-                            AccountType.CURRENT -> stringResource(R.string.type_current)
-                            AccountType.CREDIT -> stringResource(R.string.type_credit)
-                            AccountType.WALLET -> stringResource(R.string.type_wallet)
-                        }
-                        VittifyChip(
-                            label = label,
-                            variant = VittifyChipVariant.Filter,
-                            selected = accountType == type,
-                            compact = true,
-                            onClick = { onTypeChange(type) }
-                        )
-                    }
-                }
-            }
-        }
+        VittifySegmentedSwitcher(
+            options = typeOptions,
+            selected = accountType,
+            onSelect = onTypeChange,
+            modifier = Modifier.fillMaxWidth()
+        )
 
         VittifyPlatter {
             Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
@@ -260,7 +285,10 @@ fun AccountCreationStep(
                     placeholder = stringResource(R.string.account_name_field_placeholder),
                     leadingIcon = Iconax.Edit2,
                     isRequired = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words)
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    )
                 )
 
                 VittifyTextField(
@@ -270,19 +298,27 @@ fun AccountCreationStep(
                     placeholder = "0.00",
                     prefix = CurrencyFormatter.getCurrencySymbol(currency),
                     isRequired = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                    trailingContent = {
+                        VittifyChip(
+                            label = "${CurrencyFormatter.getCurrencySymbol(currency)} $currency",
+                            variant = VittifyChipVariant.Action,
+                            trailingIcon = Icons.Rounded.ArrowDropDown,
+                            compact = true,
+                            onClick = { showCurrencySheet = true },
+                            modifier = Modifier.padding(end = spacing.tight)
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = if (accountType == AccountType.WALLET) ImeAction.Done else ImeAction.Next
+                    )
                 )
 
-                VittifyPickerField(
-                    label = stringResource(R.string.currency),
-                    value = currency,
-                    placeholder = currency,
-                    leadingIcon = Icons.Rounded.CurrencyExchange,
-                    isRequired = true,
-                    onClick = { showCurrencySheet = true }
-                )
-
-                if (accountType != AccountType.WALLET) {
+                AnimatedVisibility(
+                    visible = accountType != AccountType.WALLET,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
                     VittifyTextField(
                         value = last4,
                         onValueChange = { input ->
@@ -294,7 +330,10 @@ fun AccountCreationStep(
                         placeholder = stringResource(R.string.last_4_field_placeholder),
                         leadingIcon = Icons.Rounded.Pin,
                         isRequired = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = if (accountType == AccountType.CREDIT) ImeAction.Next else ImeAction.Done
+                        ),
                         modifier = Modifier
                             .bringIntoViewRequester(last4BringIntoViewRequester)
                             .onFocusEvent { focusState ->
@@ -307,66 +346,79 @@ fun AccountCreationStep(
                     )
                 }
 
-                if (accountType == AccountType.CREDIT) {
+                AnimatedVisibility(
+                    visible = accountType == AccountType.CREDIT,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
                     VittifyTextField(
                         value = creditLimit,
                         onValueChange = onCreditLimitChange,
                         label = stringResource(R.string.credit_limit_field_label),
                         placeholder = "0.00",
                         leadingIcon = Icons.Rounded.CreditScore,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Done
+                        )
                     )
                 }
-            }
-        }
 
-        VittifyPlatter {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                Text(
-                    text = stringResource(R.string.account_color_palette),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                HorizontalDivider(color = VittifyTheme.dividerColor())
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(presetColors, key = { it }) { hex ->
-                        val isSelected = selectedColorHex.equals(hex, ignoreCase = true)
-                        val color = remember(hex) { Color(hex.toColorInt()) }
-                        val checkTint = if (color.luminance() > 0.5f) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.inverseOnSurface
-                        }
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    Text(
+                        text = stringResource(R.string.account_color_palette),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                        Box(
-                            modifier = Modifier
-                                .size(sizes.avatarSm)
-                                .clip(shapes.pill)
-                                .background(color)
-                                .clickable { onColorChange(hex) }
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            width = sizes.borderSelected,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            shape = shapes.pill
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = checkTint,
-                                    modifier = Modifier.size(sizes.iconMd)
-                                )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(ACCOUNT_COLOR_PRESETS, key = { it }) { hex ->
+                            val isSelected = selectedColorHex.equals(hex, ignoreCase = true)
+                            val color = remember(hex) { Color(hex.toColorInt()) }
+                            val checkTint = if (color.luminance() > 0.5f) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.inverseOnSurface
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(sizes.avatarSm)
+                                    .clip(shapes.pill)
+                                    .background(color)
+                                    .vittifyClickable(
+                                        pressedScale = motion.iconPressScale,
+                                        hapticSelection = true,
+                                        role = Role.RadioButton,
+                                        onClick = { onColorChange(hex) }
+                                    )
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                width = sizes.borderSelected,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                shape = shapes.pill
+                                            )
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = checkTint,
+                                        modifier = Modifier.size(sizes.iconMd)
+                                    )
+                                }
                             }
                         }
                     }

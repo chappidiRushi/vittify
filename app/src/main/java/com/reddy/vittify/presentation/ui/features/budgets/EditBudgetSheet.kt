@@ -584,7 +584,7 @@ fun EditBudgetSheet(
                     type = com.reddy.vittify.data.database.entity.TagType.TAG,
                     allTags = eventTagOptions,
                     selectedIds = budgetState.scopeEventTagIds,
-                    placeholder = "Any tag (e.g. Pregnancy)",
+                    placeholder = "Any tag (e.g. Trips)",
                     onClick = { showScopeTagsSheet = true }
                 )
                 com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(

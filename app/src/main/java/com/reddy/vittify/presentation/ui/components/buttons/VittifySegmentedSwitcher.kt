@@ -2,9 +2,8 @@ package com.reddy.vittify.presentation.ui.components.buttons
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyDropShadow
+import com.reddy.vittify.presentation.ui.theme.vittifyPressScale
 import com.reddy.vittify.presentation.ui.theme.vittifySurface
 import kotlinx.collections.immutable.ImmutableList
 
@@ -126,15 +127,9 @@ fun <T> VittifySegmentedSwitcher(
                 .offset(x = indicatorOffset)
                 .width(slotWidth)
                 .fillMaxHeight()
+                .vittifyDropShadow(shape = indicatorShape, tier = VittifyShadowTier.Subtle)
                 .clip(indicatorShape)
                 .background(indicatorColor)
-                .border(
-                    BorderStroke(
-                        sizes.borderThin,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.borderOpacity)
-                    ),
-                    indicatorShape
-                )
         )
 
         Row(modifier = Modifier.fillMaxSize()) {
@@ -152,21 +147,27 @@ fun <T> VittifySegmentedSwitcher(
                     else -> MaterialTheme.typography.labelMedium
                 }
 
+                val slotInteraction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .vittifyPressScale(
+                            interactionSource = slotInteraction,
+                            pressedScale = motion.pressScale,
+                            reducedMotion = motion.reducedMotion
+                        )
                         .clip(indicatorShape)
                         .semantics {
                             role = Role.Tab
                             this.selected = isSelected
                         }
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
+                            interactionSource = slotInteraction,
+                            indication = LocalIndication.current
                         ) {
+                            haptic.selection()
                             if (!isSelected) {
-                                haptic.selection()
                                 onSelect(option.value)
                             }
                         },

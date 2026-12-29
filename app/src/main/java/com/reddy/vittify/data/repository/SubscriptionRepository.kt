@@ -3,6 +3,8 @@ package com.reddy.vittify.data.repository
 import com.reddy.vittify.data.database.dao.SubscriptionDao
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.SubscriptionState
+import com.reddy.vittify.data.manager.TransactionDeduplication
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.parser.core.bank.HDFCBankParser
 import com.reddy.parser.core.bank.IndianBankParser
 import com.reddy.parser.core.bank.SBIBankParser
@@ -14,6 +16,7 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import android.util.Log
@@ -34,6 +37,9 @@ class SubscriptionRepository @Inject constructor(
     
     fun getActiveSubscriptions(): Flow<List<SubscriptionEntity>> = 
         subscriptionDao.getActiveSubscriptions()
+
+    suspend fun getActiveSubscriptionsList(): List<SubscriptionEntity> =
+        subscriptionDao.getActiveSubscriptionsList()
     
     fun getUpcomingSubscriptions(daysAhead: Int = 7): Flow<List<SubscriptionEntity>> {
         val futureDate = LocalDate.now().plusDays(daysAhead.toLong())
@@ -88,41 +94,69 @@ class SubscriptionRepository @Inject constructor(
     ): Long = createOrUpdateFromMandate(eMandateInfo, bankName, smsBody)
     
     /**
-     * Checks if a transaction matches any active subscription
+     * Resolves an active subscription for a transaction using explicit ID, prior merchant link,
+     * exact merchant name, or normalized merchant overlap within amount tolerance.
      */
     suspend fun matchTransactionToSubscription(
         merchantName: String,
-        amount: BigDecimal
+        amount: BigDecimal,
+        explicitSubscriptionId: Long? = null,
+        knownMerchantSubscriptionId: Long? = null
     ): SubscriptionEntity? {
-        val activeSubscription = subscriptionDao.getActiveSubscriptionByMerchant(merchantName)
-        
-        // Check if amounts match (with some tolerance for small variations)
-        return if (activeSubscription != null && 
-                   areAmountsEqual(activeSubscription.amount, amount)) {
-            activeSubscription
-        } else {
-            null
+        if (explicitSubscriptionId != null) {
+            val explicit = subscriptionDao.getSubscriptionById(explicitSubscriptionId)
+            if (explicit != null && explicit.state == SubscriptionState.ACTIVE) {
+                return explicit
+            }
+        }
+
+        if (knownMerchantSubscriptionId != null) {
+            val known = subscriptionDao.getSubscriptionById(knownMerchantSubscriptionId)
+            if (known != null && known.state == SubscriptionState.ACTIVE &&
+                TransactionDeduplication.areAmountsWithinTolerance(known.amount, amount)
+            ) {
+                return known
+            }
+        }
+
+        val activeList = subscriptionDao.getActiveSubscriptionsList()
+        if (activeList.isEmpty()) return null
+
+        val trimmedMerchant = merchantName.trim()
+        val exactMatch = activeList.firstOrNull { sub ->
+            sub.merchantName.equals(trimmedMerchant, ignoreCase = true) &&
+                TransactionDeduplication.areAmountsWithinTolerance(sub.amount, amount)
+        }
+        if (exactMatch != null) return exactMatch
+
+        return activeList.firstOrNull { sub ->
+            TransactionDeduplication.areAmountsWithinTolerance(sub.amount, amount) &&
+                TransactionDeduplication.hasMerchantOverlap(trimmedMerchant, sub.merchantName)
         }
     }
-    
+
     /**
-     * Updates the next payment date after a subscription charge
+     * Records a charge against a subscription and advances [SubscriptionEntity.nextPaymentDate]
+     * only when [chargeDate] is genuinely in a newer billing cycle (preventing backward shifts
+     * on historical SMS and double-advancing when manual + SMS settle for the same cycle).
      */
     suspend fun updateNextPaymentDateAfterCharge(
         subscriptionId: Long,
         chargeDate: LocalDate = LocalDate.now()
     ) {
-        // Assume monthly subscription, add 30 days
-        val nextDate = chargeDate.plusDays(30)
-        subscriptionDao.updateNextPaymentDate(subscriptionId, nextDate)
-    }
-    
-    
-    private fun areAmountsEqual(amount1: BigDecimal, amount2: BigDecimal): Boolean {
-        // Allow for small variations (up to 5%)
-        val tolerance = amount1.multiply(BigDecimal("0.05"))
-        val diff = amount1.subtract(amount2).abs()
-        return diff <= tolerance
+        val subscription = subscriptionDao.getSubscriptionById(subscriptionId) ?: return
+        val lastPaid = subscription.lastPaidDate
+        if (lastPaid != null) {
+            if (!chargeDate.isAfter(lastPaid)) {
+                return
+            }
+            val gapDays = ChronoUnit.DAYS.between(lastPaid, chargeDate)
+            if (gapDays < SubscriptionUtils.minSettlementGapDays(subscription.billingCycle)) {
+                return
+            }
+        }
+        val nextDate = SubscriptionUtils.calculateNextPaymentDate(chargeDate, subscription.billingCycle)
+        subscriptionDao.updatePaymentStatus(subscriptionId, nextDate, chargeDate)
     }
     
     /**

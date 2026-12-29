@@ -232,6 +232,7 @@ fun TransactionsFilterBottomSheet(
                                         person.color,
                                         MaterialTheme.colorScheme.primary
                                     ),
+                                    leadingContent = com.reddy.vittify.presentation.ui.features.tags.TagChipLeading(person),
                                     onClick = { viewModel.togglePeopleTagFilter(person.id) }
                                 )
                             }
@@ -265,6 +266,7 @@ fun TransactionsFilterBottomSheet(
                                         tag.color,
                                         colors.transfer
                                     ),
+                                    leadingContent = com.reddy.vittify.presentation.ui.features.tags.TagChipLeading(tag),
                                     onClick = { viewModel.toggleEventTagFilter(tag.id) }
                                 )
                             }

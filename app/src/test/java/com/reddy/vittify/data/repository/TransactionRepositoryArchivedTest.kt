@@ -264,6 +264,7 @@ class TransactionRepositoryArchivedTest {
         override suspend fun unlinkTransactionsForAccount(accountId: String): Int = 0
         override suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int = 0
         override suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int = 0
+        override suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long? = null
     }
 
     private class FakeTransactionItemDao : TransactionItemDao {

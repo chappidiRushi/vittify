@@ -135,4 +135,24 @@ object SubscriptionUtils {
         }
         return nextDate
     }
+
+    /**
+     * Minimum days expected between two distinct billing-cycle settlements for [billingCycle].
+     * Prevents advancing nextPaymentDate twice when a manual entry and bank SMS settle for the same cycle.
+     */
+    fun minSettlementGapDays(billingCycle: String?): Long {
+        val cycle = billingCycle?.lowercase() ?: "monthly"
+        if (cycle.startsWith("custom_")) {
+            val custom = parseCustomCycle(cycle) ?: return 10L
+            return when (custom.unit) {
+                "day" -> (custom.count / 2L).coerceAtLeast(1L).coerceAtMost(10L)
+                "week" -> ((custom.count * 7L) / 2L).coerceAtLeast(3L).coerceAtMost(10L)
+                else -> 10L
+            }
+        }
+        return when (cycle) {
+            "weekly" -> 4L
+            else -> 10L
+        }
+    }
 }

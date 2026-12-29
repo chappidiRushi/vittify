@@ -103,6 +103,13 @@ class BalanceUpdateProcessor @Inject constructor(
         }
     }
 
+    suspend fun updateMergedTransaction(
+        original: TransactionEntity,
+        merged: TransactionEntity
+    ) {
+        transactionBalanceService.updateTransaction(original, merged)
+    }
+
     private fun sanitizeSmsSource(parsedTransaction: ParsedTransaction): String {
         return PiiRedactor.redact(parsedTransaction.smsBody).take(500)
     }

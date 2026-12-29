@@ -46,7 +46,8 @@ constructor(
             attachments: String = "",
             targetAmount: BigDecimal? = null,
             targetAccountId: String? = null,
-            isCreditCardAccount: Boolean? = null
+            isCreditCardAccount: Boolean? = null,
+            subscriptionId: Long? = null
     ): Long {
         val resolvedAccountId = sourceAccountId ?: run {
             if (bankName != null && accountLast4 != null) {
@@ -121,7 +122,8 @@ constructor(
                         currency = currency,
                         billingCycle = billingCycle,
                         attachments = attachments,
-                        targetAmount = resolvedTargetAmount
+                        targetAmount = resolvedTargetAmount,
+                        subscriptionId = subscriptionId
                 )
 
         // Insert the transaction

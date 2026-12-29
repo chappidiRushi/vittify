@@ -1086,7 +1086,7 @@ private fun ActionSection(
                                 value = actionValue,
                                 onValueChange = onActionValueChange,
                                 label = if (targetType == TagType.PERSON) "Person name" else "Tag name",
-                                placeholder = if (targetType == TagType.PERSON) "e.g., Mom" else "e.g., Pregnancy",
+                                placeholder = if (targetType == TagType.PERSON) "e.g., Mom" else "e.g., Trips",
                                 isRequired = true,
                                 singleLine = true
                             )

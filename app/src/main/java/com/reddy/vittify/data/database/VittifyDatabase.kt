@@ -99,7 +99,7 @@ import com.reddy.vittify.data.sync.dao.SyncChangeDao
             BudgetScopeCategoryEntity::class,
             PersonLedgerEntryEntity::class
         ],
-    version = 68,
+    version = 69,
     exportSchema = true,
     autoMigrations =
         [
@@ -125,7 +125,8 @@ import com.reddy.vittify.data.sync.dao.SyncChangeDao
             AutoMigration(from = 46, to = 47, spec = Migration46To47::class),
             AutoMigration(from = 47, to = 48),
             AutoMigration(from = 56, to = 57),
-            AutoMigration(from = 57, to = 58, spec = Migration57To58::class)
+            AutoMigration(from = 57, to = 58, spec = Migration57To58::class),
+            AutoMigration(from = 68, to = 69)
         ]
 )
 @TypeConverters(Converters::class)

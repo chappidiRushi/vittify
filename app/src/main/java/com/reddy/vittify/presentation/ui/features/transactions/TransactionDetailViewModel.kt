@@ -257,6 +257,7 @@ class TransactionDetailViewModel @Inject constructor(
     val editableAttachments: StateFlow<List<String>> = _editableAttachments.asStateFlow()
 
     private var searchJob: Job? = null
+    private var transferRateJob: Job? = null
 
     init {
         userPreferencesRepository.userPreferences
@@ -422,7 +423,7 @@ class TransactionDetailViewModel @Inject constructor(
             formattedHour = "%02d".format(hourInt),
             formattedMinute = "%02d".format(transaction.dateTime.minute),
             isAm = transaction.dateTime.hour < 12,
-            formattedNextBillingDate = if (transaction.isRecurring) {
+            formattedNextBillingDate = if (transaction.isRecurring || transaction.subscriptionId != null) {
                 subscription?.nextPaymentDate?.format(RECEIPT_DATE_FORMATTER)
             } else null,
             receiptItems = receiptItems
@@ -480,11 +481,15 @@ class TransactionDetailViewModel @Inject constructor(
                         )
                     }
                 } else null
-                val subscriptionDeferred = if (transaction?.isRecurring == true) {
+                val activeSubsDeferred = async(Dispatchers.IO) {
+                    subscriptionRepository.getActiveSubscriptionsList()
+                }
+                val subscriptionDeferred = if (transaction != null && (transaction.isRecurring || transaction.subscriptionId != null)) {
                     async(Dispatchers.IO) {
                         subscriptionRepository.matchTransactionToSubscription(
-                            transaction.merchantName,
-                            transaction.amount
+                            merchantName = transaction.merchantName,
+                            amount = transaction.amount,
+                            explicitSubscriptionId = transaction.subscriptionId
                         )
                     }
                 } else null
@@ -492,6 +497,7 @@ class TransactionDetailViewModel @Inject constructor(
                 val account = accountDeferred?.await()
                 val accountIconName = account?.iconName
                 val converted = convertedDeferred?.await()
+                val activeSubs = activeSubsDeferred.await()
                 val subscription = subscriptionDeferred?.await()
                 val cats = categories.value
                 val subs = allSubcategories.value
@@ -529,6 +535,7 @@ class TransactionDetailViewModel @Inject constructor(
                         primaryCurrency = primaryCurrency,
                         convertedAmount = converted,
                         subscription = subscription,
+                        activeSubscriptions = activeSubs,
                         merchantIconSpec = presentation.merchantIconSpec,
                         categoryIconSpec = presentation.categoryIconSpec,
                         subcategoryIconSpec = presentation.subcategoryIconSpec,
@@ -553,15 +560,19 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     private suspend fun findLinkedSubscription(transaction: TransactionEntity) {
-        val linked = if (transaction.isRecurring) {
+        val linked = if (transaction.isRecurring || transaction.subscriptionId != null) {
             withContext(Dispatchers.IO) {
                 subscriptionRepository.matchTransactionToSubscription(
-                    transaction.merchantName,
-                    transaction.amount
+                    merchantName = transaction.merchantName,
+                    amount = transaction.amount,
+                    explicitSubscriptionId = transaction.subscriptionId
                 )
             }
         } else null
-        _uiState.update { it.copy(subscription = linked) }
+        val activeSubs = withContext(Dispatchers.IO) {
+            subscriptionRepository.getActiveSubscriptionsList()
+        }
+        _uiState.update { it.copy(subscription = linked, activeSubscriptions = activeSubs) }
     }
 
     private suspend fun calculateConvertedAmount(transaction: TransactionEntity) {
@@ -616,6 +627,8 @@ class TransactionDetailViewModel @Inject constructor(
                 editableTransaction = state.transaction?.copy(),
                 isEditMode = true,
                 errorMessage = null,
+                editableLinkedSubscription = state.subscription,
+                createNewSubscriptionFromEdit = false,
                 isCustomCycle = isCustom,
                 customCycleCount = count,
                 customCycleUnit = unit,
@@ -627,9 +640,14 @@ class TransactionDetailViewModel @Inject constructor(
                 editableSettleWithPersonId = existingSettle?.personTagId,
                 editableItemPeopleIds = emptyMap(),
                 editableItemEventTagIds = emptyMap(),
-                editableItemDebtModes = emptyMap()
+                editableItemDebtModes = emptyMap(),
+                isTransferLabelAuto = false,
+                transferExchangeRate = null,
+                transferTargetAmount = currentTransaction?.targetAmount,
+                isLoadingTransferRate = false
             )
         }
+        updateTransferRateCalculation()
         _uiState.value.transaction?.let { txn ->
             _editableAttachments.value = attachmentService.parseAttachments(txn.attachments)
             viewModelScope.launch {
@@ -706,7 +724,9 @@ class TransactionDetailViewModel @Inject constructor(
                 matchSearchQuery = "",
                 matchSearchResults = emptyList(),
                 matchSearchRows = kotlinx.collections.immutable.persistentListOf(),
-                editableItems = emptyList()
+                editableItems = emptyList(),
+                editableLinkedSubscription = null,
+                createNewSubscriptionFromEdit = false
             )
         }
         _editableAttachments.value = emptyList()
@@ -823,7 +843,12 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     fun updateMerchantName(name: String) {
-        _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(merchantName = name)) }
+        _uiState.update {
+            it.copy(
+                editableTransaction = it.editableTransaction?.copy(merchantName = name),
+                isTransferLabelAuto = false
+            )
+        }
         validateMerchantName(name)
     }
 
@@ -832,6 +857,7 @@ class TransactionDetailViewModel @Inject constructor(
         val amount = amountStr.toBigDecimalOrNull()
         if (amount != null && amount > BigDecimal.ZERO) {
             _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(amount = amount), errorMessage = null) }
+            updateTransferRateCalculation()
         } else if (amountStr.isNotEmpty()) {
             _uiState.update { it.copy(errorMessage = "Amount must be a positive number") }
         }
@@ -840,19 +866,49 @@ class TransactionDetailViewModel @Inject constructor(
     fun updateTransactionType(type: TransactionType) {
         _uiState.update { state ->
             val current = state.editableTransaction
-            val clearTransferFields = type != TransactionType.TRANSFER
+            val switchingToTransfer = type == TransactionType.TRANSFER
+            val switchingFromTransfer = current?.transactionType == TransactionType.TRANSFER && !switchingToTransfer
+            val autoLabel = if (switchingToTransfer) {
+                buildTransferLabel(selectedAccount.value, targetAccount.value)
+            } else {
+                null
+            }
+            val nextMerchant = when {
+                current == null -> ""
+                switchingToTransfer && (current.merchantName.isBlank() || state.isTransferLabelAuto) ->
+                    autoLabel ?: current.merchantName
+                switchingFromTransfer && state.isTransferLabelAuto -> ""
+                else -> current.merchantName
+            }
+            val nextAuto = when {
+                switchingToTransfer && ((current?.merchantName.isNullOrBlank()) || state.isTransferLabelAuto) ->
+                    !autoLabel.isNullOrBlank()
+                switchingFromTransfer && state.isTransferLabelAuto -> false
+                else -> state.isTransferLabelAuto
+            }
+            val nextCategory = defaultCategoryForType(type, if (switchingToTransfer) current?.toAccount else null)
+            val supportsSubscription = type == TransactionType.EXPENSE || type == TransactionType.CREDIT
             state.copy(
                 editableTransaction = current?.copy(
                     transactionType = type,
-                    toAccount = if (clearTransferFields) null else current.toAccount,
-                    toAccountId = if (clearTransferFields) null else current.toAccountId,
-                    targetAmount = if (clearTransferFields) null else current.targetAmount
-                )
+                    category = nextCategory,
+                    subcategory = null,
+                    merchantName = nextMerchant,
+                    toAccount = if (!switchingToTransfer) null else current.toAccount,
+                    toAccountId = if (!switchingToTransfer) null else current.toAccountId,
+                    targetAmount = if (!switchingToTransfer) null else current.targetAmount,
+                    isRecurring = if (supportsSubscription) current.isRecurring else false,
+                    subscriptionId = if (supportsSubscription) current.subscriptionId else null,
+                    billingCycle = if (supportsSubscription) current.billingCycle else null
+                ),
+                isTransferLabelAuto = nextAuto,
+                editableLinkedSubscription = if (supportsSubscription) state.editableLinkedSubscription else null,
+                createNewSubscriptionFromEdit = if (supportsSubscription) state.createNewSubscriptionFromEdit else false,
+                isCustomCycle = if (supportsSubscription) state.isCustomCycle else false,
+                errorMessage = null
             )
         }
-        val currentTargetLast4 = _uiState.value.editableTransaction?.toAccount
-        val newCategory = defaultCategoryForType(type, currentTargetLast4)
-        updateCategory(newCategory)
+        updateTransferRateCalculation()
     }
 
     private fun defaultCategoryForType(type: TransactionType, targetLast4: String?): String = when (type) {
@@ -930,7 +986,7 @@ class TransactionDetailViewModel @Inject constructor(
                 val current = state.editableTransaction ?: return@update state
                 val effectiveCategory = category.ifEmpty { "Miscellaneous" }
                 val effectiveSub = subcategory?.takeIf { it.isNotBlank() }
-                val newMerchant = if (useCatAsMerchant) {
+                val newMerchant = if (useCatAsMerchant && current.transactionType != TransactionType.TRANSFER) {
                     val preferred = effectiveSub ?: effectiveCategory
                     if (preferred.isNotBlank()) preferred else current.merchantName
                 } else {
@@ -971,6 +1027,7 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun updateDateTime(dateTime: LocalDateTime) {
         _uiState.update { it.copy(editableTransaction = it.editableTransaction?.copy(dateTime = dateTime)) }
+        updateTransferRateCalculation()
     }
 
     fun updateDescription(description: String?) {
@@ -983,74 +1040,243 @@ class TransactionDetailViewModel @Inject constructor(
         }
     }
 
-    fun updateRecurringStatus(isRecurring: Boolean) {
+    fun linkToExistingSubscription(subscription: SubscriptionEntity) {
         _uiState.update { state ->
             val current = state.editableTransaction
             state.copy(
                 editableTransaction = current?.copy(
-                    isRecurring = isRecurring,
-                    billingCycle = if (isRecurring) current.billingCycle ?: "Monthly" else null
+                    isRecurring = true,
+                    subscriptionId = subscription.id,
+                    billingCycle = subscription.billingCycle ?: current.billingCycle ?: "Monthly"
                 ),
-                isCustomCycle = if (!isRecurring) false else state.isCustomCycle
+                editableLinkedSubscription = subscription,
+                createNewSubscriptionFromEdit = false,
+                isCustomCycle = false
             )
         }
     }
 
-    fun updateBillingCycle(cycle: String) {
-        _uiState.update {
-            it.copy(
-                editableTransaction = it.editableTransaction?.copy(billingCycle = cycle),
-                isCustomCycle = cycle == "Custom"
+    fun markCreateNewSubscriptionFromEdit(billingCycle: String) {
+        _uiState.update { state ->
+            val current = state.editableTransaction
+            state.copy(
+                editableTransaction = current?.copy(
+                    isRecurring = true,
+                    subscriptionId = null,
+                    billingCycle = billingCycle
+                ),
+                editableLinkedSubscription = null,
+                createNewSubscriptionFromEdit = true,
+                isCustomCycle = false
             )
         }
     }
 
-    fun updateSubscriptionCustomCycleCount(count: Int) {
-        _uiState.update { it.copy(customCycleCount = count) }
+    fun markCreateNewSubscriptionCustom(count: Int, unit: String) {
+        val safeCount = count.coerceIn(1, 365)
+        val encoded = "custom_${safeCount}_${unit}_forever"
+        _uiState.update { state ->
+            val current = state.editableTransaction
+            state.copy(
+                editableTransaction = current?.copy(
+                    isRecurring = true,
+                    subscriptionId = null,
+                    billingCycle = encoded
+                ),
+                editableLinkedSubscription = null,
+                createNewSubscriptionFromEdit = true,
+                isCustomCycle = true,
+                customCycleCount = safeCount,
+                customCycleUnit = unit,
+                customCycleEndDate = null
+            )
+        }
     }
 
-    fun updateSubscriptionCustomCycleUnit(unit: String) {
-        _uiState.update { it.copy(customCycleUnit = unit) }
-    }
-
-    fun updateSubscriptionCustomCycleEndDate(date: LocalDate?) {
-        _uiState.update { it.copy(customCycleEndDate = date) }
+    fun unlinkSubscription() {
+        _uiState.update { state ->
+            state.copy(
+                editableTransaction = state.editableTransaction?.copy(
+                    isRecurring = false,
+                    subscriptionId = null,
+                    billingCycle = null
+                ),
+                editableLinkedSubscription = null,
+                createNewSubscriptionFromEdit = false,
+                isCustomCycle = false
+            )
+        }
     }
 
     fun updateTransactionAccount(account: AccountBalanceEntity?) {
         _uiState.update { state ->
             val current = state.editableTransaction
+            val isTransfer = current?.transactionType == TransactionType.TRANSFER
+            val autoLabel = if (isTransfer && (current?.merchantName.isNullOrBlank() || state.isTransferLabelAuto)) {
+                buildTransferLabel(account, targetAccount.value)
+            } else {
+                null
+            }
             state.copy(
                 editableTransaction = current?.copy(
                     accountId = account?.id,
                     fromAccountId = account?.id,
                     fromAccount = account?.accountLast4,
-                    currency = account?.currency ?: current.currency
+                    currency = account?.currency ?: current.currency,
+                    merchantName = autoLabel ?: current.merchantName
                 ),
-                accountIconName = account?.iconName
+                accountIconName = account?.iconName,
+                isTransferLabelAuto = if (autoLabel != null) true else state.isTransferLabelAuto
             )
         }
+        updateTransferRateCalculation()
     }
 
     fun updateTransactionTargetAccount(account: AccountBalanceEntity?) {
-        _uiState.update {
-            it.copy(
-                editableTransaction = it.editableTransaction?.copy(
+        _uiState.update { state ->
+            val current = state.editableTransaction
+            val isTransfer = current?.transactionType == TransactionType.TRANSFER
+            val autoLabel = if (isTransfer && (current?.merchantName.isNullOrBlank() || state.isTransferLabelAuto)) {
+                buildTransferLabel(selectedAccount.value, account)
+            } else {
+                null
+            }
+            val nextCategory = if (isTransfer) {
+                if (account?.accountLast4 == "wallet") "Cash Withdrawal" else "Self Transfer"
+            } else {
+                current?.category ?: "Miscellaneous"
+            }
+            state.copy(
+                editableTransaction = current?.copy(
                     toAccount = account?.accountLast4,
-                    toAccountId = account?.id
-                )
+                    toAccountId = account?.id,
+                    category = nextCategory,
+                    merchantName = autoLabel ?: current.merchantName
+                ),
+                isTransferLabelAuto = if (autoLabel != null) true else state.isTransferLabelAuto
             )
         }
+        updateTransferRateCalculation()
+    }
 
-        _uiState.value.editableTransaction?.let { txn ->
-            if (txn.transactionType == TransactionType.TRANSFER) {
-                val newCategory = if (account?.accountLast4 == "wallet") {
-                    "Cash Withdrawal"
-                } else {
-                    "Self Transfer"
-                }
-                updateCategory(newCategory)
+    fun swapTransferAccounts() {
+        val oldSource = selectedAccount.value
+        val oldTarget = targetAccount.value
+        _uiState.update { state ->
+            val current = state.editableTransaction ?: return@update state
+            val isTransfer = current.transactionType == TransactionType.TRANSFER
+            val autoLabel = if (isTransfer && (current.merchantName.isBlank() || state.isTransferLabelAuto)) {
+                buildTransferLabel(oldTarget, oldSource)
+            } else {
+                null
             }
+            state.copy(
+                editableTransaction = current.copy(
+                    accountId = oldTarget?.id,
+                    fromAccountId = oldTarget?.id,
+                    fromAccount = oldTarget?.accountLast4,
+                    currency = oldTarget?.currency ?: current.currency,
+                    toAccountId = oldSource?.id,
+                    toAccount = oldSource?.accountLast4,
+                    merchantName = autoLabel ?: current.merchantName
+                ),
+                accountIconName = oldTarget?.iconName,
+                isTransferLabelAuto = if (autoLabel != null) true else state.isTransferLabelAuto
+            )
+        }
+        updateTransferRateCalculation()
+    }
+
+    private fun buildTransferLabel(
+        source: AccountBalanceEntity?,
+        target: AccountBalanceEntity?
+    ): String? {
+        if (source == null || target == null) return null
+        val isCashWithdrawal = target.isWallet || target.accountLast4.equals("wallet", ignoreCase = true)
+        return if (isCashWithdrawal) {
+            "Cash Withdrawal"
+        } else {
+            "${source.bankName} → ${target.bankName}"
+        }
+    }
+
+    private fun resolveEditableSourceAccount(txn: TransactionEntity): AccountBalanceEntity? {
+        val accounts = availableAccounts.value
+        return txn.accountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            ?: txn.fromAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            ?: txn.fromAccount?.let { last4 -> accounts.firstOrNull { it.accountLast4 == last4 } }
+            ?: selectedAccount.value
+    }
+
+    private fun resolveEditableTargetAccount(txn: TransactionEntity): AccountBalanceEntity? {
+        val accounts = availableAccounts.value
+        return txn.toAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            ?: txn.toAccount?.let { last4 -> accounts.firstOrNull { it.accountLast4 == last4 } }
+            ?: targetAccount.value
+    }
+
+    private fun updateTransferRateCalculation() {
+        transferRateJob?.cancel()
+        val state = _uiState.value
+        val txn = state.editableTransaction
+        if (txn == null || txn.transactionType != TransactionType.TRANSFER) {
+            _uiState.update { it.copy(transferExchangeRate = null, transferTargetAmount = null, isLoadingTransferRate = false) }
+            return
+        }
+        val fromAcc = resolveEditableSourceAccount(txn)
+        val toAcc = resolveEditableTargetAccount(txn)
+        if (fromAcc == null || toAcc == null) {
+            _uiState.update { it.copy(transferExchangeRate = null, transferTargetAmount = null, isLoadingTransferRate = false) }
+            return
+        }
+        val fromCurrency = fromAcc.currency
+        val toCurrency = toAcc.currency
+        val amount = txn.amount
+        if (fromCurrency.equals(toCurrency, ignoreCase = true)) {
+            _uiState.update {
+                it.copy(
+                    transferExchangeRate = BigDecimal.ONE,
+                    transferTargetAmount = amount,
+                    isLoadingTransferRate = false
+                )
+            }
+            return
+        }
+        _uiState.update { it.copy(isLoadingTransferRate = true) }
+        val targetDate = txn.dateTime.toLocalDate()
+        transferRateJob = viewModelScope.launch {
+            try {
+                val rate = withContext(Dispatchers.IO) {
+                    currencyConversionService.getExchangeRate(
+                        fromCurrency = fromCurrency,
+                        toCurrency = toCurrency,
+                        date = targetDate
+                    )
+                }
+                val calculated = rate?.let { amount.multiply(it).setScale(2, java.math.RoundingMode.HALF_UP) } ?: amount
+                _uiState.update {
+                    it.copy(
+                        transferExchangeRate = rate,
+                        transferTargetAmount = calculated,
+                        isLoadingTransferRate = false
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isLoadingTransferRate = false) }
+            }
+        }
+    }
+
+    fun updateEditableSettleWithPerson(personId: Long?) {
+        _uiState.update {
+            it.copy(
+                editableSettleWithPersonId = personId,
+                editableDebtMode = if (personId != null) {
+                    com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode.NONE
+                } else {
+                    it.editableDebtMode
+                }
+            )
         }
     }
 
@@ -1200,6 +1426,7 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun saveChanges() {
         val state = _uiState.value
+        if (state.isSaving) return
         val baseSave = state.editableTransaction ?: return
         val toSave = if (state.editableItems.isNotEmpty()) {
             if (state.editableItems.any { it.amount <= BigDecimal.ZERO }) {
@@ -1212,8 +1439,15 @@ class TransactionDetailViewModel @Inject constructor(
             baseSave
         }
 
-        if (toSave.merchantName.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Merchant name is required") }
+        val isTransferSave = toSave.transactionType == TransactionType.TRANSFER
+        val effectiveMerchantName = if (isTransferSave && toSave.merchantName.isBlank()) {
+            buildTransferLabel(selectedAccount.value, targetAccount.value).orEmpty()
+        } else {
+            toSave.merchantName
+        }
+
+        if (effectiveMerchantName.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Title is required") }
             return
         }
 
@@ -1222,7 +1456,7 @@ class TransactionDetailViewModel @Inject constructor(
             return
         }
 
-        if (toSave.transactionType == TransactionType.TRANSFER) {
+        if (isTransferSave) {
             val sourceId = toSave.fromAccountId ?: toSave.accountId ?: selectedAccount.value?.id
             val targetId = toSave.toAccountId ?: targetAccount.value?.id
             if (sourceId == null && toSave.fromAccount.isNullOrBlank()) {
@@ -1239,10 +1473,20 @@ class TransactionDetailViewModel @Inject constructor(
                 _uiState.update { it.copy(errorMessage = "Source and target accounts cannot be the same") }
                 return
             }
+        } else {
+            val sourceId = toSave.accountId ?: toSave.fromAccountId ?: selectedAccount.value?.id
+            if (availableAccounts.value.isNotEmpty() && sourceId == null && toSave.fromAccount.isNullOrBlank()) {
+                _uiState.update { it.copy(errorMessage = "Please select an account") }
+                return
+            }
+            if (state.editableItems.size <= 1 && toSave.category.isBlank()) {
+                _uiState.update { it.copy(errorMessage = "Please select a category") }
+                return
+            }
         }
 
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val normalizedTransaction = withContext(Dispatchers.IO) {
                     val finalBillingCycle = if (state.isCustomCycle) {
@@ -1252,6 +1496,8 @@ class TransactionDetailViewModel @Inject constructor(
 
                     val originalTransaction = state.transaction ?: transactionRepository.getTransactionById(toSave.id)
                     val isTransfer = toSave.transactionType == TransactionType.TRANSFER
+                    val isExpenseOrCredit = toSave.transactionType == TransactionType.EXPENSE ||
+                        toSave.transactionType == TransactionType.CREDIT
 
                     val finalTargetAmount = if (isTransfer) {
                         val transferInputsChanged = originalTransaction == null ||
@@ -1276,13 +1522,59 @@ class TransactionDetailViewModel @Inject constructor(
                     } else null
 
                     val stableUuid = if (toSave.uuid.isBlank()) UUID.randomUUID().toString() else toSave.uuid
-                    val finalCategory = if (state.editableItems.size > 1) "Split" else toSave.category
-                    val finalSubcategory = if (state.editableItems.size > 1) null else toSave.subcategory
+                    val finalCategory = when {
+                        isTransfer -> if (toSave.toAccount == "wallet") "Cash Withdrawal" else "Self Transfer"
+                        state.editableItems.size > 1 -> "Split"
+                        else -> toSave.category
+                    }
+                    val finalSubcategory = if (isTransfer || state.editableItems.size > 1) null else toSave.subcategory
+                    val normalizedMerchant = normalizeMerchantName(effectiveMerchantName)
+
+                    var resolvedSubscriptionId = if (isExpenseOrCredit) toSave.subscriptionId else null
+                    var resolvedBillingCycle = if (isExpenseOrCredit) finalBillingCycle else null
+                    var resolvedIsRecurring = isExpenseOrCredit &&
+                        (toSave.isRecurring || resolvedSubscriptionId != null || state.createNewSubscriptionFromEdit)
+
+                    if (isExpenseOrCredit && state.createNewSubscriptionFromEdit) {
+                        val bankName = toSave.accountId?.let { id -> accountBalanceRepository.getAccountById(id)?.bankName } ?: "Manual"
+                        val txnDate = toSave.dateTime.toLocalDate()
+                        val nextPaymentDate = SubscriptionUtils.calculateNextPaymentDate(txnDate, resolvedBillingCycle)
+                        val newSub = SubscriptionEntity(
+                            merchantName = normalizedMerchant,
+                            amount = toSave.amount,
+                            nextPaymentDate = nextPaymentDate,
+                            lastPaidDate = txnDate,
+                            state = SubscriptionState.ACTIVE,
+                            bankName = bankName,
+                            category = finalCategory,
+                            subcategory = finalSubcategory,
+                            currency = toSave.currency,
+                            billingCycle = resolvedBillingCycle,
+                            createdAt = LocalDateTime.now(),
+                            updatedAt = LocalDateTime.now()
+                        )
+                        resolvedSubscriptionId = subscriptionRepository.insertSubscription(newSub)
+                        resolvedIsRecurring = true
+                    } else if (isExpenseOrCredit && resolvedSubscriptionId != null) {
+                        val linkedSub = state.editableLinkedSubscription
+                            ?: subscriptionRepository.getSubscriptionById(resolvedSubscriptionId)
+                        if (linkedSub != null) {
+                            resolvedBillingCycle = linkedSub.billingCycle ?: resolvedBillingCycle
+                            resolvedIsRecurring = true
+                            subscriptionRepository.updateNextPaymentDateAfterCharge(
+                                subscriptionId = linkedSub.id,
+                                chargeDate = toSave.dateTime.toLocalDate()
+                            )
+                        }
+                    }
+
                     val updatedTxn = toSave.copy(
                         category = finalCategory,
                         subcategory = finalSubcategory,
-                        merchantName = normalizeMerchantName(toSave.merchantName),
-                        billingCycle = finalBillingCycle,
+                        merchantName = normalizedMerchant,
+                        isRecurring = resolvedIsRecurring,
+                        subscriptionId = resolvedSubscriptionId,
+                        billingCycle = resolvedBillingCycle,
                         toAccount = if (isTransfer) toSave.toAccount else null,
                         toAccountId = if (isTransfer) toSave.toAccountId else null,
                         targetAmount = finalTargetAmount,
@@ -1356,15 +1648,27 @@ class TransactionDetailViewModel @Inject constructor(
                                 )
                             }
                             personLedgerRepository.replaceDebtEntriesForTransaction(updatedTxn.id, entries)
+                        } else if (state.editableSettleWithPersonId != null && updatedTxn.amount > BigDecimal.ZERO) {
+                            val settleDir = if (updatedTxn.transactionType == TransactionType.INCOME) {
+                                com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_RECEIVED
+                            } else {
+                                com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_PAID
+                            }
+                            val settleEntry = com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity(
+                                personTagId = state.editableSettleWithPersonId,
+                                transactionId = updatedTxn.id,
+                                direction = settleDir,
+                                amount = updatedTxn.amount,
+                                currency = updatedTxn.currency,
+                                note = updatedTxn.description ?: "Settlement",
+                                dateTime = updatedTxn.dateTime,
+                                ownerId = updatedTxn.ownerId
+                            )
+                            personLedgerRepository.replaceDebtEntriesForTransaction(updatedTxn.id, listOf(settleEntry))
                         } else {
                             personLedgerRepository.replaceDebtEntriesForTransaction(updatedTxn.id, emptyList())
                         }
                     }
-
-                    syncSubscriptionForTransaction(
-                        transaction = updatedTxn,
-                        wasRecurring = originalTransaction?.isRecurring == true
-                    )
 
                     if (state.applyToAllFromMerchant) {
                         merchantMappingRepository.setMapping(
@@ -1389,6 +1693,8 @@ class TransactionDetailViewModel @Inject constructor(
                         saveSuccess = true,
                         isEditMode = false,
                         editableTransaction = null,
+                        editableLinkedSubscription = null,
+                        createNewSubscriptionFromEdit = false,
                         errorMessage = null,
                         applyToAllFromMerchant = false,
                         updateExistingTransactions = false,
@@ -1415,8 +1721,8 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun quickUpdateCategory(category: String, subcategory: String?) {
         val currentTxn = _uiState.value.transaction ?: return
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val useCatAsMerchant = userPreferencesRepository.useCategoryAsMerchant.first()
@@ -1434,7 +1740,6 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1450,8 +1755,8 @@ class TransactionDetailViewModel @Inject constructor(
     fun quickUpdateMerchant(merchant: String) {
         val currentTxn = _uiState.value.transaction ?: return
         if (merchant.isBlank()) return
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val next = currentTxn.copy(
@@ -1460,7 +1765,6 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1475,8 +1779,8 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun quickUpdateDate(date: LocalDate) {
         val currentTxn = _uiState.value.transaction ?: return
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val newDateTime = LocalDateTime.of(date, currentTxn.dateTime.toLocalTime())
@@ -1486,10 +1790,13 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
+                    next.subscriptionId?.let { subId ->
+                        subscriptionRepository.updateNextPaymentDateAfterCharge(subId, date)
+                    }
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
+                findLinkedSubscription(updated)
             } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update date") }
             } finally {
@@ -1500,8 +1807,8 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun quickUpdateTime(hour: Int, minute: Int) {
         val currentTxn = _uiState.value.transaction ?: return
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val newDateTime = LocalDateTime.of(currentTxn.dateTime.toLocalDate(), LocalTime.of(hour, minute))
@@ -1511,7 +1818,6 @@ class TransactionDetailViewModel @Inject constructor(
                         updatedAt = LocalDateTime.now()
                     )
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1546,8 +1852,8 @@ class TransactionDetailViewModel @Inject constructor(
         val nextCategory = if (isSplit) "Split" else defaultCategoryForType(type, if (isTransfer) currentTxn.toAccount else null)
         val nextSubcategory: String? = null
 
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val recomputedTargetAmount = if (isTransfer) {
@@ -1560,6 +1866,7 @@ class TransactionDetailViewModel @Inject constructor(
                             fallbackAmount = currentTxn.targetAmount
                         )
                     } else null
+                    val supportsSub = type == TransactionType.EXPENSE || type == TransactionType.CREDIT
                     val next = currentTxn.copy(
                         transactionType = type,
                         category = nextCategory,
@@ -1567,15 +1874,18 @@ class TransactionDetailViewModel @Inject constructor(
                         toAccount = if (isTransfer) currentTxn.toAccount else null,
                         toAccountId = if (isTransfer) currentTxn.toAccountId else null,
                         targetAmount = recomputedTargetAmount,
+                        isRecurring = if (supportsSub) currentTxn.isRecurring else false,
+                        subscriptionId = if (supportsSub) currentTxn.subscriptionId else null,
+                        billingCycle = if (supportsSub) currentTxn.billingCycle else null,
                         uuid = if (currentTxn.uuid.isBlank()) UUID.randomUUID().toString() else currentTxn.uuid,
                         updatedAt = LocalDateTime.now()
                     )
                     transactionBalanceService.updateTransaction(currentTxn, next)
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
+                findLinkedSubscription(updated)
             } catch (_: Exception) {
                 _uiState.update { it.copy(errorMessage = "Failed to update transaction type") }
             } finally {
@@ -1592,8 +1902,8 @@ class TransactionDetailViewModel @Inject constructor(
             _uiState.update { it.copy(errorMessage = "Source and target accounts cannot be the same") }
             return
         }
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val targetAmount = if (currentTxn.transactionType == TransactionType.TRANSFER) {
@@ -1616,7 +1926,6 @@ class TransactionDetailViewModel @Inject constructor(
                     )
                     transactionBalanceService.updateTransaction(currentTxn, next)
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update {
@@ -1643,8 +1952,8 @@ class TransactionDetailViewModel @Inject constructor(
             _uiState.update { it.copy(errorMessage = "Source and target accounts cannot be the same") }
             return
         }
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isSaving = true) }
             try {
                 val updated = withContext(Dispatchers.IO) {
                     val targetAmount = computeTargetAmountForTransfer(
@@ -1663,7 +1972,6 @@ class TransactionDetailViewModel @Inject constructor(
                     )
                     transactionBalanceService.updateTransaction(currentTxn, next)
                     transactionRepository.updateTransaction(next)
-                    syncSubscriptionForTransaction(next, wasRecurring = currentTxn.isRecurring)
                     next
                 }
                 _uiState.update { it.copy(transaction = updated) }
@@ -1773,56 +2081,6 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun clearDuplicateSuccess() {
         _uiState.update { it.copy(duplicateSuccess = false) }
-    }
-
-    private suspend fun syncSubscriptionForTransaction(
-        transaction: TransactionEntity,
-        wasRecurring: Boolean = false
-    ) {
-        val bankName = transaction.accountId?.let { id -> accountBalanceRepository.getAccountById(id)?.bankName } ?: "Manual"
-        if (transaction.isRecurring) {
-            val existing = subscriptionRepository.matchTransactionToSubscription(
-                transaction.merchantName,
-                transaction.amount
-            )
-            val nextPaymentDate = SubscriptionUtils.calculateNextPaymentDate(
-                transaction.dateTime.toLocalDate(),
-                transaction.billingCycle
-            )
-            val subscription = existing?.copy(
-                amount = transaction.amount,
-                nextPaymentDate = nextPaymentDate,
-                category = transaction.category,
-                subcategory = transaction.subcategory,
-                bankName = bankName,
-                currency = transaction.currency,
-                billingCycle = transaction.billingCycle,
-                state = SubscriptionState.ACTIVE,
-                updatedAt = LocalDateTime.now()
-            ) ?: SubscriptionEntity(
-                merchantName = transaction.merchantName,
-                amount = transaction.amount,
-                nextPaymentDate = nextPaymentDate,
-                state = SubscriptionState.ACTIVE,
-                bankName = bankName,
-                category = transaction.category,
-                subcategory = transaction.subcategory,
-                currency = transaction.currency,
-                billingCycle = transaction.billingCycle,
-                createdAt = LocalDateTime.now(),
-                updatedAt = LocalDateTime.now()
-            )
-            subscriptionRepository.insertSubscription(subscription)
-        } else if (wasRecurring) {
-            // Only hide a matching subscription when the user explicitly turned off recurring on this transaction
-            val existing = subscriptionRepository.matchTransactionToSubscription(
-                transaction.merchantName,
-                transaction.amount
-            )
-            if (existing != null) {
-                subscriptionRepository.hideSubscription(existing.id)
-            }
-        }
     }
 
     fun onScanReceiptClicked(onLaunchScanner: () -> Unit) {
