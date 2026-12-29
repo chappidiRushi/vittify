@@ -231,7 +231,12 @@ class OnBoardingViewModel @Inject constructor(
             } catch (e: Exception) {
                 Log.e(TAG, "Google sign-in token error", e)
                 _uiState.update { it.copy(isLoadingSnapshots = false) }
-                showToast(context.getString(R.string.auth_failed_format, e.message ?: "Authentication failed"))
+                showToast(
+                    context.getString(
+                        R.string.auth_failed_format,
+                        e.message ?: context.getString(R.string.auth_failed_default)
+                    )
+                )
             }
         }
     }
@@ -251,7 +256,7 @@ class OnBoardingViewModel @Inject constructor(
                 remoteSnapshots = emptyList()
             )
         }
-        showToast("Signed out of Google Drive")
+        showToast(context.getString(R.string.google_drive_signed_out))
     }
 
     fun loadRemoteSnapshots() {
@@ -343,7 +348,7 @@ class OnBoardingViewModel @Inject constructor(
                 it.copy(
                     isRestoring = true,
                     restoreProgress = 50,
-                    restoreStatusMessage = "Importing local backup..."
+                    restoreStatusMessage = context.getString(R.string.importing_local_backup)
                 )
             }
             try {
@@ -362,13 +367,18 @@ class OnBoardingViewModel @Inject constructor(
                     }
                     is com.reddy.vittify.data.backup.ImportResult.Error -> {
                         _uiState.update { it.copy(isRestoring = false) }
-                        showToast("Restore failed: ${result.message}")
+                        showToast(context.getString(R.string.restore_failed_format, result.message))
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error importing local backup", e)
                 _uiState.update { it.copy(isRestoring = false) }
-                showToast("Error importing backup: ${e.message}")
+                showToast(
+                    context.getString(
+                        R.string.error_importing_backup_format,
+                        e.message ?: ""
+                    )
+                )
             }
         }
     }
@@ -379,7 +389,7 @@ class OnBoardingViewModel @Inject constructor(
                 it.copy(
                     isGeneratingSampleData = true,
                     sampleDataProgress = 5,
-                    sampleDataStatusMessage = "Preparing random data generator..."
+                    sampleDataStatusMessage = context.getString(R.string.preparing_sample_data)
                 )
             }
             try {
@@ -400,7 +410,13 @@ class OnBoardingViewModel @Inject constructor(
                         selectedCurrency = result.baseCurrency
                     )
                 }
-                showToast("Generated ${result.accountsCreated} accounts & ${result.transactionsCreated} verified transactions!")
+                showToast(
+                    context.getString(
+                        R.string.sample_data_generated_toast,
+                        result.accountsCreated,
+                        result.transactionsCreated
+                    )
+                )
                 setStep(5) // Skip manual account creation since accounts & balances are populated
             } catch (e: Exception) {
                 Log.e(TAG, "Error generating random sample data", e)
@@ -410,7 +426,12 @@ class OnBoardingViewModel @Inject constructor(
                         sampleDataStatusMessage = null
                     )
                 }
-                showToast("Failed to generate random data: ${e.message}")
+                showToast(
+                    context.getString(
+                        R.string.sample_data_generate_failed_format,
+                        e.message ?: ""
+                    )
+                )
             }
         }
     }
@@ -421,7 +442,7 @@ class OnBoardingViewModel @Inject constructor(
                 it.copy(
                     isGeneratingSampleData = true,
                     sampleDataProgress = 50,
-                    sampleDataStatusMessage = "Removing sample data..."
+                    sampleDataStatusMessage = context.getString(R.string.removing_sample_data)
                 )
             }
             try {
@@ -433,10 +454,15 @@ class OnBoardingViewModel @Inject constructor(
                         sampleDataStatusMessage = null
                     )
                 }
-                showToast("Sample data cleared")
+                showToast(context.getString(R.string.sample_data_cleared_toast))
             } catch (e: Exception) {
                 _uiState.update { it.copy(isGeneratingSampleData = false) }
-                showToast("Failed to clear sample data: ${e.message}")
+                showToast(
+                    context.getString(
+                        R.string.sample_data_clear_failed_format,
+                        e.message ?: ""
+                    )
+                )
             }
         }
     }
@@ -480,11 +506,15 @@ class OnBoardingViewModel @Inject constructor(
     fun saveManualAccount() {
         val state = _uiState.value
         if (state.manualAccountName.isBlank() || state.manualAccountBalance.isBlank()) {
-            _uiState.update { it.copy(accountErrorMessage = "Account name and balance are required") }
+            _uiState.update {
+                it.copy(accountErrorMessage = context.getString(R.string.account_error_name_balance))
+            }
             return
         }
         if (state.accountType != AccountType.WALLET && state.manualAccountLast4.length != 4) {
-            _uiState.update { it.copy(accountErrorMessage = "Please enter the last 4 digits") }
+            _uiState.update {
+                it.copy(accountErrorMessage = context.getString(R.string.account_error_last_4))
+            }
             return
         }
 
@@ -525,7 +555,7 @@ class OnBoardingViewModel @Inject constructor(
                 )
             }
 
-            showToast("Account saved!")
+            showToast(context.getString(R.string.account_saved_toast))
             nextStep()
         }
     }
@@ -589,7 +619,7 @@ class OnBoardingViewModel @Inject constructor(
             userPreferencesRepository.updateUserName(profile.editedUserName.trim())
             userPreferencesRepository.updateProfileImageUri(persistentUri?.toString())
             userPreferencesRepository.updateProfileBackgroundColor(profile.editedProfileBackgroundColor.toArgb())
-            ToastManager.showSuccess("Profile saved!")
+            ToastManager.showSuccess(context.getString(R.string.profile_saved_toast))
             nextStep()
         }
     }
@@ -632,7 +662,7 @@ class OnBoardingViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.Default) {
             _uiState.update { it.copy(isGeneratingQr = true) }
             val pairingUri = P2pPairingParser.buildPairingUri(clusterId, myDeviceId, myDeviceName)
-            val bitmap = QrCodeGenerator.generateQrBitmap(pairingUri, 600)
+            val bitmap = QrCodeGenerator.generateQrBitmap(pairingUri, 720)
             _uiState.update { it.copy(qrBitmap = bitmap, isGeneratingQr = false) }
         }
     }
@@ -649,7 +679,7 @@ class OnBoardingViewModel @Inject constructor(
             },
             onFailure = { e ->
                 Log.e(TAG, "QR scan failed", e)
-                showToast("Camera scan failed: ${e.message}")
+                showToast(context.getString(R.string.partner_scan_failed_toast, e.message ?: ""))
             }
         )
     }
@@ -659,7 +689,9 @@ class OnBoardingViewModel @Inject constructor(
         val ownDeviceId = p2pPreferences.getDeviceId()
 
         when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
-            is P2pPairingParser.ParseResult.SelfPairingError -> showToast("Cannot pair with yourself")
+            is P2pPairingParser.ParseResult.SelfPairingError -> showToast(
+                context.getString(R.string.partner_self_pairing_error)
+            )
             is P2pPairingParser.ParseResult.BlankInput -> Unit
             is P2pPairingParser.ParseResult.Valid -> {
                 p2pPreferences.setIsScannerDevice(true)
@@ -681,7 +713,8 @@ class OnBoardingViewModel @Inject constructor(
     ) {
         p2pPreferences.savePairingConfig(clusterId, secretKeyBase64)
         p2pPreferences.setCoupleTrackingEnabled(true)
-        val effectiveName = partnerDeviceName?.takeIf { it.isNotBlank() } ?: "Partner"
+        val effectiveName = partnerDeviceName?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.partner_default_name)
         if (!partnerDeviceId.isNullOrBlank()) {
             p2pPreferences.setPartnerUserId(partnerDeviceId)
             p2pPreferences.setPartnerName(effectiveName)
@@ -704,7 +737,7 @@ class OnBoardingViewModel @Inject constructor(
             )
         }
         syncEngine.startSync()
-        showToast("Paired with $effectiveName!")
+        showToast(context.getString(R.string.partner_paired_toast, effectiveName))
     }
 
     // ─── FINALIZATION & LEGACY HELPERS ────────────────────────────────────────

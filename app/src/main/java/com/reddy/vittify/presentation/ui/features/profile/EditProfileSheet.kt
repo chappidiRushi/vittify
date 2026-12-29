@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,8 +47,6 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -66,6 +63,7 @@ import com.reddy.vittify.presentation.ui.components.inputs.VittifyColorPicker
 import com.reddy.vittify.presentation.ui.components.inputs.VittifyTextField
 import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import com.reddy.vittify.presentation.ui.theme.vittifyClickable
 import com.reddy.vittify.utils.AvatarUtils
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -270,13 +268,14 @@ fun EditProfileSheet(
 @Composable
 fun PresetAvatarSelection(
     selectedUri: Uri?,
-    onSelect: (Uri) -> Unit
+    onSelect: (Uri) -> Unit,
+    leadingItem: (@Composable () -> Unit)? = null
 ) {
     val context = LocalContext.current
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
-    val haptic = rememberAppHapticFeedback()
+    val motion = VittifyTheme.motion
     val isInspectionMode = LocalInspectionMode.current
     val avatarBoxSize = sizes.fabSize
     val targetPx = with(LocalDensity.current) { avatarBoxSize.roundToPx().coerceAtLeast(1) }
@@ -289,6 +288,11 @@ fun PresetAvatarSelection(
         horizontalArrangement = Arrangement.spacedBy(spacing.compact),
         contentPadding = PaddingValues(vertical = spacing.micro)
     ) {
+        if (leadingItem != null) {
+            item(key = "__leading_avatar_action__") {
+                leadingItem()
+            }
+        }
         items(AvatarUtils.PRESET_AVATARS, key = { it }) { avatarRes ->
             val isSelected = resolvedSelectedRes == avatarRes
             val borderColor = if (isSelected) {
@@ -304,11 +308,12 @@ fun PresetAvatarSelection(
                     .clip(shapes.pill)
                     .border(width = borderWidth, color = borderColor, shape = shapes.pill)
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .semantics { role = Role.Button }
-                    .clickable {
-                        haptic.selection()
-                        onSelect(AvatarUtils.getAvatarUri(context, avatarRes))
-                    },
+                    .vittifyClickable(
+                        pressedScale = motion.iconPressScale,
+                        hapticSelection = true,
+                        role = Role.Button,
+                        onClick = { onSelect(AvatarUtils.getAvatarUri(context, avatarRes)) }
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (isInspectionMode) {

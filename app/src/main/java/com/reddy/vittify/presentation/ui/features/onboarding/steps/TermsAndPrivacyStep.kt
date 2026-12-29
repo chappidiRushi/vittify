@@ -1,28 +1,12 @@
 package com.reddy.vittify.presentation.ui.features.onboarding.steps
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,33 +15,28 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.CurrencyExchange
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.rounded.Message
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
@@ -65,21 +44,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.LinkAnnotation
 import com.reddy.vittify.R
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
-import com.reddy.vittify.presentation.ui.components.buttons.VittifyCheckbox
 import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
 import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
-import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
-import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
-import com.reddy.vittify.presentation.ui.theme.rememberAppHapticFeedback
+import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyExpressiveHeadline
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyGroupedList
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTextEffect
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.delay
 
 /**
@@ -90,6 +70,8 @@ internal fun OnboardingStepLayout(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    titleContent: (@Composable () -> Unit)? = null,
+    centerContent: Boolean = false,
     topIllustration: (@Composable () -> Unit)? = null,
     footer: @Composable ColumnScope.() -> Unit,
     content: @Composable ColumnScope.() -> Unit
@@ -101,37 +83,47 @@ internal fun OnboardingStepLayout(
             .fillMaxSize()
             .padding(horizontal = spacing.standard)
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(top = spacing.tight, bottom = spacing.standard),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(spacing.standard)
+                .fillMaxWidth(),
+            contentAlignment = if (centerContent) Alignment.Center else Alignment.TopCenter
         ) {
-            topIllustration?.invoke()
-
             Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = spacing.tight, bottom = spacing.standard),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                verticalArrangement = Arrangement.spacedBy(spacing.standard)
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                topIllustration?.invoke()
 
-            content()
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                ) {
+                    if (titleContent != null) {
+                        titleContent()
+                    } else {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                content()
+            }
         }
 
         Column(
@@ -144,13 +136,42 @@ internal fun OnboardingStepLayout(
     }
 }
 
+@Immutable
+private data class WelcomePillar(
+    val icon: ImageVector,
+    val tone: VittifyBadgeTone,
+    val titleRes: Int,
+    val descRes: Int
+)
+
+private val welcomePillars = persistentListOf(
+    WelcomePillar(
+        icon = Icons.AutoMirrored.Rounded.Message,
+        tone = VittifyBadgeTone.BLUE,
+        titleRes = R.string.welcome_pillar_autotrack_title,
+        descRes = R.string.welcome_pillar_autotrack_desc
+    ),
+    WelcomePillar(
+        icon = Icons.Rounded.Lock,
+        tone = VittifyBadgeTone.GREEN,
+        titleRes = R.string.welcome_pillar_private_title,
+        descRes = R.string.welcome_pillar_private_desc
+    ),
+    WelcomePillar(
+        icon = Icons.Rounded.BarChart,
+        tone = VittifyBadgeTone.ORANGE,
+        titleRes = R.string.welcome_pillar_clarity_title,
+        descRes = R.string.welcome_pillar_clarity_desc
+    )
+)
+
 /**
- * Step 1: Welcome, On-Device Privacy Trust & Terms Agreement.
+ * Step 1: Welcome, On-Device Trust Pillars & One-Tap Terms Agreement.
  */
 @Composable
 fun TermsAndPrivacyStep(
-    isAccepted: Boolean,
-    onAcceptToggle: (Boolean) -> Unit,
+    isAccepted: Boolean = false,
+    onAcceptToggle: (Boolean) -> Unit = {},
     onContinue: () -> Unit,
     onViewTerms: () -> Unit = {},
     onViewPrivacy: () -> Unit = {},
@@ -160,23 +181,20 @@ fun TermsAndPrivacyStep(
     val motion = VittifyTheme.motion
     val density = LocalDensity.current
 
-    var isNoticeExpanded by rememberSaveable { mutableStateOf(false) }
-
-    // Non-blocking staggered entrance settled within ~250ms.
     var heroVisible by remember { mutableStateOf(motion.reducedMotion) }
-    var platterVisible by remember { mutableStateOf(motion.reducedMotion) }
+    var listVisible by remember { mutableStateOf(motion.reducedMotion) }
     var footerVisible by remember { mutableStateOf(motion.reducedMotion) }
 
     LaunchedEffect(motion.reducedMotion) {
         if (motion.reducedMotion) {
             heroVisible = true
-            platterVisible = true
+            listVisible = true
             footerVisible = true
         } else {
             heroVisible = true
-            delay(50L)
-            platterVisible = true
-            delay(55L)
+            delay(60L)
+            listVisible = true
+            delay(60L)
             footerVisible = true
         }
     }
@@ -186,10 +204,10 @@ fun TermsAndPrivacyStep(
         animationSpec = motion.smoothFloatSpec,
         label = "welcome_hero_entrance"
     )
-    val platterProgress by animateFloatAsState(
-        targetValue = if (platterVisible) 1f else 0f,
+    val listProgress by animateFloatAsState(
+        targetValue = if (listVisible) 1f else 0f,
         animationSpec = motion.smoothFloatSpec,
-        label = "welcome_platter_entrance"
+        label = "welcome_pillars_entrance"
     )
     val footerProgress by animateFloatAsState(
         targetValue = if (footerVisible) 1f else 0f,
@@ -197,33 +215,24 @@ fun TermsAndPrivacyStep(
         label = "welcome_footer_entrance"
     )
 
-    // Subtle celebratory CTA settle when consent unlocks the primary action.
-    val ctaUnlockScale = remember { Animatable(1f) }
-    var previousAccepted by remember { mutableStateOf(isAccepted) }
-    LaunchedEffect(isAccepted) {
-        if (isAccepted && !previousAccepted && !motion.reducedMotion) {
-            ctaUnlockScale.snapTo(0.975f)
-            ctaUnlockScale.animateTo(1f, animationSpec = motion.snappyFloatSpec)
-        }
-        previousAccepted = isAccepted
-    }
-
     val entranceOffsetPx = with(density) { spacing.compact.toPx() }
-    val contentSizeSpec: FiniteAnimationSpec<IntSize> = remember(motion.reducedMotion) {
-        if (motion.reducedMotion) {
-            tween(motion.quickDurationMs)
-        } else {
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-        }
-    }
+    val welcomeTitle = stringResource(R.string.welcome_to_vittify)
+    val brandName = stringResource(R.string.vittify_brand_name)
 
     OnboardingStepLayout(
-        title = stringResource(R.string.welcome_to_vittify),
+        title = welcomeTitle,
         subtitle = stringResource(R.string.welcome_subtitle_v2),
         modifier = modifier,
+        centerContent = true,
+        titleContent = {
+            VittifyExpressiveHeadline(
+                text = welcomeTitle,
+                accentText = brandName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                effect = VittifyTextEffect.StaggeredCharacterWave
+            )
+        },
         topIllustration = {
             WelcomeHeroBadge(
                 modifier = Modifier.graphicsLayer {
@@ -246,54 +255,63 @@ fun TermsAndPrivacyStep(
                             translationY = (1f - footerProgress) * entranceOffsetPx
                         }
                     },
+                horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(spacing.compact)
             ) {
-                TermsConsentCard(
-                    isAccepted = isAccepted,
-                    onAcceptToggle = onAcceptToggle,
-                    onViewTerms = onViewTerms,
-                    onViewPrivacy = onViewPrivacy
-                )
-
                 VittifyButton(
                     text = stringResource(R.string.agree_and_get_started),
-                    onClick = onContinue,
+                    onClick = {
+                        if (!isAccepted) onAcceptToggle(true)
+                        onContinue()
+                    },
                     variant = VittifyButtonVariant.Primary,
                     size = VittifyButtonSize.Large,
-                    state = if (isAccepted) VittifyButtonState.Default else VittifyButtonState.Disabled,
-                    trailingIcon = if (isAccepted) Icons.AutoMirrored.Rounded.ArrowForward else null,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            scaleX = ctaUnlockScale.value
-                            scaleY = ctaUnlockScale.value
-                        }
+                    state = VittifyButtonState.Default,
+                    trailingIcon = Icons.AutoMirrored.Rounded.ArrowForward,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                InlineLegalDisclaimer(
+                    onViewTerms = onViewTerms,
+                    onViewPrivacy = onViewPrivacy
                 )
             }
         }
     ) {
-        VittifyPlatter(
+        VittifyGroupedList(
+            items = welcomePillars,
             modifier = Modifier.graphicsLayer {
-                alpha = platterProgress
+                alpha = listProgress
                 if (!motion.reducedMotion) {
-                    translationY = (1f - platterProgress) * entranceOffsetPx
+                    translationY = (1f - listProgress) * entranceOffsetPx
                 }
             }
-        ) {
-            Column(
-                modifier = Modifier.animateContentSize(animationSpec = contentSizeSpec),
-                verticalArrangement = Arrangement.spacedBy(spacing.compact)
-            ) {
-                PrivacyPromiseRow()
-
-                VittifyHorizontalDivider()
-
-                ExchangeRateNoticeRow(
-                    expanded = isNoticeExpanded,
-                    sizeSpec = contentSizeSpec,
-                    onToggle = { isNoticeExpanded = !isNoticeExpanded }
-                )
-            }
+        ) { _, position, pillar ->
+            VittifyListItem(
+                position = position,
+                leading = {
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(pillar.icon),
+                        tone = pillar.tone,
+                        badgeShape = VittifyBadgeShape.Circle
+                    )
+                },
+                headline = {
+                    Text(
+                        text = stringResource(pillar.titleRes),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                supporting = {
+                    Text(
+                        text = stringResource(pillar.descRes),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            )
         }
     }
 }
@@ -306,7 +324,7 @@ private fun WelcomeHeroBadge(modifier: Modifier = Modifier) {
 
     Box(
         modifier = modifier
-            .size(sizes.emptyIllustration)
+            .size(sizes.avatarLg)
             .background(
                 brush = Brush.radialGradient(
                     colors = listOf(haloColor, Color.Transparent)
@@ -325,195 +343,11 @@ private fun WelcomeHeroBadge(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PrivacyPromiseRow() {
-    val spacing = VittifyTheme.spacing
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(spacing.compact),
-        verticalAlignment = Alignment.Top
-    ) {
-        VittifyCategoryBadge(
-            iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Shield),
-            tone = VittifyBadgeTone.BLUE,
-            badgeShape = VittifyBadgeShape.Circle
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(spacing.micro)
-        ) {
-            Text(
-                text = stringResource(R.string.privacy_manifesto_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = stringResource(R.string.privacy_manifesto_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun ExchangeRateNoticeRow(
-    expanded: Boolean,
-    sizeSpec: FiniteAnimationSpec<IntSize>,
-    onToggle: () -> Unit
-) {
-    val spacing = VittifyTheme.spacing
-    val sizes = VittifyTheme.sizes
-    val shapes = VittifyTheme.shapes
-    val motion = VittifyTheme.motion
-    val haptic = rememberAppHapticFeedback()
-
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = motion.snappyFloatSpec,
-        label = "exchange_notice_chevron"
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shapes.input)
-            .defaultMinSize(minHeight = sizes.minTouchTarget)
-            .clickable(role = Role.Button) {
-                haptic.selection()
-                onToggle()
-            }
-            .padding(vertical = spacing.micro),
-        verticalArrangement = Arrangement.spacedBy(spacing.tight)
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(spacing.compact),
-            verticalAlignment = Alignment.Top
-        ) {
-            VittifyCategoryBadge(
-                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.CurrencyExchange),
-                tone = VittifyBadgeTone.PURPLE,
-                badgeShape = VittifyBadgeShape.Circle
-            )
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(spacing.micro)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.exchange_rates_notice_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    Surface(
-                        shape = shapes.pill,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = spacing.tight,
-                                vertical = spacing.micro
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(spacing.micro)
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (expanded) R.string.hide_details else R.string.details_label
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .size(sizes.iconXs)
-                                    .rotate(chevronRotation)
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(
-                    visible = !expanded,
-                    enter = fadeIn(motion.quickTweenFloatSpec),
-                    exit = fadeOut(motion.quickTweenFloatSpec)
-                ) {
-                    Text(
-                        text = stringResource(R.string.exchange_rates_notice_summary),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                AnimatedVisibility(
-                    visible = expanded,
-                    enter = if (motion.reducedMotion) {
-                        fadeIn(motion.quickTweenFloatSpec)
-                    } else {
-                        expandVertically(sizeSpec) + fadeIn(motion.quickTweenFloatSpec)
-                    },
-                    exit = if (motion.reducedMotion) {
-                        fadeOut(motion.quickTweenFloatSpec)
-                    } else {
-                        shrinkVertically(sizeSpec) + fadeOut(motion.quickTweenFloatSpec)
-                    }
-                ) {
-                    Text(
-                        text = stringResource(R.string.exchange_rates_disclaimer),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TermsConsentCard(
-    isAccepted: Boolean,
-    onAcceptToggle: (Boolean) -> Unit,
+private fun InlineLegalDisclaimer(
     onViewTerms: () -> Unit,
     onViewPrivacy: () -> Unit
 ) {
     val spacing = VittifyTheme.spacing
-    val sizes = VittifyTheme.sizes
-    val shapes = VittifyTheme.shapes
-    val motion = VittifyTheme.motion
-    val alpha = VittifyTheme.alpha
-    val haptic = rememberAppHapticFeedback()
-
-    val containerColor by animateColorAsState(
-        targetValue = if (isAccepted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = alpha.hairlineDivider)
-        } else {
-            VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
-        },
-        animationSpec = motion.snappyColorSpec,
-        label = "consent_card_container"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isAccepted) {
-            MaterialTheme.colorScheme.primary.copy(alpha = alpha.focusedBorder)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = motion.snappyColorSpec,
-        label = "consent_card_border"
-    )
-
     val linkStyle = TextLinkStyles(
         style = SpanStyle(
             color = MaterialTheme.colorScheme.primary,
@@ -522,69 +356,56 @@ private fun TermsConsentCard(
         )
     )
 
-    val prefix = stringResource(R.string.terms_agreement_prefix)
     val termsLabel = stringResource(R.string.terms_of_service)
-    val connector = stringResource(R.string.terms_agreement_connector)
     val privacyLabel = stringResource(R.string.privacy_policy)
-    val suffix = stringResource(R.string.terms_agreement_suffix)
+    val fullSentence = stringResource(R.string.terms_agreement_inline, termsLabel, privacyLabel)
 
-    val consentText = remember(prefix, termsLabel, connector, privacyLabel, suffix, linkStyle) {
+    val legalText = remember(fullSentence, termsLabel, privacyLabel, linkStyle) {
+        val termsStart = fullSentence.indexOf(termsLabel)
+        val privacyStart = fullSentence.indexOf(privacyLabel)
+
         buildAnnotatedString {
-            append(prefix)
-            withLink(
-                LinkAnnotation.Clickable(
-                    tag = "terms",
-                    styles = linkStyle,
-                    linkInteractionListener = { onViewTerms() }
-                )
-            ) {
-                append(termsLabel)
+            val spans = buildList {
+                if (termsStart >= 0) {
+                    add(Triple(termsStart, termsStart + termsLabel.length, "terms" to onViewTerms))
+                }
+                if (privacyStart >= 0) {
+                    add(Triple(privacyStart, privacyStart + privacyLabel.length, "privacy" to onViewPrivacy))
+                }
+            }.sortedBy { it.first }
+
+            var cursor = 0
+            for ((start, end, meta) in spans) {
+                if (start > cursor) {
+                    append(fullSentence.substring(cursor, start))
+                }
+                if (start >= cursor) {
+                    val (tag, action) = meta
+                    withLink(
+                        LinkAnnotation.Clickable(
+                            tag = tag,
+                            styles = linkStyle,
+                            linkInteractionListener = { action() }
+                        )
+                    ) {
+                        append(fullSentence.substring(start, end))
+                    }
+                    cursor = end
+                }
             }
-            append(connector)
-            withLink(
-                LinkAnnotation.Clickable(
-                    tag = "privacy",
-                    styles = linkStyle,
-                    linkInteractionListener = { onViewPrivacy() }
-                )
-            ) {
-                append(privacyLabel)
+            if (cursor < fullSentence.length) {
+                append(fullSentence.substring(cursor))
             }
-            append(suffix)
         }
     }
 
-    Surface(
+    Text(
+        text = legalText,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = sizes.listItemMinHeight)
-            .clip(shapes.large)
-            .clickable(role = Role.Checkbox) {
-                haptic.selection()
-                onAcceptToggle(!isAccepted)
-            },
-        shape = shapes.large,
-        color = containerColor,
-        border = if (isAccepted) BorderStroke(sizes.borderThin, borderColor) else null
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = spacing.compact, vertical = spacing.tight),
-            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            VittifyCheckbox(
-                checked = isAccepted,
-                onCheckedChange = onAcceptToggle,
-                shape = shapes.small
-            )
-            Text(
-                text = consentText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
+            .padding(horizontal = spacing.tight)
+    )
 }

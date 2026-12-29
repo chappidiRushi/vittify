@@ -1,10 +1,13 @@
 package com.reddy.vittify.presentation.ui.components.feedback
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -26,6 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,6 +146,29 @@ fun VittifyStepProgressBar(
                 contentDescription = "$stepLabel: $stepTitle"
             }
     ) {
+        var lastLeadingAction by remember { mutableStateOf(leadingAction) }
+        if (leadingAction != null) lastLeadingAction = leadingAction
+
+        var lastTrailingAction by remember { mutableStateOf(trailingAction) }
+        if (trailingAction != null) lastTrailingAction = trailingAction
+
+        val actionEnter = if (motion.reducedMotion) {
+            fadeIn(motion.quickTweenFloatSpec)
+        } else {
+            fadeIn(motion.quickTweenFloatSpec) + scaleIn(
+                initialScale = 0.88f,
+                animationSpec = motion.snappyFloatSpec
+            )
+        }
+        val actionExit = if (motion.reducedMotion) {
+            fadeOut(motion.quickTweenFloatSpec)
+        } else {
+            fadeOut(motion.quickTweenFloatSpec) + scaleOut(
+                targetScale = 0.88f,
+                animationSpec = motion.snappyFloatSpec
+            )
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -149,11 +178,18 @@ fun VittifyStepProgressBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart
             ) {
-                leadingAction?.invoke()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = leadingAction != null,
+                    enter = actionEnter,
+                    exit = actionExit,
+                    label = "step_leading_action"
+                ) {
+                    lastLeadingAction?.invoke()
+                }
             }
 
             AnimatedContent(
-                targetState = safeStep to stepTitle,
+                targetState = Triple(safeStep, stepLabel, stepTitle),
                 transitionSpec = {
                     if (motion.reducedMotion) {
                         fadeIn(motion.quickTweenFloatSpec) togetherWith fadeOut(motion.quickTweenFloatSpec)
@@ -165,13 +201,13 @@ fun VittifyStepProgressBar(
                 },
                 label = "step_header_title",
                 modifier = Modifier.weight(2f)
-            ) { (_, title) ->
+            ) { (_, label, title) ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = stepLabel,
+                        text = label,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -189,7 +225,14 @@ fun VittifyStepProgressBar(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                trailingAction?.invoke()
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = trailingAction != null,
+                    enter = actionEnter,
+                    exit = actionExit,
+                    label = "step_trailing_action"
+                ) {
+                    lastTrailingAction?.invoke()
+                }
             }
         }
 

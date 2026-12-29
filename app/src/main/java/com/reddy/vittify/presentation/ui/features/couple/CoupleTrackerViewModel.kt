@@ -376,7 +376,7 @@ class CoupleTrackerViewModel @Inject constructor(
         val myDeviceName = p2pPreferences.getDeviceName()
         viewModelScope.launch(Dispatchers.Default) {
             val pairingUri = P2pPairingParser.buildPairingUri(clusterId, myDeviceId, myDeviceName)
-            val bitmap = QrCodeGenerator.generateQrBitmap(pairingUri, 600)
+            val bitmap = QrCodeGenerator.generateQrBitmap(pairingUri, 720)
             _uiState.update { it.copy(qrBitmap = bitmap) }
         }
     }

@@ -6,10 +6,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.Build
 import android.util.Log
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,8 +37,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.android.gms.auth.api.signin.GoogleSignIn
@@ -99,9 +105,14 @@ fun OnBoardingScreen(
     onBoardingViewModel: OnBoardingViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
     val uiState by onBoardingViewModel.uiState.collectAsStateWithLifecycle()
     val spacing = VittifyTheme.spacing
     val motion = VittifyTheme.motion
+
+    BackHandler(enabled = uiState.currentStep > 1) {
+        onBoardingViewModel.previousStep()
+    }
 
     LaunchedEffect(uiState.onboardingFinished) {
         if (uiState.onboardingFinished) {
@@ -163,12 +174,12 @@ fun OnBoardingScreen(
     }
 
     val stepTitle = when (uiState.currentStep) {
-        1 -> stringResource(R.string.terms_and_privacy_title)
-        2 -> stringResource(R.string.permissions_hub_title)
-        3 -> stringResource(R.string.data_recovery_title)
-        4 -> stringResource(R.string.create_account_title)
-        5 -> stringResource(R.string.profile_setup_title)
-        6 -> stringResource(R.string.partner_sync_onboarding_title)
+        1 -> stringResource(R.string.onboarding_welcome_step_title)
+        2 -> stringResource(R.string.onboarding_permissions_step_title)
+        3 -> stringResource(R.string.onboarding_restore_step_title)
+        4 -> stringResource(R.string.onboarding_account_step_title)
+        5 -> stringResource(R.string.onboarding_profile_step_title)
+        6 -> stringResource(R.string.onboarding_partner_step_title)
         else -> ""
     }
 
@@ -192,21 +203,7 @@ fun OnBoardingScreen(
                         )
                     }
                 } else null,
-                trailingAction = if (uiState.currentStep == 3 || uiState.currentStep == 4 || uiState.currentStep == 6) {
-                    {
-                        VittifyChip(
-                            label = stringResource(R.string.skip),
-                            variant = VittifyChipVariant.Action,
-                            compact = true,
-                            onClick = {
-                                when (uiState.currentStep) {
-                                    3, 4 -> onBoardingViewModel.nextStep()
-                                    else -> onBoardingViewModel.finishOnboarding()
-                                }
-                            }
-                        )
-                    }
-                } else null
+                trailingAction = null
             )
         }
     ) { innerPadding ->
@@ -217,14 +214,42 @@ fun OnBoardingScreen(
                     fadeIn(motion.quickTweenFloatSpec) togetherWith fadeOut(motion.quickTweenFloatSpec)
                 } else {
                     val isForward = targetState > initialState
-                    val enterOffset: (Int) -> Int = { if (isForward) it / 4 else -it / 4 }
-                    val exitOffset: (Int) -> Int = { if (isForward) -it / 5 else it / 5 }
-                    (slideInHorizontally(tween(motion.standardDurationMs), initialOffsetX = enterOffset) +
-                        scaleIn(initialScale = 0.97f, animationSpec = motion.smoothFloatSpec) +
-                        fadeIn(tween(motion.standardDurationMs)) togetherWith
-                        slideOutHorizontally(tween(motion.standardDurationMs), targetOffsetX = exitOffset) +
-                        scaleOut(targetScale = 0.95f, animationSpec = motion.smoothFloatSpec) +
-                        fadeOut(motion.quickTweenFloatSpec))
+                    val rtlFlip = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
+                    val directionSign = (if (isForward) 1 else -1) * rtlFlip
+                    val enterEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+                    val exitEasing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
+                    val enterDurationMs = 360
+                    val exitDurationMs = 220
+
+                    (slideInHorizontally(
+                        animationSpec = tween(durationMillis = enterDurationMs, easing = enterEasing),
+                        initialOffsetX = { width -> directionSign * (width * 0.30f).toInt() }
+                    ) +
+                        scaleIn(
+                            initialScale = 0.96f,
+                            animationSpec = tween(durationMillis = enterDurationMs, easing = enterEasing)
+                        ) +
+                        fadeIn(
+                            animationSpec = tween(
+                                durationMillis = 240,
+                                delayMillis = 80,
+                                easing = LinearOutSlowInEasing
+                            )
+                        ) togetherWith
+                        slideOutHorizontally(
+                            animationSpec = tween(durationMillis = exitDurationMs, easing = exitEasing),
+                            targetOffsetX = { width -> -directionSign * (width * 0.24f).toInt() }
+                        ) +
+                        scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = tween(durationMillis = exitDurationMs, easing = exitEasing)
+                        ) +
+                        fadeOut(
+                            animationSpec = tween(
+                                durationMillis = 120,
+                                easing = FastOutLinearInEasing
+                            )
+                        ))
                         .using(SizeTransform(clip = false))
                 }
             },

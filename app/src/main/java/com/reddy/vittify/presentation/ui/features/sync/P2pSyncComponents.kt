@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -206,10 +207,10 @@ fun P2pQrCodeDialog(
             if (qrBitmap != null) {
                 val imageBitmap = remember(qrBitmap) { qrBitmap.asImageBitmap() }
                 VittifyPlatter(
-                    modifier = Modifier.size(sizes.chartHeight + spacing.section),
+                    modifier = Modifier.size(sizes.chartHeight + spacing.huge),
                     shape = shapes.hero,
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentPadding = PaddingValues(spacing.compact)
+                    containerColor = Color.White,
+                    contentPadding = PaddingValues(spacing.tight)
                 ) {
                     Image(
                         bitmap = imageBitmap,
