@@ -42,6 +42,7 @@ private val SEARCH_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPatte
 
 @Immutable
 data class GlobalSearchAccountUiItem(
+    val id: String = "",
     val bankName: String,
     val accountName: String?,
     val accountLast4: String,
@@ -49,6 +50,7 @@ data class GlobalSearchAccountUiItem(
     val iconName: String,
     val isCreditCard: Boolean,
     val isWallet: Boolean,
+    val ownerLabel: String? = null,
     val money: MoneyDisplay
 ) {
     val badgeTone: VittifyBadgeTone
@@ -59,7 +61,11 @@ data class GlobalSearchAccountUiItem(
         }
 
     companion object {
-        fun fromEntity(account: AccountBalanceEntity): GlobalSearchAccountUiItem = GlobalSearchAccountUiItem(
+        fun fromEntity(
+            account: AccountBalanceEntity,
+            ownerLabel: String? = null
+        ): GlobalSearchAccountUiItem = GlobalSearchAccountUiItem(
+            id = account.id,
             bankName = account.bankName,
             accountName = account.accountName,
             accountLast4 = account.accountLast4,
@@ -67,6 +73,7 @@ data class GlobalSearchAccountUiItem(
             iconName = account.iconName,
             isCreditCard = account.isCreditCard,
             isWallet = account.isWallet,
+            ownerLabel = ownerLabel,
             money = MoneyFormatter.format(
                 amount = account.balance,
                 currencyCode = account.currency,

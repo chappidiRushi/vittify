@@ -43,8 +43,27 @@ class CardRepository @Inject constructor(
         }
     }
     
+    private fun isLocalOwner(ownerId: String): Boolean {
+        val prefs = p2pPreferences?.get() ?: return ownerId.isBlank()
+        return com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+            ownerId = ownerId,
+            myDeviceId = prefs.getDeviceId(),
+            partnerDeviceId = prefs.getPartnerUserId()
+        )
+    }
+
     suspend fun getCard(bankName: String, cardLast4: String): CardEntity? {
-        return cardDao.getCard(bankName, cardLast4)
+        return getCardForLocalOwner(bankName, cardLast4)
+    }
+
+    suspend fun getCardForLocalOwner(bankName: String, cardLast4: String): CardEntity? {
+        val myOwnerId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val candidate = if (myOwnerId.isNotBlank()) {
+            cardDao.getCardForOwner(bankName, cardLast4, myOwnerId)
+        } else {
+            cardDao.getCard(bankName, cardLast4)
+        }
+        return candidate?.takeIf { isLocalOwner(it.ownerId) }
     }
     
     suspend fun getCardById(cardId: Long): CardEntity? {
@@ -52,9 +71,14 @@ class CardRepository @Inject constructor(
     }
     
     suspend fun findCard(cardLast4: String): CardEntity? {
-        // Return first matching card (in case of multiple banks with same last4)
+        // Return first matching local card (in case of multiple banks with same last4)
         val cards = cardDao.getCardsByLast4(cardLast4)
-        return cards.firstOrNull()
+        return cards.firstOrNull { isLocalOwner(it.ownerId) }
+            ?: cards.firstOrNull()
+    }
+
+    suspend fun findCardForLocalOwner(cardLast4: String): CardEntity? {
+        return cardDao.getCardsByLast4(cardLast4).firstOrNull { isLocalOwner(it.ownerId) }
     }
     
     suspend fun findOrCreateCard(
@@ -63,11 +87,7 @@ class CardRepository @Inject constructor(
         isCredit: Boolean = false
     ): CardEntity {
         val myOwnerId = p2pPreferences?.get()?.getDeviceId() ?: ""
-        val existingCard = if (myOwnerId.isNotBlank()) {
-            cardDao.getCardForOwner(bankName, cardLast4, myOwnerId)
-        } else {
-            cardDao.getCard(bankName, cardLast4)
-        }
+        val existingCard = getCardForLocalOwner(bankName, cardLast4)
         if (existingCard != null) {
             return existingCard
         }
@@ -82,7 +102,9 @@ class CardRepository @Inject constructor(
         )
         
         val id = cardDao.insertCard(newCard)
-        return newCard.copy(id = id)
+        val stamped = newCard.copy(id = id)
+        syncChangeTracker?.get()?.trackCard(stamped, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_INSERT)
+        return stamped
     }
     
     suspend fun getCardsForAccount(accountLast4: String): List<CardEntity> {
@@ -110,11 +132,19 @@ class CardRepository @Inject constructor(
     }
     
     suspend fun linkCardToAccount(cardId: Long, accountLast4: String?) {
-        cardDao.linkCardToAccount(cardId, accountLast4)
+        val now = LocalDateTime.now()
+        cardDao.linkCardToAccount(cardId, accountLast4, now)
+        cardDao.getCardById(cardId)?.let { updated ->
+            syncChangeTracker?.get()?.trackCard(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
     }
 
     suspend fun linkCardToAccount(cardId: Long, accountId: String?, accountLast4: String?) {
-        cardDao.linkCardToAccountById(cardId, accountId, accountLast4)
+        val now = LocalDateTime.now()
+        cardDao.linkCardToAccountById(cardId, accountId, accountLast4, now)
+        cardDao.getCardById(cardId)?.let { updated ->
+            syncChangeTracker?.get()?.trackCard(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
     }
 
     suspend fun getCardsForAccountById(accountId: String): List<CardEntity> {
@@ -122,11 +152,19 @@ class CardRepository @Inject constructor(
     }
     
     suspend fun unlinkCard(cardId: Long) {
-        cardDao.linkCardToAccountById(cardId, null, null)
+        val now = LocalDateTime.now()
+        cardDao.linkCardToAccountById(cardId, null, null, now)
+        cardDao.getCardById(cardId)?.let { updated ->
+            syncChangeTracker?.get()?.trackCard(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
     }
     
     suspend fun setCardActive(cardId: Long, isActive: Boolean) {
-        cardDao.setCardActive(cardId, isActive)
+        val now = LocalDateTime.now()
+        cardDao.setCardActive(cardId, isActive, now)
+        cardDao.getCardById(cardId)?.let { updated ->
+            syncChangeTracker?.get()?.trackCard(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
     }
     
     suspend fun getCardCount(): Int {
@@ -182,6 +220,7 @@ class CardRepository @Inject constructor(
                 updatedAt = LocalDateTime.now()
             )
             cardDao.updateCard(updatedCard)
+            syncChangeTracker?.get()?.trackCard(updatedCard, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
             android.util.Log.d("CardRepository", "Card balance updated successfully")
         } else {
             android.util.Log.e("CardRepository", "Card not found for ID: $cardId")
@@ -194,5 +233,11 @@ class CardRepository @Inject constructor(
 
     suspend fun deleteAllCards() {
         cardDao.deleteAllCards()
+    }
+
+    suspend fun deleteAllLocalCards() {
+        val myId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val partnerId = p2pPreferences?.get()?.getPartnerUserId().orEmpty()
+        cardDao.deleteAllCardsForOwner(myId, partnerId)
     }
 }

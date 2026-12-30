@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.R
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.ViewMode
 import com.reddy.vittify.data.sync.dao.SyncChangeDao
 import com.reddy.vittify.data.sync.engine.P2pSyncEngine
 import com.reddy.vittify.data.sync.engine.SyncProgressState
@@ -194,10 +195,13 @@ class CoupleTrackerViewModel @Inject constructor(
 
         combine(
             syncChangeDao.observePendingChangesCount(),
+            syncChangeDao.observeNonAccountPendingChangesCount(),
+            p2pPreferences.partnerCanSeeBalancesFlow,
             p2pPreferences.lastConnectedTimestampFlow,
             p2pPreferences.lastSyncTimestampFlow
-        ) { pending, lastConnected, lastSync ->
-            Triple(pending, lastConnected, lastSync)
+        ) { allPending, nonAccountPending, canSeeBalances, lastConnected, lastSync ->
+            val visiblePending = if (canSeeBalances) allPending else nonAccountPending
+            Triple(visiblePending, lastConnected, lastSync)
         }.onEach { (pending, lastConnected, lastSync) ->
             _uiState.update {
                 it.copy(
@@ -382,7 +386,8 @@ class CoupleTrackerViewModel @Inject constructor(
             hasNearbyPermissions &&
             state.isCoupleTrackingEnabled &&
             state.isLocalP2pEnabled &&
-            !state.isPaired
+            !state.isPaired &&
+            !p2pPreferences.isScannerDevice()
 
         if (shouldDiscover) {
             syncEngine.startPairingDiscovery()
@@ -507,18 +512,22 @@ class CoupleTrackerViewModel @Inject constructor(
 
     fun setShareMyData(enabled: Boolean) {
         p2pPreferences.setShareMyDataWithPartner(enabled)
+        syncEngine.onSharingPermissionsUpdated(triggerSync = enabled)
     }
 
     fun setPartnerCanEditMyData(enabled: Boolean) {
         p2pPreferences.setPartnerCanEditMyData(enabled)
+        syncEngine.onSharingPermissionsUpdated(triggerSync = false)
     }
 
     fun setPartnerCanDeleteMyData(enabled: Boolean) {
         p2pPreferences.setPartnerCanDeleteMyData(enabled)
+        syncEngine.onSharingPermissionsUpdated(triggerSync = false)
     }
 
     fun setPartnerCanSeeMyBalances(enabled: Boolean) {
         p2pPreferences.setPartnerCanSeeMyBalances(enabled)
+        syncEngine.onSharingPermissionsUpdated(triggerSync = enabled)
     }
 
     fun triggerSync() {
@@ -593,6 +602,7 @@ class CoupleTrackerViewModel @Inject constructor(
         syncEngine.stopPairingDiscovery()
         p2pPreferences.savePairingConfig(clusterId, secretKeyBase64)
         p2pPreferences.setCoupleTrackingEnabled(true)
+        p2pPreferences.setActiveViewMode(ViewMode.COMBINED)
         val effectiveName = partnerDeviceName?.takeIf { it.isNotBlank() }
         if (!partnerDeviceId.isNullOrBlank()) {
             val savedName = effectiveName ?: "Partner"

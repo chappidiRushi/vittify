@@ -557,9 +557,9 @@ fun VittifyAppShell(
                         )
                     }
 
-                    // Export Transactions Dialog (only when on TransactionsScreen; reads transactions lazily)
+                    // Export Transactions Dialog (only when on TransactionsScreen; reads latest filtered snapshot)
                     if (showExportDialog && isTransactionsScreen) {
-                        val exportTransactions = remember { provideExportTransactions() }
+                        val exportTransactions = provideExportTransactions()
                         ExportTransactionsDialog(
                             transactions = exportTransactions,
                             onDismiss = { showExportDialog = false }

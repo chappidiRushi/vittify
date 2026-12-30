@@ -53,13 +53,15 @@ class WebhookPayloadBuilder @Inject constructor(
 
     private fun <T> List<T>.onlyLocalOwner(ownerIdSelector: (T) -> String): List<T> {
         val prefs = p2pPreferences?.get() ?: return this
-        return filterByViewMode(
-            viewMode = ViewMode.PERSONAL,
-            coupleTrackingEnabled = prefs.isCoupleTrackingEnabled(),
-            myDeviceId = prefs.getDeviceId(),
-            partnerDeviceId = prefs.getPartnerUserId(),
-            ownerIdSelector = ownerIdSelector
-        )
+        val myId = prefs.getDeviceId()
+        val partnerId = prefs.getPartnerUserId()
+        return filter { item ->
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                ownerId = ownerIdSelector(item),
+                myDeviceId = myId,
+                partnerDeviceId = partnerId
+            )
+        }
     }
 
     suspend fun build(
@@ -185,9 +187,22 @@ class WebhookPayloadBuilder @Inject constructor(
             }
             .onlyLocalOwner { it.ownerId }
         return budgets.map { budget ->
+            val prefs = p2pPreferences?.get()
+            val myId = prefs?.getDeviceId() ?: ""
+            val partnerId = prefs?.getPartnerUserId()
+            val localFilter: ((com.reddy.vittify.data.database.entity.TransactionEntity) -> Boolean)? = if (prefs != null) {
+                { tx ->
+                    com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                        ownerId = tx.ownerId,
+                        myDeviceId = myId,
+                        partnerDeviceId = partnerId
+                    )
+                }
+            } else null
             val budgetWithSpending = budgetRepository.getBudgetWithSpending(
                 budget = budget,
                 displayCurrency = currency,
+                transactionFilter = localFilter,
                 excludeSampleTransactions = true
             )
             WebhookBudgetPayload(

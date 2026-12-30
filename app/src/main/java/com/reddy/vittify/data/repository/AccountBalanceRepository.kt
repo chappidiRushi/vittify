@@ -153,8 +153,27 @@ class AccountBalanceRepository @Inject constructor(
         return accountBalanceDao.getAccountByIdFlow(id)
     }
 
+    private fun isLocalOwner(ownerId: String): Boolean {
+        val prefs = p2pPreferences?.get() ?: return true
+        return com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+            ownerId = ownerId,
+            myDeviceId = prefs.getDeviceId(),
+            partnerDeviceId = prefs.getPartnerUserId()
+        )
+    }
+
     suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? {
-        return accountBalanceDao.getLatestBalance(bankName, accountLast4)
+        return getLatestLocalBalance(bankName, accountLast4) ?: accountBalanceDao.getLatestBalance(bankName, accountLast4)
+    }
+
+    suspend fun getLatestBalanceForLocalOwner(bankName: String, accountLast4: String): AccountBalanceEntity? {
+        val myOwnerId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val candidate = if (myOwnerId.isNotBlank()) {
+            accountBalanceDao.getLatestBalanceForOwner(bankName, accountLast4, myOwnerId)
+        } else {
+            accountBalanceDao.getLatestBalance(bankName, accountLast4)
+        }
+        return candidate?.takeIf { isLocalOwner(it.ownerId) }
     }
 
     suspend fun getLatestBalanceOnOrBefore(
@@ -178,7 +197,24 @@ class AccountBalanceRepository @Inject constructor(
             return accountLast4.takeLast(4)
         }
 
+        val allBalances = accountBalanceDao.getAllBalances().first()
+        val localMatches = allBalances
+            .filter {
+                it.bankName == bankName &&
+                    it.accountLast4.length >= 4 &&
+                    it.accountLast4.endsWith(accountLast4) &&
+                    isLocalOwner(it.ownerId)
+            }
+            .map { it.accountLast4 }
+            .distinct()
+        if (localMatches.size == 1) return localMatches.first()
+        if (localMatches.size > 1) return accountLast4
+        if (allBalances.any { !isLocalOwner(it.ownerId) }) return accountLast4
+
         val matches = accountBalanceDao.getAccountLast4sEndingWith(bankName, accountLast4)
+            .map { it.trim() }
+            .filter { it.length >= 4 && it.endsWith(accountLast4) }
+            .distinct()
         return if (matches.size == 1) matches.first() else accountLast4
     }
 
@@ -186,6 +222,7 @@ class AccountBalanceRepository @Inject constructor(
         entity: TransactionEntity,
         parsedTransaction: ParsedTransaction
     ): TransactionEntity {
+        val myOwnerId = p2pPreferences?.get()?.getDeviceId() ?: ""
         val candidateBank = parsedTransaction.bankName.trim().takeIf { it.isNotBlank() }
         val candidateLast4 = parsedTransaction.accountLast4?.trim()?.takeIf { it.isNotBlank() }
             ?: if (parsedTransaction.isMobileWallet) "WALLET" else null
@@ -199,31 +236,33 @@ class AccountBalanceRepository @Inject constructor(
                 candidateLast4 = candidateLast4,
                 isCardTransaction = isCardTransaction
             )
-            if (matchedAccount != null) {
+            if (matchedAccount != null && isLocalOwner(matchedAccount.ownerId)) {
+                val resolvedOwner = matchedAccount.ownerId.takeIf { it.isNotBlank() } ?: myOwnerId
                 return entity.copy(
                     accountId = matchedAccount.id,
                     fromAccount = entity.fromAccount ?: matchedAccount.accountLast4,
-                    ownerId = if (entity.ownerId.isBlank() && matchedAccount.ownerId.isNotBlank()) matchedAccount.ownerId else entity.ownerId
+                    ownerId = entity.ownerId.ifBlank { resolvedOwner }
                 )
             }
 
             // 3. Check cards table if cardDao is available (4-digit first, then 3-digit fallback)
             if (cardDao != null) {
                 val matchedCard = findMatchingCard(candidateBank, candidateLast4)
-                if (matchedCard != null) {
+                if (matchedCard != null && isLocalOwner(matchedCard.ownerId)) {
                     val linkedAccount = matchedCard.accountLast4?.let { linkedLast4 ->
                         findMatchingAccount(
                             candidateBank = matchedCard.bankName,
                             candidateLast4 = linkedLast4,
                             isCardTransaction = matchedCard.cardType == CardType.CREDIT
-                        )
+                        )?.takeIf { isLocalOwner(it.ownerId) }
                     }
                     val cardOrAccountOwner = linkedAccount?.ownerId?.takeIf { it.isNotBlank() }
                         ?: matchedCard.ownerId.takeIf { it.isNotBlank() }
+                        ?: myOwnerId
                     return entity.copy(
                         accountId = linkedAccount?.id,
                         fromAccount = entity.fromAccount ?: linkedAccount?.accountLast4 ?: matchedCard.cardLast4,
-                        ownerId = if (entity.ownerId.isBlank() && cardOrAccountOwner != null) cardOrAccountOwner else entity.ownerId
+                        ownerId = entity.ownerId.ifBlank { cardOrAccountOwner }
                     )
                 }
             }
@@ -232,7 +271,8 @@ class AccountBalanceRepository @Inject constructor(
         return entity.copy(
             accountId = entity.accountId,
             fromAccount = entity.fromAccount ?: candidateLast4,
-            toAccount = entity.toAccount
+            toAccount = entity.toAccount,
+            ownerId = entity.ownerId.ifBlank { myOwnerId }
         )
     }
 
@@ -269,12 +309,12 @@ class AccountBalanceRepository @Inject constructor(
         candidateLast4: String,
         isCardTransaction: Boolean
     ): AccountBalanceEntity? {
-        // 1. Direct exact match in account_balances for bank + accountLast4
+        // 1. Direct exact match in local account_balances for bank + accountLast4
         if (candidateBank != null) {
-            accountBalanceDao.getLatestBalance(candidateBank, candidateLast4)?.let { return it }
+            getLatestBalanceForLocalOwner(candidateBank, candidateLast4)?.let { return it }
         }
 
-        val allAccounts = accountBalanceDao.getAllBalances().first()
+        val allAccounts = accountBalanceDao.getAllBalances().first().filter { isLocalOwner(it.ownerId) }
         val isAllDigits = candidateLast4.all { it.isDigit() }
 
         // 2a. First check for 4-digit (or non-digit exact, e.g. "WALLET") match
@@ -293,6 +333,7 @@ class AccountBalanceRepository @Inject constructor(
             if (allAccounts.isEmpty()) {
                 val accByLast4 = accountBalanceDao.getAccountByLast4(last4Query)
                 if (accByLast4 != null &&
+                    isLocalOwner(accByLast4.ownerId) &&
                     (candidateBank == null || banksMatch(candidateBank, accByLast4.bankName))
                 ) {
                     return accByLast4
@@ -344,9 +385,10 @@ class AccountBalanceRepository @Inject constructor(
         candidateLast4: String
     ): CardEntity? {
         val dao = cardDao ?: return null
+        val myId = p2pPreferences?.get()?.getDeviceId() ?: ""
         val isAllDigits = candidateLast4.all { it.isDigit() }
 
-        // First check 4-digit (or exact) card match
+        // First check 4-digit (or exact) local card match
         val last4Query = if (isAllDigits) {
             candidateLast4.takeLast(4).takeIf { it.length == 4 }
         } else {
@@ -354,19 +396,24 @@ class AccountBalanceRepository @Inject constructor(
         }
         if (last4Query != null) {
             if (candidateBank != null) {
-                dao.getCard(candidateBank, last4Query)?.let { return it }
+                val card = if (myId.isNotBlank()) {
+                    dao.getCardForOwner(candidateBank, last4Query, myId)
+                } else {
+                    dao.getCard(candidateBank, last4Query)
+                }
+                if (card != null && isLocalOwner(card.ownerId)) return card
             }
-            val byLast4 = dao.getCardsByLast4(last4Query)
+            val byLast4 = dao.getCardsByLast4(last4Query).filter { isLocalOwner(it.ownerId) }
             val bankMatched = byLast4.filter { candidateBank == null || banksMatch(candidateBank, it.bankName) }
             if (bankMatched.size == 1) return bankMatched.first()
             if (bankMatched.isNotEmpty()) return bankMatched.first()
             if (byLast4.size == 1 && candidateBank == null) return byLast4.first()
         }
 
-        // Fallback to last 3 digits across cards
+        // Fallback to last 3 digits across local cards
         if (isAllDigits && candidateLast4.length >= 3) {
             val last3Suffix = candidateLast4.takeLast(3)
-            val allCards = dao.getAllCards().first()
+            val allCards = dao.getAllCards().first().filter { isLocalOwner(it.ownerId) }
             val suffixMatches = allCards.filter { card ->
                 val stored = card.cardLast4.trim()
                 stored.all { it.isDigit() } &&
@@ -481,11 +528,13 @@ class AccountBalanceRepository @Inject constructor(
     }
 
     private suspend fun getLatestLocalBalance(bankName: String, accountLast4: String): AccountBalanceEntity? {
-        val myOwnerId = p2pPreferences?.get()?.getDeviceId()
-        return if (!myOwnerId.isNullOrBlank()) {
+        val prefs = p2pPreferences?.get() ?: return accountBalanceDao.getLatestBalance(bankName, accountLast4)
+        val myOwnerId = prefs.getDeviceId()
+        return if (myOwnerId.isNotBlank()) {
             accountBalanceDao.getLatestBalanceForOwner(bankName, accountLast4, myOwnerId)
+                ?.takeIf { isLocalOwner(it.ownerId) }
         } else {
-            getLatestBalance(bankName, accountLast4)
+            accountBalanceDao.getLatestBalance(bankName, accountLast4)?.takeIf { isLocalOwner(it.ownerId) }
         }
     }
 
@@ -594,10 +643,14 @@ class AccountBalanceRepository @Inject constructor(
     }
     
     suspend fun updateBalanceById(id: String, newBalance: BigDecimal) {
-        accountBalanceDao.updateBalanceById(id, newBalance)
-        val updated = accountBalanceDao.getBalanceById(id)
-        if (updated != null) {
+        val now = LocalDateTime.now()
+        val existing = accountBalanceDao.getBalanceById(id)
+        if (existing != null) {
+            val updated = existing.copy(balance = newBalance, updatedAt = now)
+            accountBalanceDao.updateBalance(updated)
             syncChangeTracker?.get()?.trackAccount(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        } else {
+            accountBalanceDao.updateBalanceById(id, newBalance)
         }
     }
     
@@ -606,12 +659,13 @@ class AccountBalanceRepository @Inject constructor(
     }
 
     suspend fun deleteAccount(bankName: String, accountLast4: String): Int {
-        val existing = accountBalanceDao.getLatestBalance(bankName, accountLast4)
-        val result = accountBalanceDao.deleteAccount(bankName, accountLast4)
-        if (existing != null) {
-            syncChangeTracker?.get()?.trackAccount(existing, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        val matching = accountBalanceDao.getBalanceHistoryForAccount(bankName, accountLast4)
+            .filter { isLocalOwner(it.ownerId) }
+        matching.forEach { acc ->
+            accountBalanceDao.deleteBalanceById(acc.id)
+            syncChangeTracker?.get()?.trackAccount(acc, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
         }
-        return result
+        return matching.size
     }
 
     suspend fun deleteAccountById(id: String) {
@@ -623,25 +677,37 @@ class AccountBalanceRepository @Inject constructor(
     }
 
     suspend fun updateAccountBankName(oldBankName: String, accountLast4: String, newBankName: String): Int {
-        val result = accountBalanceDao.updateAccountBankName(oldBankName, accountLast4, newBankName)
-        val updated = accountBalanceDao.getLatestBalance(newBankName, accountLast4)
-        if (updated != null) {
+        val now = LocalDateTime.now()
+        val matching = accountBalanceDao.getBalanceHistoryForAccount(oldBankName, accountLast4)
+            .filter { isLocalOwner(it.ownerId) }
+        matching.forEach { acc ->
+            val updated = acc.copy(bankName = newBankName, updatedAt = now)
+            accountBalanceDao.updateBalance(updated)
             syncChangeTracker?.get()?.trackAccount(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
         }
-        return result
+        return matching.size
     }
 
     suspend fun updateAccountCustomId(bankName: String, accountLast4: String, customId: String?): Int {
-        val result = accountBalanceDao.updateAccountCustomId(bankName, accountLast4, customId)
-        val updated = accountBalanceDao.getLatestBalance(bankName, accountLast4)
-        if (updated != null) {
+        val now = LocalDateTime.now()
+        val matching = accountBalanceDao.getBalanceHistoryForAccount(bankName, accountLast4)
+            .filter { isLocalOwner(it.ownerId) }
+        matching.forEach { acc ->
+            val updated = acc.copy(customId = customId, updatedAt = now)
+            accountBalanceDao.updateBalance(updated)
             syncChangeTracker?.get()?.trackAccount(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
         }
-        return result
+        return matching.size
     }
 
     suspend fun deleteAllBalances() {
         accountBalanceDao.deleteAllBalances()
+    }
+
+    suspend fun deleteAllLocalBalances(): Int {
+        val localBalances = accountBalanceDao.getAllBalances().first().filter { isLocalOwner(it.ownerId) }
+        localBalances.forEach { accountBalanceDao.deleteBalanceById(it.id) }
+        return localBalances.size
     }
 
     suspend fun deleteSampleBalances() {
@@ -649,7 +715,12 @@ class AccountBalanceRepository @Inject constructor(
     }
 
     suspend fun getAccountByLast4(accountLast4: String): AccountBalanceEntity? {
-        return accountBalanceDao.getAccountByLast4(accountLast4)
+        return accountBalanceDao.getAllBalances().first()
+            .firstOrNull {
+                isLocalOwner(it.ownerId) &&
+                    (it.accountLast4 == accountLast4 || it.accountLast4.endsWith(accountLast4))
+            }
+            ?: accountBalanceDao.getAccountByLast4(accountLast4)
     }
 
     suspend fun getBalanceByTransactionId(transactionId: Long): AccountBalanceEntity? {

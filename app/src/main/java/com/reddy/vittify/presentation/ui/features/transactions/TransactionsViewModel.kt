@@ -153,8 +153,18 @@ class TransactionsViewModel @Inject constructor(
     private val _eventTagFilter = MutableStateFlow<Set<Long>>(emptySet())
     val eventTagFilter: StateFlow<Set<Long>> = _eventTagFilter.asStateFlow()
 
-    val allTags: StateFlow<List<com.reddy.vittify.data.database.entity.TagEntity>> = tagRepository.getAllTags()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val allTags: StateFlow<List<com.reddy.vittify.data.database.entity.TagEntity>> = combine(
+        tagRepository.getAllTags(),
+        p2pPreferences.coupleViewState
+    ) { tags, coupleState ->
+        val myDeviceId = p2pPreferences.getDeviceId()
+        tags.filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            coupleState.partnerDeviceId
+        ) { it.ownerId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _transactionTypeFilter = MutableStateFlow<Set<TransactionTypeFilter>>(emptySet())
     val transactionTypeFilter: StateFlow<Set<TransactionTypeFilter>> = _transactionTypeFilter.asStateFlow()
@@ -233,40 +243,70 @@ class TransactionsViewModel @Inject constructor(
     val availableCurrencies: StateFlow<List<String>> = combine(
         selectedPeriod,
         customDateRange,
-        accountBalanceRepository.getAllLatestBalances()
-    ) { period, customRange, accounts ->
-        Triple(period, customRange, accounts)
-    }.flatMapLatest { (period, customRange, accounts) ->
-        val accountCurrencies = accounts.map { it.currency }.distinct()
-        val transactionCurrenciesFlow = if (period == TimePeriod.ALL) {
-            transactionRepository.getAllCurrencies()
-        } else if (period == TimePeriod.CUSTOM && customRange != null) {
-            val (startDate, endDate) = customRange
-            transactionRepository.getCurrenciesForPeriod(
-                startDate.atStartOfDay(),
-                endDate.atTime(23, 59, 59)
-            )
-        } else {
-            val dateRange = getDateRangeForPeriod(period)
-            if (dateRange != null) {
-                val (startDate, endDate) = dateRange
-                transactionRepository.getCurrenciesForPeriod(
-                    startDate.atStartOfDay(),
-                    endDate.atTime(23, 59, 59)
-                )
-            } else {
-                transactionRepository.getAllCurrencies()
-            }
+        accountBalanceRepository.getAllLatestBalances(),
+        transactionRepository.getAllTransactions(),
+        p2pPreferences.coupleViewState
+    ) { period, customRange, accounts, transactions, coupleState ->
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = coupleState.partnerDeviceId
+        val accountOwnerMap = accounts.associate { it.id to it.ownerId }
+        val unambiguousLast4OwnerMap = accounts
+            .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+            .filter { (_, owners) -> owners.size == 1 }
+            .mapValues { (_, owners) -> owners.first() }
+
+        val visibleAccounts = accounts.filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            partnerId
+        ) { it.ownerId }
+
+        val dateRange = when {
+            period == TimePeriod.ALL -> null
+            period == TimePeriod.CUSTOM && customRange != null ->
+                customRange.first.atStartOfDay() to customRange.second.atTime(23, 59, 59)
+            else -> getDateRangeForPeriod(period)?.let { (s, e) -> s.atStartOfDay() to e.atTime(23, 59, 59) }
         }
-        transactionCurrenciesFlow.map { txCurrencies ->
-            (txCurrencies + accountCurrencies).distinct().sortedWith { a, b ->
+        val visibleTxCurrencies = transactions
+            .asSequence()
+            .filter { tx ->
+                dateRange == null || (!tx.dateTime.isBefore(dateRange.first) && !tx.dateTime.isAfter(dateRange.second))
+            }
+            .filter { tx ->
+                val owner = com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                    recordOwnerId = tx.ownerId,
+                    accountId = tx.accountId ?: tx.fromAccountId,
+                    accountLast4 = tx.fromAccount,
+                    accountOwnerById = accountOwnerMap,
+                    unambiguousLast4Owner = unambiguousLast4OwnerMap,
+                    fallbackOwnerId = myDeviceId
+                )
+                if (!coupleState.coupleEnabled) {
+                    com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, myDeviceId, partnerId)
+                } else {
+                    when (coupleState.viewMode) {
+                        ViewMode.PERSONAL -> com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, myDeviceId, partnerId)
+                        ViewMode.PARTNER -> com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(owner, myDeviceId, partnerId)
+                        ViewMode.COMBINED -> true
+                    }
+                }
+            }
+            .map { it.currency }
+            .distinct()
+            .toList()
+
+        (visibleTxCurrencies + visibleAccounts.map { it.currency })
+            .distinct()
+            .sortedWith { a, b ->
                 when {
                     a == "INR" -> -1
                     b == "INR" -> 1
                     else -> a.compareTo(b)
                 }
             }
-        }
     }
         .flowOn(Dispatchers.Default)
         .stateIn(
@@ -312,11 +352,35 @@ class TransactionsViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    val maxTransactionAmount: StateFlow<Float> = transactionRepository.getAllTransactions()
-        .distinctUntilChanged()
-        .map { transactions ->
-            transactions.maxOfOrNull { tx -> tx.amount }?.toFloat() ?: 0f
-        }
+    val maxTransactionAmount: StateFlow<Float> = combine(
+        transactionRepository.getAllTransactions().distinctUntilChanged(),
+        accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
+        p2pPreferences.coupleViewState
+    ) { transactions, accounts, coupleState ->
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val accountOwnerMap = accounts.associate { it.id to it.ownerId }
+        val unambiguousLast4OwnerMap = accounts
+            .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+            .filter { (_, owners) -> owners.size == 1 }
+            .mapValues { (_, owners) -> owners.first() }
+        transactions.filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            coupleState.partnerDeviceId
+        ) { tx ->
+            com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                recordOwnerId = tx.ownerId,
+                accountId = tx.accountId ?: tx.fromAccountId,
+                accountLast4 = tx.fromAccount,
+                accountOwnerById = accountOwnerMap,
+                unambiguousLast4Owner = unambiguousLast4OwnerMap,
+                fallbackOwnerId = myDeviceId
+            )
+        }.maxOfOrNull { tx -> tx.amount }?.toFloat() ?: 0f
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0f)
 
@@ -575,6 +639,19 @@ class TransactionsViewModel @Inject constructor(
 
     fun deleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                    recordOwnerId = transaction.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                    partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                )
+            ) {
+                com.reddy.vittify.presentation.ui.util.ToastManager.show(
+                    "Partner has disabled deleting shared transactions",
+                    com.reddy.vittify.presentation.ui.util.ToastType.WARNING
+                )
+                return@launch
+            }
             _deletedTransaction.value = transaction
             transactionRepository.deleteTransaction(transaction, hardDelete = false)
         }
@@ -582,6 +659,19 @@ class TransactionsViewModel @Inject constructor(
 
     fun hardDeleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                    recordOwnerId = transaction.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                    partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                )
+            ) {
+                com.reddy.vittify.presentation.ui.util.ToastManager.show(
+                    "Partner has disabled deleting shared transactions",
+                    com.reddy.vittify.presentation.ui.util.ToastType.WARNING
+                )
+                return@launch
+            }
             transactionRepository.deleteTransaction(transaction, hardDelete = true)
         }
     }
@@ -615,7 +705,32 @@ class TransactionsViewModel @Inject constructor(
             val selectedIds = _listState.value.selectedKeys
             if (selectedIds.isEmpty()) return@launch
 
-            val transactionsToDelete = _uiState.value.transactions.filter { it.id in selectedIds }
+            val myId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerUserId()
+            val allowPartnerDelete = p2pPreferences.isPartnerAllowsDeleteData()
+            val selectedTxns = _uiState.value.transactions.filter { it.id in selectedIds }
+            val transactionsToDelete = selectedTxns.filter {
+                com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                    recordOwnerId = it.ownerId,
+                    myDeviceId = myId,
+                    partnerDeviceId = partnerId,
+                    partnerAllowsDeleteData = allowPartnerDelete
+                )
+            }
+            if (transactionsToDelete.isEmpty()) {
+                com.reddy.vittify.presentation.ui.util.ToastManager.show(
+                    "Partner has disabled deleting shared transactions",
+                    com.reddy.vittify.presentation.ui.util.ToastType.WARNING
+                )
+                _listState.update { it.exitSelection() }
+                return@launch
+            }
+            if (transactionsToDelete.size < selectedTxns.size) {
+                com.reddy.vittify.presentation.ui.util.ToastManager.show(
+                    "Skipped read-only partner transactions",
+                    com.reddy.vittify.presentation.ui.util.ToastType.INFO
+                )
+            }
             _deletedTransactions.value = transactionsToDelete
             transactionRepository.deleteTransactions(transactionsToDelete)
 
@@ -804,9 +919,12 @@ class TransactionsViewModel @Inject constructor(
     ): ComputedTransactionsSnapshot {
         val myDeviceId = p2pPreferences.getDeviceId()
         val accountOwnerMap = accountsMap.values.associate { it.id to it.ownerId }
-        val accountLast4OwnerMap = accountsMap.values
-            .filter { it.ownerId.isNotBlank() }
-            .associate { it.accountLast4 to it.ownerId }
+        val unambiguousLast4OwnerMap = accountsMap.values
+            .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+            .filter { (_, owners) -> owners.size == 1 }
+            .mapValues { (_, owners) -> owners.first() }
 
         val viewModeFiltered = sourceTransactions.filterByViewMode(
             coupleState.viewMode,
@@ -814,9 +932,14 @@ class TransactionsViewModel @Inject constructor(
             myDeviceId,
             coupleState.partnerDeviceId
         ) { tx ->
-            tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
-                ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
-                ?: tx.ownerId
+            com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                recordOwnerId = tx.ownerId,
+                accountId = tx.accountId ?: tx.fromAccountId,
+                accountLast4 = tx.fromAccount,
+                accountOwnerById = accountOwnerMap,
+                unambiguousLast4Owner = unambiguousLast4OwnerMap,
+                fallbackOwnerId = myDeviceId
+            )
         }
 
         val query = criteria.query
@@ -938,6 +1061,8 @@ class TransactionsViewModel @Inject constructor(
         var income = BigDecimal.ZERO
         var expenses = BigDecimal.ZERO
         var credit = BigDecimal.ZERO
+        var ccCredit = BigDecimal.ZERO
+        var nonCcCredit = BigDecimal.ZERO
         var transfer = BigDecimal.ZERO
         var investment = BigDecimal.ZERO
         for (tx in sorted) {
@@ -962,7 +1087,20 @@ class TransactionsViewModel @Inject constructor(
             when (tx.transactionType) {
                 TransactionType.INCOME -> income += baseAmount
                 TransactionType.EXPENSE -> expenses += baseAmount
-                TransactionType.CREDIT -> credit += baseAmount
+                TransactionType.CREDIT -> {
+                    credit += baseAmount
+                    val explicitId = tx.accountId?.ifBlank { null } ?: tx.fromAccountId?.ifBlank { null }
+                    val isCc = if (explicitId != null) {
+                        accountsMap[explicitId]?.isCreditCard == true
+                    } else {
+                        val last4 = tx.fromAccount?.trim()?.takeIf { it.isNotEmpty() }
+                        if (last4 != null) {
+                            val matches = accountsMap.values.filter { it.accountLast4.equals(last4, ignoreCase = true) }
+                            matches.isNotEmpty() && matches.all { it.isCreditCard }
+                        } else false
+                    }
+                    if (isCc) ccCredit += baseAmount else nonCcCredit += baseAmount
+                }
                 TransactionType.TRANSFER -> transfer += baseAmount
                 TransactionType.INVESTMENT -> investment += baseAmount
                 else -> Unit
@@ -974,7 +1112,7 @@ class TransactionsViewModel @Inject constructor(
             credit = credit,
             transfer = transfer,
             investment = investment,
-            netBalance = income - expenses,
+            netBalance = income + nonCcCredit - expenses - ccCredit - investment,
             transactionCount = sorted.size
         )
         val totalsStats = buildTransactionTotalsStats(
@@ -1099,8 +1237,17 @@ class TransactionsViewModel @Inject constructor(
     }
 
     fun getReportUrl(transaction: TransactionEntity): String {
-        val smsBody = transaction.smsBody ?: "Transaction: ${transaction.merchantName} - ${transaction.amount}"
-        val sender = transaction.smsSender ?: "Unknown Sender"
+        val isLocal = com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+            ownerId = transaction.ownerId,
+            myDeviceId = p2pPreferences.getDeviceId(),
+            partnerDeviceId = p2pPreferences.getPartnerUserId()
+        )
+        val smsBody = if (isLocal) {
+            transaction.smsBody ?: "Transaction: ${transaction.merchantName} - ${transaction.amount}"
+        } else {
+            "[Partner transaction — raw SMS omitted for privacy]"
+        }
+        val sender = if (isLocal) transaction.smsSender ?: "Unknown Sender" else "[Redacted]"
         val bank = transaction.accountId?.let { accountsMap.value[it]?.bankName } ?: "Manual"
 
         val issueTitle = "[Parsing Issue] ${transaction.merchantName} - ${transaction.amount}"

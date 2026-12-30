@@ -1,12 +1,20 @@
 package com.reddy.vittify.presentation.ui.features.globalsearch
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.preferences.GlobalSearchPreferences
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
+import com.reddy.vittify.data.sync.model.resolveRecordOwnerId
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -29,10 +37,16 @@ import kotlinx.coroutines.launch
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class GlobalSearchViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val transactionRepository: TransactionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val userPreferencesRepository: UserPreferencesRepository
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val p2pPreferences: P2pSyncPreferencesRepository
 ) : ViewModel() {
+
+    private val accountPrefs by lazy {
+        context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+    }
 
     val preferences: StateFlow<GlobalSearchPreferences> =
         userPreferencesRepository.globalSearchPreferences
@@ -55,8 +69,10 @@ class GlobalSearchViewModel @Inject constructor(
     private val instantResultsFlow = combine(
         _searchQuery,
         preferences,
-        allAccounts
-    ) { query, prefs, accounts ->
+        allAccounts,
+        p2pPreferences.coupleViewState,
+        p2pPreferences.partnerAllowsSeeBalancesFlow
+    ) { query, prefs, accounts, coupleState, partnerAllowsSeeBalances ->
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
             GlobalSearchUiState(
@@ -66,15 +82,35 @@ class GlobalSearchViewModel @Inject constructor(
                 results = GlobalSearchGroupedResults()
             )
         } else {
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = coupleState.partnerDeviceId
+            val hiddenKeys = accountPrefs.getStringSet("hidden_accounts", emptySet()).orEmpty()
+            val visibleAccounts = accounts
+                .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { it.ownerId }
+                .filter { acc ->
+                    if (!partnerAllowsSeeBalances && isPartnerOwnerRecord(acc.ownerId, myDeviceId, partnerId)) {
+                        return@filter false
+                    }
+                    acc.id !in hiddenKeys && "${acc.bankName}_${acc.accountLast4}" !in hiddenKeys
+                }
             val matchingAccounts = if (prefs.includeAccounts) {
-                accounts.asSequence()
+                visibleAccounts.asSequence()
                     .filter { account ->
                         account.bankName.contains(trimmed, ignoreCase = true) ||
                             (account.accountName?.contains(trimmed, ignoreCase = true) == true) ||
                             account.accountLast4.contains(trimmed)
                     }
                     .take(prefs.resultsPerType)
-                    .map(GlobalSearchAccountUiItem::fromEntity)
+                    .map { acc ->
+                        val ownerLabel = if (coupleState.coupleEnabled && coupleState.viewMode != ViewMode.PERSONAL) {
+                            if (isPartnerOwnerRecord(acc.ownerId, myDeviceId, partnerId)) {
+                                coupleState.partnerName ?: "Partner"
+                            } else {
+                                "Me"
+                            }
+                        } else null
+                        GlobalSearchAccountUiItem.fromEntity(acc, ownerLabel)
+                    }
                     .toImmutableList()
             } else {
                 persistentListOf()
@@ -123,22 +159,59 @@ class GlobalSearchViewModel @Inject constructor(
 
     private val transactionSearchFlow = combine(
         _searchQuery.debounce(150).distinctUntilChanged(),
-        preferences
-    ) { query, prefs -> query.trim() to prefs }
-        .flatMapLatest { (trimmed, prefs) ->
+        preferences,
+        allAccounts,
+        p2pPreferences.coupleViewState
+    ) { query, prefs, accounts, coupleState ->
+        SearchTxInput(query.trim(), prefs, accounts, coupleState)
+    }
+        .flatMapLatest { input ->
             flow {
-                if (trimmed.isEmpty() || !prefs.includeTransactions) {
+                if (input.trimmed.isEmpty() || !input.prefs.includeTransactions) {
                     emit(persistentListOf())
                 } else {
+                    val myDeviceId = p2pPreferences.getDeviceId()
+                    val partnerId = input.coupleState.partnerDeviceId
+                    val accountOwnerById = input.accounts.associate { it.id to it.ownerId }
+                    val unambiguousLast4Owner = input.accounts
+                        .filter { it.accountLast4.isNotBlank() }
+                        .groupBy { it.accountLast4 }
+                        .mapNotNull { (last4, list) ->
+                            val owners = list.map { it.ownerId }.filter { it.isNotBlank() }.distinct()
+                            if (owners.size == 1) last4 to owners.first() else null
+                        }
+                        .toMap()
+
                     val transactions = transactionRepository.searchTransactionsForGlobal(
-                        query = trimmed,
-                        limit = prefs.resultsPerType
-                    )
+                        query = input.trimmed,
+                        limit = (input.prefs.resultsPerType * 3).coerceAtLeast(30)
+                    ).filterByViewMode(
+                        input.coupleState.viewMode,
+                        input.coupleState.coupleEnabled,
+                        myDeviceId,
+                        partnerId
+                    ) { tx ->
+                        resolveRecordOwnerId(
+                            recordOwnerId = tx.ownerId,
+                            accountId = tx.fromAccountId ?: tx.toAccountId,
+                            accountLast4 = tx.fromAccount ?: tx.toAccount,
+                            accountOwnerById = accountOwnerById,
+                            unambiguousLast4Owner = unambiguousLast4Owner,
+                            fallbackOwnerId = myDeviceId
+                        )
+                    }.take(input.prefs.resultsPerType)
                     emit(transactions.map(GlobalSearchTransactionUiItem::fromEntity).toImmutableList())
                 }
             }
         }
         .flowOn(Dispatchers.Default)
+
+    private data class SearchTxInput(
+        val trimmed: String,
+        val prefs: GlobalSearchPreferences,
+        val accounts: List<com.reddy.vittify.data.database.entity.AccountBalanceEntity>,
+        val coupleState: com.reddy.vittify.data.sync.model.CoupleViewState
+    )
 
     val uiState: StateFlow<GlobalSearchUiState> = combine(
         instantResultsFlow,

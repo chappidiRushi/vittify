@@ -738,7 +738,8 @@ class OnBoardingViewModel @Inject constructor(
         val state = _uiState.value
         val shouldDiscover = isPartnerStepVisible &&
             hasPartnerNearbyPermissions &&
-            !state.isPartnerPaired
+            !state.isPartnerPaired &&
+            !p2pPreferences.isScannerDevice()
 
         if (shouldDiscover) {
             syncEngine.startPairingDiscovery()
@@ -916,7 +917,9 @@ class OnBoardingViewModel @Inject constructor(
 
     fun finishOnboarding() {
         viewModelScope.launch {
-            syncEngine.stopPairingDiscovery()
+            if (syncEngine.isPairingDiscoveryActive.value) {
+                syncEngine.stopPairingDiscovery()
+            }
             if (!_uiState.value.isPartnerPaired && !p2pPreferences.isCoupleTrackingEnabled()) {
                 p2pPreferences.setSyncEnabled(false)
             }

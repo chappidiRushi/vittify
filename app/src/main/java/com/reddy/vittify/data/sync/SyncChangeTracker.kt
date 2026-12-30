@@ -24,6 +24,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,6 +40,7 @@ class SyncChangeTracker @Inject constructor(
     }
 
     private val scope = CoroutineScope(Dispatchers.IO)
+    private val trackMutex = Mutex()
     private val _liveChangesFlow = MutableSharedFlow<SyncChangeEntity>(extraBufferCapacity = 64)
     val liveChangesFlow: SharedFlow<SyncChangeEntity> = _liveChangesFlow.asSharedFlow()
 
@@ -126,24 +129,27 @@ class SyncChangeTracker @Inject constructor(
     private fun trackChange(entityType: String, entityId: String, operation: String, entityObject: Any) {
         if (!p2pPreferences.isSyncEnabled()) return
 
+        val snapshotOriginDeviceId = p2pPreferences.getDeviceId()
+        val snapshotJson = serializer.toJson(entityObject)
+        val snapshotTimestamp = System.currentTimeMillis()
         scope.launch {
-            try {
-                val originDeviceId = p2pPreferences.getDeviceId()
-                val payloadJson = serializer.toJson(entityObject)
-                val change = SyncChangeEntity(
-                    entityType = entityType,
-                    entityId = entityId,
-                    operation = operation,
-                    payloadJson = payloadJson,
-                    timestamp = System.currentTimeMillis(),
-                    originDeviceId = originDeviceId,
-                    isSynced = false
-                )
-                val rowId = syncChangeDao.insertChange(change)
-                val savedChange = change.copy(id = rowId)
-                _liveChangesFlow.tryEmit(savedChange)
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to track $operation on $entityType:$entityId", e)
+            trackMutex.withLock {
+                try {
+                    val change = SyncChangeEntity(
+                        entityType = entityType,
+                        entityId = entityId,
+                        operation = operation,
+                        payloadJson = snapshotJson,
+                        timestamp = snapshotTimestamp,
+                        originDeviceId = snapshotOriginDeviceId,
+                        isSynced = false
+                    )
+                    val rowId = syncChangeDao.insertChange(change)
+                    val savedChange = change.copy(id = rowId)
+                    _liveChangesFlow.tryEmit(savedChange)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to track $operation on $entityType:$entityId", e)
+                }
             }
         }
     }

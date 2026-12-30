@@ -6,20 +6,26 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.reddy.vittify.data.currency.CurrencyConversionService
+import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.LedgerDirection
 import com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity
 import com.reddy.vittify.data.database.entity.TagEntity
 import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
+import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.data.repository.PersonBalanceSummary
 import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.canDeleteOwnerRecord
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
 import com.reddy.vittify.data.sync.model.coupleViewState
 import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.resolveRecordOwnerId
 import com.reddy.vittify.domain.model.ScopeMatcher
 import com.reddy.vittify.utils.ImageUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -74,6 +80,7 @@ class TagsViewModel @Inject constructor(
     private val tagRepository: TagRepository,
     private val personLedgerRepository: PersonLedgerRepository,
     private val transactionRepository: TransactionRepository,
+    private val accountBalanceRepository: AccountBalanceRepository,
     private val currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
     private val p2pPreferences: P2pSyncPreferencesRepository
@@ -89,16 +96,21 @@ class TagsViewModel @Inject constructor(
         tagRepository.observeTagMaps(),
         transactionRepository.getAllTransactions(),
         personLedgerRepository.getAllEntries(),
-        currencyRepository.effectiveBaseCurrencyCode,
-        combine(p2pPreferences.coupleViewState, currencyConversionService.rateChangeTrigger) { c, _ -> c }
-    ) { tagMaps, allTxns, ledgerEntries, baseCurrency, coupleState ->
-        RawTagInputs(tagMaps, allTxns, ledgerEntries, baseCurrency, coupleState)
+        accountBalanceRepository.getAllLatestBalances(),
+        combine(
+            currencyRepository.effectiveBaseCurrencyCode,
+            p2pPreferences.coupleViewState,
+            currencyConversionService.rateChangeTrigger
+        ) { baseCurrency, coupleState, _ -> baseCurrency to coupleState }
+    ) { tagMaps, allTxns, ledgerEntries, accounts, (baseCurrency, coupleState) ->
+        RawTagInputs(tagMaps, allTxns, ledgerEntries, accounts, baseCurrency, coupleState)
     }
 
     private data class RawTagInputs(
         val tagMaps: com.reddy.vittify.data.repository.TransactionTagMaps,
         val allTxns: List<TransactionEntity>,
         val ledgerEntries: List<PersonLedgerEntryEntity>,
+        val accounts: List<AccountBalanceEntity>,
         val baseCurrency: String,
         val coupleState: com.reddy.vittify.data.sync.model.CoupleViewState
     )
@@ -111,32 +123,85 @@ class TagsViewModel @Inject constructor(
         combine(_deleteWarning, _errorMessage) { d, e -> d to e }
     ) { raw, tab, showArchived, selectedPersonId, (delPair, err) ->
         val myDeviceId = p2pPreferences.getDeviceId()
-        val visibleTags = raw.tagMaps.tagsById.values.toList().filterByViewMode(
-            raw.coupleState.viewMode,
-            raw.coupleState.coupleEnabled,
-            myDeviceId,
-            raw.coupleState.partnerDeviceId
-        ) { it.ownerId }
+        val partnerId = raw.coupleState.partnerDeviceId
+        val accountOwnerById = raw.accounts.associate { it.id to it.ownerId }
+        val unambiguousLast4Owner = raw.accounts
+            .filter { it.accountLast4.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapNotNull { (last4, list) ->
+                val owners = list.map { it.ownerId }.filter { it.isNotBlank() }.distinct()
+                if (owners.size == 1) last4 to owners.first() else null
+            }
+            .toMap()
 
-        val visibleTxns = raw.allTxns.filterByViewMode(
-            raw.coupleState.viewMode,
-            raw.coupleState.coupleEnabled,
-            myDeviceId,
-            raw.coupleState.partnerDeviceId
-        ) { it.ownerId }.filter { !it.isDeleted }
-
-        val settlementIds = raw.ledgerEntries
-            .filter { it.transactionId != null && (it.direction == LedgerDirection.SETTLEMENT_RECEIVED || it.direction == LedgerDirection.SETTLEMENT_PAID) }
-            .mapNotNull { it.transactionId }
+        val ccAccountIds = raw.accounts.filter { it.isCreditCard }.map { it.id }.toSet()
+        val ccLast4Keys = raw.accounts.filter { it.isCreditCard && it.accountLast4.isNotBlank() }
+            .map { "${it.accountLast4}|${isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)}" }
             .toSet()
+
+        val visibleTxns = raw.allTxns.filter { !it.isDeleted }.filterByViewMode(
+            raw.coupleState.viewMode,
+            raw.coupleState.coupleEnabled,
+            myDeviceId,
+            partnerId
+        ) { tx ->
+            resolveRecordOwnerId(
+                recordOwnerId = tx.ownerId,
+                accountId = tx.fromAccountId ?: tx.toAccountId,
+                accountLast4 = tx.fromAccount ?: tx.toAccount,
+                accountOwnerById = accountOwnerById,
+                unambiguousLast4Owner = unambiguousLast4Owner,
+                fallbackOwnerId = myDeviceId
+            )
+        }
+        val visibleTxIds = visibleTxns.map { it.id }.toSet()
+        val txOwnerById = visibleTxns.associateBy { it.id }
+
+        val visibleLedgerEntries = raw.ledgerEntries.filterByViewMode(
+            raw.coupleState.viewMode,
+            raw.coupleState.coupleEnabled,
+            myDeviceId,
+            partnerId
+        ) { entry ->
+            val linkedTx = entry.transactionId?.let { txOwnerById[it] }
+            linkedTx?.let {
+                resolveRecordOwnerId(
+                    recordOwnerId = entry.ownerId.ifBlank { it.ownerId },
+                    accountId = it.fromAccountId ?: it.toAccountId,
+                    accountLast4 = it.fromAccount ?: it.toAccount,
+                    accountOwnerById = accountOwnerById,
+                    unambiguousLast4Owner = unambiguousLast4Owner,
+                    fallbackOwnerId = myDeviceId
+                )
+            } ?: entry.ownerId
+        }
 
         val itemsByTx = visibleTxns.associate { tx ->
             tx.id to transactionRepository.getItemsForTransactionSync(tx.id)
         }
+        val referencedTagIds = buildSet {
+            visibleTxns.forEach { tx -> addAll(raw.tagMaps.txTagIds[tx.id].orEmpty()) }
+            itemsByTx.values.flatten().forEach { item -> addAll(raw.tagMaps.itemTagIds[item.id].orEmpty()) }
+            visibleLedgerEntries.forEach { add(it.personTagId) }
+        }
+        val visibleTags = raw.tagMaps.tagsById.values.toList().filter { tag ->
+            val matchesMode = listOf(tag).filterByViewMode(
+                raw.coupleState.viewMode,
+                raw.coupleState.coupleEnabled,
+                myDeviceId,
+                partnerId
+            ) { it.ownerId }.isNotEmpty()
+            matchesMode || tag.id in referencedTagIds
+        }
+
+        val settlementIds = visibleLedgerEntries
+            .filter { it.transactionId != null && (it.direction == LedgerDirection.SETTLEMENT_RECEIVED || it.direction == LedgerDirection.SETTLEMENT_PAID) }
+            .mapNotNull { it.transactionId }
+            .toSet()
 
         val balances = personLedgerRepository.computeBalancesByPerson(
             tags = visibleTags,
-            entries = raw.ledgerEntries,
+            entries = visibleLedgerEntries,
             displayCurrency = raw.baseCurrency
         )
 
@@ -147,7 +212,11 @@ class TagsViewModel @Inject constructor(
                 var txCount = 0
                 for (tx in visibleTxns) {
                     if (tx.id in settlementIds) continue
-                    if (tx.transactionType != TransactionType.EXPENSE && tx.transactionType != TransactionType.CREDIT) continue
+                    val isCreditCardCharge = tx.transactionType == TransactionType.CREDIT && (
+                        tx.fromAccountId in ccAccountIds ||
+                            "${tx.fromAccount.orEmpty()}|${isLocalOwnerRecord(tx.ownerId, myDeviceId, partnerId)}" in ccLast4Keys
+                        )
+                    if (tx.transactionType != TransactionType.EXPENSE && !isCreditCardCharge) continue
                     val items = itemsByTx[tx.id].orEmpty()
                     val txTags = raw.tagMaps.txTagIds[tx.id].orEmpty()
                     val attr = ScopeMatcher.amountForTag(
@@ -190,7 +259,7 @@ class TagsViewModel @Inject constructor(
             people = people,
             tags = tags,
             allTags = visibleTags.toImmutableList(),
-            allLedgerEntriesByPerson = raw.ledgerEntries.groupBy { it.personTagId }.toImmutableMap(),
+            allLedgerEntriesByPerson = visibleLedgerEntries.groupBy { it.personTagId }.toImmutableMap(),
             selectedPersonId = selectedPersonId,
             pendingDeleteTag = delPair.first,
             deleteWarningBudgets = delPair.second,
@@ -250,6 +319,10 @@ class TagsViewModel @Inject constructor(
         onSuccess: () -> Unit = {}
     ) {
         viewModelScope.launch {
+            if (!canEditOwnerRecord(tag.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId(), p2pPreferences.partnerAllowsEditData())) {
+                _errorMessage.value = "Read-only: partner editing is disabled"
+                return@launch
+            }
             val resolvedIconName = if (tag.type == TagType.PERSON && newIconName.isNotBlank()) {
                 persistPersonAvatarUri(newIconName)
             } else {
@@ -271,12 +344,21 @@ class TagsViewModel @Inject constructor(
 
     fun setArchived(tagId: Long, archived: Boolean) {
         viewModelScope.launch {
+            val tag = tagRepository.getTagById(tagId)
+            if (tag != null && !canEditOwnerRecord(tag.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId(), p2pPreferences.partnerAllowsEditData())) {
+                _errorMessage.value = "Read-only: partner editing is disabled"
+                return@launch
+            }
             tagRepository.setArchived(tagId, archived)
         }
     }
 
     fun requestDeleteTag(tag: TagEntity) {
         viewModelScope.launch {
+            if (!canDeleteOwnerRecord(tag.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId(), p2pPreferences.partnerAllowsDeleteData())) {
+                _errorMessage.value = "Read-only: partner deletion is disabled"
+                return@launch
+            }
             val budgets = tagRepository.getBudgetNamesUsingTag(tag.id)
             _deleteWarning.value = tag to budgets
         }
@@ -289,6 +371,11 @@ class TagsViewModel @Inject constructor(
     fun confirmDeleteTag() {
         val target = _deleteWarning.value.first ?: return
         viewModelScope.launch {
+            if (!canDeleteOwnerRecord(target.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId(), p2pPreferences.partnerAllowsDeleteData())) {
+                _errorMessage.value = "Read-only: partner deletion is disabled"
+                _deleteWarning.value = null to emptyList()
+                return@launch
+            }
             tagRepository.deleteTag(target.id)
             if (_selectedPersonId.value == target.id) {
                 _selectedPersonId.value = null
@@ -311,6 +398,11 @@ class TagsViewModel @Inject constructor(
             return
         }
         viewModelScope.launch {
+            val tag = tagRepository.getTagById(personTagId)
+            if (tag != null && !canEditOwnerRecord(tag.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId(), p2pPreferences.partnerAllowsEditData())) {
+                _errorMessage.value = "Read-only: partner editing is disabled"
+                return@launch
+            }
             personLedgerRepository.addEntry(
                 personTagId = personTagId,
                 direction = direction,
@@ -326,6 +418,11 @@ class TagsViewModel @Inject constructor(
 
     fun deleteLedgerEntry(entryId: Long) {
         viewModelScope.launch {
+            val existing = personLedgerRepository.getAllEntriesSync().find { it.id == entryId }
+            if (existing != null && !canDeleteOwnerRecord(existing.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId(), p2pPreferences.partnerAllowsDeleteData())) {
+                _errorMessage.value = "Read-only: partner deletion is disabled"
+                return@launch
+            }
             personLedgerRepository.deleteEntry(entryId)
         }
     }

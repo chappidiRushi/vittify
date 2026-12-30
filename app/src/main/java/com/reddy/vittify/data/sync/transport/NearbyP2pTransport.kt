@@ -85,6 +85,7 @@ class NearbyP2pTransport @Inject constructor(
 
     private val discoveredEndpointsMap = ConcurrentHashMap<String, DiscoveredNearbyDevice>()
     private val pairingEndpointMeta = ConcurrentHashMap<String, Pair<String, String>>()
+    private val pendingAckPairingCompletions = ConcurrentHashMap<Long, NearbyPairingResult>()
     private var isDiscoveryMode = false
     private var discoveryDeviceId: String? = null
     private var discoveryDeviceName: String? = null
@@ -220,19 +221,23 @@ class NearbyP2pTransport @Inject constructor(
                         isAck = true
                     )
                     val ackBytes = serializer.toJson(ack).toByteArray(Charsets.UTF_8)
-                    connectionsClient.sendPayload(endpointId, Payload.fromBytes(ackBytes))
-                        .addOnCompleteListener {
-                            acceptedIncomingEndpointId = null
-                            _incomingPairRequest.value = null
-                            _pairingCompleted.tryEmit(
-                                NearbyPairingResult(
-                                    clusterId = transfer.clusterId,
-                                    secretKeyBase64 = transfer.secretKeyBase64,
-                                    partnerDeviceId = partnerId,
-                                    partnerDeviceName = partnerName,
-                                    isAccepter = true
-                                )
-                            )
+                    val ackPayload = Payload.fromBytes(ackBytes)
+                    val completion = NearbyPairingResult(
+                        clusterId = transfer.clusterId,
+                        secretKeyBase64 = transfer.secretKeyBase64,
+                        partnerDeviceId = partnerId,
+                        partnerDeviceName = partnerName,
+                        isAccepter = true
+                    )
+                    pendingAckPairingCompletions[ackPayload.id] = completion
+                    connectionsClient.sendPayload(endpointId, ackPayload)
+                        .addOnFailureListener { e ->
+                            Log.w(TAG, "Failed sending pairing ACK payload, emitting completion locally", e)
+                            if (pendingAckPairingCompletions.remove(ackPayload.id) != null) {
+                                acceptedIncomingEndpointId = null
+                                _incomingPairRequest.value = null
+                                _pairingCompleted.tryEmit(completion)
+                            }
                         }
                 } else {
                     clearPendingOutgoing()
@@ -252,7 +257,19 @@ class NearbyP2pTransport @Inject constructor(
             }
         }
 
-        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) = Unit
+        override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {
+            if (update.status == PayloadTransferUpdate.Status.SUCCESS ||
+                update.status == PayloadTransferUpdate.Status.FAILURE ||
+                update.status == PayloadTransferUpdate.Status.CANCELED
+            ) {
+                val pending = pendingAckPairingCompletions.remove(update.payloadId)
+                if (pending != null) {
+                    acceptedIncomingEndpointId = null
+                    _incomingPairRequest.value = null
+                    _pairingCompleted.tryEmit(pending)
+                }
+            }
+        }
     }
 
     private val pairingConnectionCallback = object : ConnectionLifecycleCallback() {
@@ -413,19 +430,24 @@ class NearbyP2pTransport @Inject constructor(
     }
 
     private fun stopPairingDiscoveryInternal(clearDiscoveryState: Boolean) {
-        if (!isDiscoveryMode && !clearDiscoveryState) return
+        val wasInDiscoveryMode = isDiscoveryMode
         isDiscoveryMode = false
         _isPairingDiscoveryActive.value = false
-        try {
-            connectionsClient.stopAdvertising()
-            connectionsClient.stopDiscovery()
-            connectionsClient.stopAllEndpoints()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error stopping pairing discovery", e)
+        // Only tear down ConnectionsClient endpoints if pairing discovery was actually running, or if no
+        // cluster sync session is active; otherwise calling this after pairing/onboarding kills active sync.
+        if (wasInDiscoveryMode || (!isRunning && activeClusterId == null && connectedEndpoints.isEmpty())) {
+            try {
+                connectionsClient.stopAdvertising()
+                connectionsClient.stopDiscovery()
+                connectionsClient.stopAllEndpoints()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error stopping pairing discovery", e)
+            }
         }
         if (clearDiscoveryState) {
             discoveredEndpointsMap.clear()
             pairingEndpointMeta.clear()
+            pendingAckPairingCompletions.clear()
             _discoveredPairingPeers.value = emptyList()
             _incomingPairRequest.value = null
             clearPendingOutgoing()

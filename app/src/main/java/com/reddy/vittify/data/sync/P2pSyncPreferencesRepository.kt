@@ -417,6 +417,11 @@ class P2pSyncPreferencesRepository @Inject constructor(
     fun isPartnerAllowsDeleteData(): Boolean = prefs.getBoolean(KEY_PARTNER_ALLOWS_DELETE_DATA, true)
     fun isPartnerAllowsSeeBalances(): Boolean = prefs.getBoolean(KEY_PARTNER_ALLOWS_SEE_BALANCES, true)
 
+    fun getPartnerDeviceId(): String? = getPartnerUserId()
+    fun partnerAllowsEditData(): Boolean = isPartnerAllowsEditData()
+    fun partnerAllowsDeleteData(): Boolean = isPartnerAllowsDeleteData()
+    fun partnerAllowsSeeBalances(): Boolean = isPartnerAllowsSeeBalances()
+
     fun setPartnerPermissions(
         shareData: Boolean,
         canEdit: Boolean,

@@ -17,6 +17,12 @@ import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.pdf.TransactionPdfGenerator
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
+import com.reddy.vittify.data.sync.model.resolveRecordOwnerId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -30,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,7 +47,8 @@ class PdfReportViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val accountBalanceRepository: AccountBalanceRepository,
     private val transactionRepository: TransactionRepository,
-    private val pdfGenerator: TransactionPdfGenerator
+    private val pdfGenerator: TransactionPdfGenerator,
+    private val p2pPreferences: P2pSyncPreferencesRepository
 ) : ViewModel() {
 
     companion object {
@@ -55,13 +64,32 @@ class PdfReportViewModel @Inject constructor(
 
     private fun loadAccounts() {
         viewModelScope.launch(Dispatchers.IO) {
-            val accounts = accountBalanceRepository.getAllLatestBalances().first()
-            val allKeys = accounts.map { it.accountKey() }.toImmutableSet()
-            _uiState.update {
-                it.copy(
-                    accounts = accounts.toImmutableList(),
-                    selectedAccountKeys = allKeys
-                )
+            combine(
+                accountBalanceRepository.getAllLatestBalances(),
+                p2pPreferences.coupleViewState,
+                p2pPreferences.partnerAllowsSeeBalancesFlow
+            ) { allAccounts, coupleState, partnerAllowsSeeBalances ->
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = coupleState.partnerDeviceId
+                allAccounts
+                    .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { it.ownerId }
+                    .filter { acc ->
+                        partnerAllowsSeeBalances || !isPartnerOwnerRecord(acc.ownerId, myDeviceId, partnerId)
+                    }
+            }.collectLatest { visibleAccounts ->
+                val visibleKeys = visibleAccounts.map { it.accountKey() }.toSet()
+                _uiState.update { state ->
+                    val preservedSelection = if (state.accounts.isEmpty() && state.selectedAccountKeys.isEmpty()) {
+                        visibleKeys
+                    } else {
+                        val intersection = state.selectedAccountKeys.filter { it in visibleKeys }.toSet()
+                        if (intersection.isNotEmpty() || state.accounts.isNotEmpty()) intersection else visibleKeys
+                    }
+                    state.copy(
+                        accounts = visibleAccounts.toImmutableList(),
+                        selectedAccountKeys = preservedSelection.toImmutableSet()
+                    )
+                }
             }
         }
     }
@@ -147,19 +175,98 @@ class PdfReportViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val (startDate, endDate) = state.resolvedDateRange()
-                val selectedAccounts = state.accounts.filter { it.accountKey() in state.selectedAccountKeys }
+                val coupleState = p2pPreferences.coupleViewState.first()
+                val partnerAllowsSeeBalances = p2pPreferences.partnerAllowsSeeBalancesFlow.first()
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = coupleState.partnerDeviceId
+
+                val allLatestAccounts = accountBalanceRepository.getAllLatestBalances().first()
+                val accountOwnerById = allLatestAccounts.associate { it.id to it.ownerId }
+                val unambiguousLast4Owner = allLatestAccounts
+                    .filter { it.accountLast4.isNotBlank() }
+                    .groupBy { it.accountLast4 }
+                    .mapNotNull { (last4, list) ->
+                        val owners = list.map { it.ownerId }.filter { it.isNotBlank() }.distinct()
+                        if (owners.size == 1) last4 to owners.first() else null
+                    }
+                    .toMap()
+
+                val selectedAccounts = state.accounts
+                    .filter { it.accountKey() in state.selectedAccountKeys }
+                    .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { it.ownerId }
+                    .filter { acc ->
+                        partnerAllowsSeeBalances || !isPartnerOwnerRecord(acc.ownerId, myDeviceId, partnerId)
+                    }
+                if (selectedAccounts.isEmpty()) {
+                    _uiState.update { it.copy(isGenerating = false, errorMessage = "No visible accounts selected for current mode.") }
+                    return@launch
+                }
+
                 val selectedIds = selectedAccounts.map { it.id }.toSet()
-                val selectedLast4s = selectedAccounts.map { it.accountLast4 }.toSet()
+                val selectedLast4OwnerKeys = selectedAccounts
+                    .filter { it.accountLast4.isNotBlank() }
+                    .map { "${it.accountLast4}|${isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)}" }
+                    .toSet()
+                val ccAccountIds = allLatestAccounts.filter { it.isCreditCard }.map { it.id }.toSet()
+                val ccLast4Keys = allLatestAccounts
+                    .filter { it.isCreditCard && it.accountLast4.isNotBlank() }
+                    .map { "${it.accountLast4}|${isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)}" }
+                    .toSet()
 
                 val allTx = transactionRepository.getTransactionsBetweenDates(startDate, endDate).first()
+                    .filter { !it.isDeleted && !it.transactionType.isBalanceMarker() }
+                    .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { tx ->
+                        resolveRecordOwnerId(
+                            recordOwnerId = tx.ownerId,
+                            accountId = tx.fromAccountId ?: tx.toAccountId,
+                            accountLast4 = tx.fromAccount ?: tx.toAccount,
+                            accountOwnerById = accountOwnerById,
+                            unambiguousLast4Owner = unambiguousLast4Owner,
+                            fallbackOwnerId = myDeviceId
+                        )
+                    }
+
                 val filteredTx = allTx.filter { tx ->
-                    val belongsToSelected = (tx.accountId != null && tx.accountId in selectedIds) ||
-                        (tx.transactionType == TransactionType.TRANSFER &&
-                            (tx.fromAccount in selectedLast4s || tx.toAccount in selectedLast4s)) ||
-                        tx.accountId == null
-                    belongsToSelected &&
-                        !tx.transactionType.isBalanceMarker() &&
-                        state.transactionTypeFilter.matches(tx.transactionType)
+                    val resolvedOwner = resolveRecordOwnerId(
+                        recordOwnerId = tx.ownerId,
+                        accountId = tx.fromAccountId ?: tx.toAccountId,
+                        accountLast4 = tx.fromAccount ?: tx.toAccount,
+                        accountOwnerById = accountOwnerById,
+                        unambiguousLast4Owner = unambiguousLast4Owner,
+                        fallbackOwnerId = myDeviceId
+                    )
+                    val isLocal = isLocalOwnerRecord(resolvedOwner, myDeviceId, partnerId)
+                    val belongsToSelected = when (tx.transactionType) {
+                        TransactionType.TRANSFER -> {
+                            (tx.fromAccountId != null && tx.fromAccountId in selectedIds) ||
+                                (tx.toAccountId != null && tx.toAccountId in selectedIds) ||
+                                ((tx.fromAccountId == null && tx.toAccountId == null) && (
+                                    "${tx.fromAccount.orEmpty()}|$isLocal" in selectedLast4OwnerKeys ||
+                                        "${tx.toAccount.orEmpty()}|$isLocal" in selectedLast4OwnerKeys
+                                    ))
+                        }
+                        else -> {
+                            (tx.accountId != null && tx.accountId in selectedIds) ||
+                                (tx.fromAccountId != null && tx.fromAccountId in selectedIds) ||
+                                (tx.accountId == null && tx.fromAccountId == null && tx.fromAccount.isNullOrBlank())
+                        }
+                    }
+                    if (!belongsToSelected) return@filter false
+
+                    val isCreditCardTx = tx.accountId in ccAccountIds ||
+                        tx.fromAccountId in ccAccountIds ||
+                        "${tx.fromAccount.orEmpty()}|$isLocal" in ccLast4Keys
+                    when (state.transactionTypeFilter) {
+                        PdfTransactionTypeFilter.ALL -> true
+                        PdfTransactionTypeFilter.EXPENSES ->
+                            tx.transactionType == TransactionType.EXPENSE ||
+                                (tx.transactionType == TransactionType.CREDIT && isCreditCardTx)
+                        PdfTransactionTypeFilter.INCOME ->
+                            tx.transactionType == TransactionType.INCOME ||
+                                (tx.transactionType == TransactionType.CREDIT && !isCreditCardTx)
+                        PdfTransactionTypeFilter.TRANSFERS -> tx.transactionType == TransactionType.TRANSFER
+                        PdfTransactionTypeFilter.INVESTMENTS -> tx.transactionType == TransactionType.INVESTMENT
+                    }
                 }
 
                 val outputDir = File(context.cacheDir, "pdf_reports").also { it.mkdirs() }

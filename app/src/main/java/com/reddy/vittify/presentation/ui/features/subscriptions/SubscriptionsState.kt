@@ -16,5 +16,8 @@ data class SubscriptionsUiState(
     val isCoupleTrackingEnabled: Boolean = false,
     val activeViewMode: com.reddy.vittify.data.sync.ViewMode = com.reddy.vittify.data.sync.ViewMode.PERSONAL,
     val partnerName: String? = null,
-    val myDeviceId: String = ""
+    val partnerDeviceId: String? = null,
+    val myDeviceId: String = "",
+    val canEditPartnerData: Boolean = false,
+    val errorMessage: String? = null
 )

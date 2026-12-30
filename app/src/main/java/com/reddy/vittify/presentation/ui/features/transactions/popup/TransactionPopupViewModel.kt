@@ -105,8 +105,25 @@ class TransactionPopupViewModel @Inject constructor(
     private val personLedgerRepository: PersonLedgerRepository
 ) : ViewModel() {
 
-    val allTags: StateFlow<List<TagEntity>> = tagRepository.getAllTags()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val _uiState = MutableStateFlow(TransactionPopupUiState())
+    val uiState: StateFlow<TransactionPopupUiState> = _uiState.asStateFlow()
+
+    private val activeOwnerIdFlow = _uiState
+        .map { it.originalTransaction?.ownerId ?: "" }
+        .distinctUntilChanged()
+
+    val allTags: StateFlow<List<TagEntity>> = combine(
+        tagRepository.getAllTags(),
+        activeOwnerIdFlow
+    ) { tags, txnOwnerId ->
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val isPartnerTxn = com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(txnOwnerId, myDeviceId, partnerId)
+        tags.filter { tag ->
+            if (isPartnerTxn) tag.ownerId == txnOwnerId
+            else com.reddy.vittify.data.sync.model.isLocalOwnerRecord(tag.ownerId, myDeviceId, partnerId)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     companion object {
         const val EXTRA_TRANSACTION_ID = "extra_transaction_id"
@@ -116,9 +133,6 @@ class TransactionPopupViewModel @Inject constructor(
     private val pendingQueue = ArrayDeque<Long>()
     private var completedCount = 0
     private var currentActiveId: Long? = null
-
-    private val _uiState = MutableStateFlow(TransactionPopupUiState())
-    val uiState: StateFlow<TransactionPopupUiState> = _uiState.asStateFlow()
 
     val categories: StateFlow<List<CategoryEntity>> = _uiState
         .map { state -> CategoryType.fromTransactionType(state.transactionType) }
@@ -159,10 +173,6 @@ class TransactionPopupViewModel @Inject constructor(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val activeOwnerIdFlow = _uiState
-        .map { it.originalTransaction?.ownerId ?: "" }
-        .distinctUntilChanged()
-
     val availableAccounts: StateFlow<List<AccountBalanceEntity>> = combine(
         accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
         userPreferencesRepository.preserveAccountOrder.distinctUntilChanged(),
@@ -175,11 +185,12 @@ class TransactionPopupViewModel @Inject constructor(
         val filtered = balances
             .filter { balance ->
                 val key = "${balance.bankName}_${balance.accountLast4}"
-                !hiddenAccounts.contains(key)
+                !hiddenAccounts.contains(balance.id) && !hiddenAccounts.contains(key)
             }
             .filter { balance ->
                 if (isPartnerTxn) {
-                    balance.ownerId.isNotBlank() && balance.ownerId != myDeviceId
+                    p2pPreferences.isPartnerAllowsSeeBalances() &&
+                        balance.ownerId.isNotBlank() && balance.ownerId != myDeviceId
                 } else {
                     balance.ownerId.isBlank() || balance.ownerId == myDeviceId
                 }
@@ -417,6 +428,16 @@ class TransactionPopupViewModel @Inject constructor(
     fun saveAndAdvance() {
         val state = _uiState.value
         val original = state.originalTransaction ?: return
+        if (!com.reddy.vittify.data.sync.model.canEditOwnerRecord(
+                recordOwnerId = original.ownerId,
+                myDeviceId = p2pPreferences.getDeviceId(),
+                partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+            )
+        ) {
+            _uiState.update { it.copy(errorMessage = "Partner has disabled editing shared transactions") }
+            return
+        }
         val trimmedMerchant = state.merchant.trim()
         if (trimmedMerchant.isEmpty()) {
             _uiState.update {
@@ -451,6 +472,16 @@ class TransactionPopupViewModel @Inject constructor(
     fun saveAndShowInApp() {
         val state = _uiState.value
         val original = state.originalTransaction ?: return
+        if (!com.reddy.vittify.data.sync.model.canEditOwnerRecord(
+                recordOwnerId = original.ownerId,
+                myDeviceId = p2pPreferences.getDeviceId(),
+                partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+            )
+        ) {
+            _uiState.update { it.copy(openInAppTransactionId = original.id) }
+            return
+        }
         val trimmedMerchant = state.merchant.trim()
 
         viewModelScope.launch {
@@ -478,6 +509,16 @@ class TransactionPopupViewModel @Inject constructor(
 
     fun discardCurrentAndAdvance() {
         val original = _uiState.value.originalTransaction ?: return
+        if (!com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                recordOwnerId = original.ownerId,
+                myDeviceId = p2pPreferences.getDeviceId(),
+                partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+            )
+        ) {
+            _uiState.update { it.copy(errorMessage = "Partner has disabled deleting shared transactions") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isDeleting = true, errorMessage = null) }
             try {

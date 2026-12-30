@@ -20,12 +20,15 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 import com.reddy.vittify.data.repository.AccountBalanceRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
 import kotlinx.coroutines.flow.first
 
 @Singleton
 class CsvExporter @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val accountBalanceRepository: AccountBalanceRepository
+    private val accountBalanceRepository: AccountBalanceRepository,
+    private val p2pPreferences: P2pSyncPreferencesRepository
 ) {
     companion object {
         private const val PROVIDER_AUTHORITY = ".fileprovider"
@@ -143,6 +146,7 @@ class CsvExporter @Inject constructor(
         csvWriter.writeNext(arrayOf(
             "Date",
             "Time",
+            "Owner",
             "Merchant",
             "Category",
             "Subcategory",
@@ -160,6 +164,10 @@ class CsvExporter @Inject constructor(
         ))
 
         val accountsMap = accountBalanceRepository.getAllLatestBalances().first().associateBy { it.id }
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerDeviceId()
+        val partnerLabel = p2pPreferences.getPartnerName()?.takeIf { it.isNotBlank() } ?: "Partner"
+        val partnerAllowsSeeBalances = p2pPreferences.partnerAllowsSeeBalances()
         val total = transactions.size
 
         transactions.forEachIndexed { index, transaction ->
@@ -170,10 +178,15 @@ class CsvExporter @Inject constructor(
             val accountNumber = account?.accountLast4 ?: transaction.fromAccount ?: ""
             val toBankName = toAcc?.bankName ?: ""
             val toAccountNumber = toAcc?.accountLast4 ?: transaction.toAccount ?: ""
+            val isPartnerTx = isPartnerOwnerRecord(transaction.ownerId, myDeviceId, partnerId)
+            val ownerLabel = if (isPartnerTx) partnerLabel else "Me"
+            val balanceAfterCsv = if (isPartnerTx && !partnerAllowsSeeBalances) "" else transaction.balanceAfter?.toString() ?: ""
+            val smsBodyCsv = if (isPartnerTx) "" else transaction.smsBody ?: ""
 
             csvWriter.writeNext(arrayOf(
                 transaction.dateTime.format(dateFormatter),
                 transaction.dateTime.format(timeFormatter),
+                ownerLabel,
                 transaction.merchantName,
                 transaction.category,
                 transaction.subcategory ?: "",
@@ -193,9 +206,9 @@ class CsvExporter @Inject constructor(
                 toBankName,
                 toAccountNumber,
                 transaction.targetAmount?.toString() ?: "",
-                transaction.balanceAfter?.toString() ?: "",
+                balanceAfterCsv,
                 transaction.description ?: "",
-                transaction.smsBody ?: ""
+                smsBodyCsv
             ))
             onProgress(index, total)
         }

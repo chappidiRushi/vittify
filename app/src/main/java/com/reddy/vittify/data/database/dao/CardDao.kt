@@ -51,27 +51,27 @@ interface CardDao {
     
     @Query("""
         UPDATE cards 
-        SET account_last4 = :accountLast4
+        SET account_last4 = :accountLast4, updated_at = :updatedAt
         WHERE id = :cardId
     """)
-    suspend fun linkCardToAccount(cardId: Long, accountLast4: String?)
+    suspend fun linkCardToAccount(cardId: Long, accountLast4: String?, updatedAt: java.time.LocalDateTime = java.time.LocalDateTime.now())
 
     @Query("""
         UPDATE cards 
-        SET account_id = :accountId, account_last4 = :accountLast4
+        SET account_id = :accountId, account_last4 = :accountLast4, updated_at = :updatedAt
         WHERE id = :cardId
     """)
-    suspend fun linkCardToAccountById(cardId: Long, accountId: String?, accountLast4: String?)
+    suspend fun linkCardToAccountById(cardId: Long, accountId: String?, accountLast4: String?, updatedAt: java.time.LocalDateTime = java.time.LocalDateTime.now())
 
     @Query("SELECT * FROM cards WHERE account_id = :accountId AND is_active = 1")
     suspend fun getCardsForAccountById(accountId: String): List<CardEntity>
     
     @Query("""
         UPDATE cards 
-        SET is_active = :isActive
+        SET is_active = :isActive, updated_at = :updatedAt
         WHERE id = :cardId
     """)
-    suspend fun setCardActive(cardId: Long, isActive: Boolean)
+    suspend fun setCardActive(cardId: Long, isActive: Boolean, updatedAt: java.time.LocalDateTime = java.time.LocalDateTime.now())
     
     @Query("SELECT COUNT(*) FROM cards")
     suspend fun getCardCount(): Int
@@ -89,6 +89,9 @@ interface CardDao {
     
     @Query("DELETE FROM cards")
     suspend fun deleteAllCards()
+
+    @Query("DELETE FROM cards WHERE (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun deleteAllCardsForOwner(myDeviceId: String, partnerDeviceId: String): Int
 
     @Query("DELETE FROM cards WHERE is_sample = 1")
     suspend fun deleteSampleCards()

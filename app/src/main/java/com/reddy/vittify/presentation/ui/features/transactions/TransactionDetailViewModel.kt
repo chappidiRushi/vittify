@@ -152,22 +152,25 @@ class TransactionDetailViewModel @Inject constructor(
     val availableAccounts: StateFlow<List<AccountBalanceEntity>> = combine(
         accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
         userPreferencesRepository.preserveAccountOrder.distinctUntilChanged(),
-        activeOwnerIdFlow
-    ) { balances, preserveOrder, txnOwnerId ->
+        activeOwnerIdFlow,
+        p2pPreferences.partnerAllowsSeeBalancesFlow
+    ) { balances, preserveOrder, txnOwnerId, partnerAllowsSeeBalances ->
         val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
         val myDeviceId = p2pPreferences.getDeviceId()
-        val isPartnerTxn = txnOwnerId.isNotBlank() && txnOwnerId != myDeviceId
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val isPartnerTxn = com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(txnOwnerId, myDeviceId, partnerId)
 
         val filtered = balances
             .filter { balance ->
                 val key = "${balance.bankName}_${balance.accountLast4}"
-                !hiddenAccounts.contains(key)
+                !hiddenAccounts.contains(balance.id) && !hiddenAccounts.contains(key)
             }
             .filter { balance ->
                 if (isPartnerTxn) {
-                    balance.ownerId.isNotBlank() && balance.ownerId != myDeviceId
+                    partnerAllowsSeeBalances &&
+                        com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(balance.ownerId, myDeviceId, partnerId)
                 } else {
-                    balance.ownerId.isBlank() || balance.ownerId == myDeviceId
+                    com.reddy.vittify.data.sync.model.isLocalOwnerRecord(balance.ownerId, myDeviceId, partnerId)
                 }
             }
             .distinctBy { "${it.bankName}_${it.accountLast4}" }
@@ -481,15 +484,24 @@ class TransactionDetailViewModel @Inject constructor(
                         )
                     }
                 } else null
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerUserId()
+                val txIsPartner = transaction != null &&
+                    com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(transaction.ownerId, myDeviceId, partnerId)
                 val activeSubsDeferred = async(Dispatchers.IO) {
-                    subscriptionRepository.getActiveSubscriptionsList()
+                    subscriptionRepository.getActiveSubscriptionsList().filter { sub ->
+                        if (transaction == null) true
+                        else if (txIsPartner) sub.ownerId == transaction.ownerId
+                        else com.reddy.vittify.data.sync.model.isLocalOwnerRecord(sub.ownerId, myDeviceId, partnerId)
+                    }
                 }
                 val subscriptionDeferred = if (transaction != null && (transaction.isRecurring || transaction.subscriptionId != null)) {
                     async(Dispatchers.IO) {
                         subscriptionRepository.matchTransactionToSubscription(
                             merchantName = transaction.merchantName,
                             amount = transaction.amount,
-                            explicitSubscriptionId = transaction.subscriptionId
+                            explicitSubscriptionId = transaction.subscriptionId,
+                            targetOwnerId = transaction.ownerId
                         )
                     }
                 } else null
@@ -511,10 +523,15 @@ class TransactionDetailViewModel @Inject constructor(
                     subMap = subs,
                     isCreditCardAccount = account?.isCreditCard ?: true
                 )
-                val allTagsList = tagRepository.getAllTagsSync()
-                val tagsById = allTagsList.associateBy { it.id }
                 val txTagIds = if (transaction != null) tagRepository.getTagIdsForTransactionSync(transaction.id).toSet() else emptySet()
                 val itemTagIdsMap = if (transaction != null) tagRepository.getItemTagsMapForTransactionSync(transaction.id) else emptyMap()
+                val allTagsList = tagRepository.getAllTagsSync().filter { tag ->
+                    tag.id in txTagIds ||
+                        if (transaction == null) true
+                        else if (txIsPartner) tag.ownerId == transaction.ownerId
+                        else com.reddy.vittify.data.sync.model.isLocalOwnerRecord(tag.ownerId, myDeviceId, partnerId)
+                }
+                val tagsById = allTagsList.associateBy { it.id }
                 val assignedPeople = txTagIds.mapNotNull { tagsById[it] }.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON }
                 val assignedEventTags = txTagIds.mapNotNull { tagsById[it] }.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG }
                 val ledgerEntries = if (transaction != null) personLedgerRepository.getEntriesForTransactionSync(transaction.id) else emptyList()
@@ -560,17 +577,24 @@ class TransactionDetailViewModel @Inject constructor(
     }
 
     private suspend fun findLinkedSubscription(transaction: TransactionEntity) {
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val txIsPartner = com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(transaction.ownerId, myDeviceId, partnerId)
         val linked = if (transaction.isRecurring || transaction.subscriptionId != null) {
             withContext(Dispatchers.IO) {
                 subscriptionRepository.matchTransactionToSubscription(
                     merchantName = transaction.merchantName,
                     amount = transaction.amount,
-                    explicitSubscriptionId = transaction.subscriptionId
+                    explicitSubscriptionId = transaction.subscriptionId,
+                    targetOwnerId = transaction.ownerId
                 )
             }
         } else null
         val activeSubs = withContext(Dispatchers.IO) {
-            subscriptionRepository.getActiveSubscriptionsList()
+            subscriptionRepository.getActiveSubscriptionsList().filter { sub ->
+                if (txIsPartner) sub.ownerId == transaction.ownerId
+                else com.reddy.vittify.data.sync.model.isLocalOwnerRecord(sub.ownerId, myDeviceId, partnerId)
+            }
         }
         _uiState.update { it.copy(subscription = linked, activeSubscriptions = activeSubs) }
     }
@@ -594,6 +618,16 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun enterEditMode() {
         val currentTransaction = _uiState.value.transaction
+        if (currentTransaction != null && !com.reddy.vittify.data.sync.model.canEditOwnerRecord(
+                recordOwnerId = currentTransaction.ownerId,
+                myDeviceId = p2pPreferences.getDeviceId(),
+                partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+            )
+        ) {
+            _uiState.update { it.copy(errorMessage = "Partner has disabled editing shared transactions") }
+            return
+        }
         val billingCycle = currentTransaction?.billingCycle
 
         var isCustom = false
@@ -1428,6 +1462,16 @@ class TransactionDetailViewModel @Inject constructor(
         val state = _uiState.value
         if (state.isSaving) return
         val baseSave = state.editableTransaction ?: return
+        if (!com.reddy.vittify.data.sync.model.canEditOwnerRecord(
+                recordOwnerId = baseSave.ownerId,
+                myDeviceId = p2pPreferences.getDeviceId(),
+                partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+            )
+        ) {
+            _uiState.update { it.copy(errorMessage = "Partner has disabled editing shared transactions") }
+            return
+        }
         val toSave = if (state.editableItems.isNotEmpty()) {
             if (state.editableItems.any { it.amount <= BigDecimal.ZERO }) {
                 _uiState.update { it.copy(errorMessage = "Each split item must have a positive amount") }
@@ -2007,8 +2051,17 @@ class TransactionDetailViewModel @Inject constructor(
 
     fun getReportUrl(): String {
         val txn = _uiState.value.transaction ?: return ""
-        val smsBody = txn.smsBody ?: "Transaction: ${txn.merchantName} - ${txn.amount}"
-        val sender = txn.smsSender ?: "Unknown Sender"
+        val isLocal = com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+            ownerId = txn.ownerId,
+            myDeviceId = p2pPreferences.getDeviceId(),
+            partnerDeviceId = p2pPreferences.getPartnerUserId()
+        )
+        val smsBody = if (isLocal) {
+            txn.smsBody ?: "Transaction: ${txn.merchantName} - ${txn.amount}"
+        } else {
+            "[Partner transaction — raw SMS omitted for privacy]"
+        }
+        val sender = if (isLocal) txn.smsSender ?: "Unknown Sender" else "[Redacted]"
         val bank = txn.accountId?.let { id -> availableAccounts.value.find { it.id == id }?.bankName } ?: "Manual"
 
         val issueTitle = "[Parsing Issue] ${txn.merchantName} - ${txn.amount}"
@@ -2045,6 +2098,21 @@ class TransactionDetailViewModel @Inject constructor(
     fun deleteTransaction() {
         viewModelScope.launch {
             _uiState.value.transaction?.let { txn ->
+                if (!com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                        recordOwnerId = txn.ownerId,
+                        myDeviceId = p2pPreferences.getDeviceId(),
+                        partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                        partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                    )
+                ) {
+                    _uiState.update {
+                        it.copy(
+                            showDeleteDialog = false,
+                            errorMessage = "Partner has disabled deleting shared transactions"
+                        )
+                    }
+                    return@launch
+                }
                 _uiState.update { it.copy(isDeleting = true, showDeleteDialog = false) }
                 try {
                     withContext(Dispatchers.IO) {
