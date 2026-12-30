@@ -111,6 +111,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CoupleTrackerScreen(
     onNavigateBack: () -> Unit,
+    showTopBar: Boolean = true,
     viewModel: CoupleTrackerViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -169,51 +170,7 @@ fun CoupleTrackerScreen(
     val effectivePartnerName = uiState.partnerName?.takeIf { it.isNotBlank() } ?: partnerFallback
     val unpairActionText = stringResource(R.string.partner_unpair_action)
 
-    VittifyScreenScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        scrollBehavior = scrollBehavior,
-        topBar = {
-            VittifyTopAppBar(
-                mode = VittifyTopBarMode.Standard(
-                    title = stringResource(R.string.couple_tracker),
-                    showBackButton = true,
-                    onBackClick = onNavigateBack,
-                    actions = if (uiState.isPaired) {
-                        {
-                            Box {
-                                VittifyIconButton(
-                                    icon = Icons.Rounded.MoreVert,
-                                    contentDescription = stringResource(R.string.partner_more_options_cd),
-                                    variant = VittifyIconButtonVariant.Tonal,
-                                    onClick = { showOverflowMenu = true }
-                                )
-                                VittifyDropdownMenu(
-                                    expanded = showOverflowMenu,
-                                    onDismissRequest = { showOverflowMenu = false }
-                                ) {
-                                    VittifyDropdownMenuList(
-                                        actions = persistentListOf(
-                                            VittifyMenuAction(
-                                                text = unpairActionText,
-                                                icon = Icons.Rounded.LinkOff,
-                                                isDestructive = true,
-                                                onClick = viewModel::showUnpairDialog
-                                            )
-                                        ),
-                                        onDismiss = { showOverflowMenu = false }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        },
-        snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
+    val bodyList: @Composable (PaddingValues) -> Unit = { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -222,7 +179,7 @@ fun CoupleTrackerScreen(
                 start = spacing.standard,
                 end = spacing.standard,
                 top = spacing.tight,
-                bottom = sizes.bottomBarHeight + spacing.standard
+                bottom = spacing.hero
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
@@ -618,6 +575,64 @@ fun CoupleTrackerScreen(
                     )
                 }
             }
+        }
+    }
+
+    if (showTopBar) {
+        VittifyScreenScaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            scrollBehavior = scrollBehavior,
+            topBar = {
+                VittifyTopAppBar(
+                    mode = VittifyTopBarMode.Standard(
+                        title = stringResource(R.string.couple_tracker),
+                        showBackButton = true,
+                        onBackClick = onNavigateBack,
+                        actions = if (uiState.isPaired) {
+                            {
+                                Box {
+                                    VittifyIconButton(
+                                        icon = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.partner_more_options_cd),
+                                        variant = VittifyIconButtonVariant.Tonal,
+                                        onClick = { showOverflowMenu = true }
+                                    )
+                                    VittifyDropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        VittifyDropdownMenuList(
+                                            actions = persistentListOf(
+                                                VittifyMenuAction(
+                                                    text = unpairActionText,
+                                                    icon = Icons.Rounded.LinkOff,
+                                                    isDestructive = true,
+                                                    onClick = viewModel::showUnpairDialog
+                                                )
+                                            ),
+                                            onDismiss = { showOverflowMenu = false }
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            },
+            snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
+            bodyList(innerPadding)
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            bodyList(PaddingValues())
+            VittifySnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 

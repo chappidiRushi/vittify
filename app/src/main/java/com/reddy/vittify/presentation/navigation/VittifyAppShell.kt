@@ -133,10 +133,16 @@ fun VittifyAppShell(
             currentRoute?.contains(qualifiedName.orEmpty()) == true
         }
     }
-    val showBottomNav = remember(currentRoute, themeUiState.navigationBarStyle, isSettingsRoute) {
+    val isSettingsHub = remember(currentRoute) {
+        val hubName = Settings::class.qualifiedName.orEmpty()
+        currentRoute == hubName ||
+            currentRoute?.startsWith("$hubName?") == true ||
+            currentRoute?.startsWith("$hubName/") == true
+    }
+    val showBottomNav = remember(currentRoute, themeUiState.navigationBarStyle, isSettingsHub) {
         BOTTOM_NAV_ROUTES.any { qualifiedName ->
             currentRoute?.contains(qualifiedName.orEmpty()) == true
-        } || (themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL && isSettingsRoute)
+        } || (themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL && isSettingsHub)
     }
 
     val isHomeScreen = currentRoute.matchesRoute<Home>()
@@ -350,7 +356,7 @@ fun VittifyAppShell(
             .background(LocalBaseBackgroundColor.current)
     ) {
         val isSplashScreen = currentRoute.matchesRoute<Splash>()
-        if (themeUiState.isPlayfulAnimationEnabled && !isSplashScreen) {
+        if (themeUiState.isPlayfulAnimationEnabled && !isSplashScreen && !isSettingsRoute) {
             PlayfulBackgroundCanvas(
                 modifier = Modifier.fillMaxSize(),
                 style = themeUiState.backgroundStyle,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -109,6 +110,7 @@ fun TagsScreen(
     onTagClick: (TagEntity) -> Unit = {},
     initialTab: TagType = TagType.PERSON,
     initialPersonId: Long? = null,
+    showTopBar: Boolean = true,
     viewModel: TagsViewModel = hiltViewModel()
 ) {
     val spacing = VittifyTheme.spacing
@@ -134,11 +136,12 @@ fun TagsScreen(
         }
     }
 
-    val currentList = if (uiState.selectedTab == TagType.PERSON) uiState.people else uiState.tags
+    val activeTab = if (!showTopBar) initialTab else uiState.selectedTab
+    val currentList = if (activeTab == TagType.PERSON) uiState.people else uiState.tags
     val selectedPersonModel = uiState.selectedPersonId?.let { pid -> uiState.people.find { it.tag.id == pid } }
 
     if (isEditorOpen) {
-        val editorType = editingTag?.type ?: uiState.selectedTab
+        val editorType = editingTag?.type ?: activeTab
         if (editorType == TagType.PERSON) {
             val target = editingTag
             var personName by remember(target, showCreateSheet) { mutableStateOf(target?.name.orEmpty()) }
@@ -270,37 +273,7 @@ fun TagsScreen(
         )
     }
 
-    VittifyScreenScaffold(
-        scrollBehavior = scrollBehavior,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        topBar = {
-            VittifyTopAppBar(
-                scrollBehavior = scrollBehavior,
-                mode = VittifyTopBarMode.CollapsingLarge(
-                    title = "People & Tags",
-                    onBackClick = onNavigateBack,
-                    actions = {
-                        VittifyChip(
-                            label = if (uiState.showArchived) "Hide archived" else "Archived",
-                            variant = VittifyChipVariant.Filter,
-                            selected = uiState.showArchived,
-                            compact = true,
-                            onClick = viewModel::toggleShowArchived
-                        )
-                    }
-                )
-            )
-        },
-        floatingActionButton = {
-            VittifyFab(
-                onClick = { showCreateSheet = true },
-                icon = Icons.Rounded.Add,
-                label = if (uiState.selectedTab == TagType.PERSON) "Add person" else "New tag",
-                contentDescription = "Add",
-                expanded = true
-            )
-        }
-    ) { innerPadding ->
+    val bodyList: @Composable (PaddingValues) -> Unit = { innerPadding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
@@ -312,14 +285,34 @@ fun TagsScreen(
             verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
             item(key = "switcher") {
-                VittifySegmentedSwitcher(
-                    options = persistentListOf(
-                        VittifySwitcherOption(TagType.PERSON, "People"),
-                        VittifySwitcherOption(TagType.TAG, "Tags / Events")
-                    ),
-                    selected = uiState.selectedTab,
-                    onSelect = viewModel::selectTab
-                )
+                if (showTopBar) {
+                    VittifySegmentedSwitcher(
+                        options = persistentListOf(
+                            VittifySwitcherOption(TagType.PERSON, "People"),
+                            VittifySwitcherOption(TagType.TAG, "Tags / Events")
+                        ),
+                        selected = activeTab,
+                        onSelect = viewModel::selectTab
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        VittifySectionHeader(
+                            title = if (activeTab == TagType.PERSON) "People" else "Tags / Events",
+                            modifier = Modifier.weight(1f)
+                        )
+                        VittifyChip(
+                            label = if (uiState.showArchived) "Hide archived" else "Archived",
+                            variant = VittifyChipVariant.Filter,
+                            selected = uiState.showArchived,
+                            compact = true,
+                            onClick = viewModel::toggleShowArchived
+                        )
+                    }
+                }
             }
 
             if (currentList.isEmpty()) {
@@ -327,14 +320,14 @@ fun TagsScreen(
                     VittifyPlatter {
                         VittifyStateView(
                             mode = VittifyStateMode.Empty,
-                            title = if (uiState.selectedTab == TagType.PERSON) "No people added" else "No tags yet",
-                            message = if (uiState.selectedTab == TagType.PERSON) {
+                            title = if (activeTab == TagType.PERSON) "No people added" else "No tags yet",
+                            message = if (activeTab == TagType.PERSON) {
                                 "Add family members or friends to track spending, counts, and balances."
                             } else {
                                 "Create tags like Trips, Wedding, or Renovation to track multi-month events."
                             },
-                            icon = if (uiState.selectedTab == TagType.PERSON) Icons.Rounded.Person else Icons.Rounded.LocalOffer,
-                            actionLabel = if (uiState.selectedTab == TagType.PERSON) "Add person" else "Create tag",
+                            icon = if (activeTab == TagType.PERSON) Icons.Rounded.Person else Icons.Rounded.LocalOffer,
+                            actionLabel = if (activeTab == TagType.PERSON) "Add person" else "Create tag",
                             actionIcon = Icons.Rounded.Add,
                             onAction = { showCreateSheet = true }
                         )
@@ -434,6 +427,57 @@ fun TagsScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showTopBar) {
+        VittifyScreenScaffold(
+            scrollBehavior = scrollBehavior,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            topBar = {
+                VittifyTopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    mode = VittifyTopBarMode.CollapsingLarge(
+                        title = "People & Tags",
+                        onBackClick = onNavigateBack,
+                        actions = {
+                            VittifyChip(
+                                label = if (uiState.showArchived) "Hide archived" else "Archived",
+                                variant = VittifyChipVariant.Filter,
+                                selected = uiState.showArchived,
+                                compact = true,
+                                onClick = viewModel::toggleShowArchived
+                            )
+                        }
+                    )
+                )
+            },
+            floatingActionButton = {
+                VittifyFab(
+                    onClick = { showCreateSheet = true },
+                    icon = Icons.Rounded.Add,
+                    label = if (activeTab == TagType.PERSON) "Add person" else "New tag",
+                    contentDescription = "Add",
+                    expanded = true
+                )
+            }
+        ) { innerPadding ->
+            bodyList(innerPadding)
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            bodyList(PaddingValues())
+            VittifyFab(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(spacing.standard),
+                onClick = { showCreateSheet = true },
+                icon = Icons.Rounded.Add,
+                label = if (activeTab == TagType.PERSON) "Add person" else "New tag",
+                contentDescription = "Add",
+                expanded = true
+            )
         }
     }
 }

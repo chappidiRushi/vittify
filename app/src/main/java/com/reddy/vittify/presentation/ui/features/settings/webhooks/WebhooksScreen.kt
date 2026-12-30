@@ -77,6 +77,7 @@ private val LogTimeFormatter: DateTimeFormatter =
 fun WebhooksScreen(
     onNavigateBack: () -> Unit,
     onNavigateToEditor: (String?) -> Unit,
+    showTopBar: Boolean = true,
     viewModel: WebhooksViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -84,19 +85,7 @@ fun WebhooksScreen(
     val sizes = VittifyTheme.sizes
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-    VittifyScreenScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            VittifyTopAppBar(
-                mode = VittifyTopBarMode.Standard(
-                    title = stringResource(R.string.webhooks),
-                    showBackButton = true,
-                    onBackClick = onNavigateBack
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { contentPadding ->
+    val bodyList: @Composable (PaddingValues) -> Unit = { contentPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -105,7 +94,7 @@ fun WebhooksScreen(
                 start = spacing.standard,
                 end = spacing.standard,
                 top = spacing.compact,
-                bottom = (sizes.fabSize + spacing.hero)
+                bottom = spacing.hero
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
@@ -342,6 +331,26 @@ fun WebhooksScreen(
                 }
             }
         }
+    }
+
+    if (showTopBar) {
+        VittifyScreenScaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                VittifyTopAppBar(
+                    mode = VittifyTopBarMode.Standard(
+                        title = stringResource(R.string.webhooks),
+                        showBackButton = true,
+                        onBackClick = onNavigateBack
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            }
+        ) { contentPadding ->
+            bodyList(contentPadding)
+        }
+    } else {
+        bodyList(PaddingValues())
     }
 }
 

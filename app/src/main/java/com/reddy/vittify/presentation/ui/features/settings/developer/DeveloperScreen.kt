@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,6 +72,7 @@ fun DeveloperScreen(
     modifier: Modifier = Modifier,
     onNavigateBack: () -> Unit,
     onNavigateToComponentPreview: () -> Unit = {},
+    showTopBar: Boolean = true,
     settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val isWebhookModeEnabled by settingsViewModel.isWebhookModeEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -130,20 +132,7 @@ fun DeveloperScreen(
         }
     }
 
-    VittifyScreenScaffold(
-        modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        snackbarHost = { VittifySnackbarHost(snackbarHostState) },
-        topBar = {
-            VittifyTopAppBar(
-                mode = VittifyTopBarMode.Standard(
-                    title = stringResource(R.string.developer_options),
-                    showBackButton = true,
-                    onBackClick = onNavigateBack
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        }
-    ) { contentPadding ->
+    val bodyList: @Composable (PaddingValues) -> Unit = { contentPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -152,7 +141,7 @@ fun DeveloperScreen(
                 start = spacing.standard,
                 end = spacing.standard,
                 top = spacing.compact,
-                bottom = (sizes.fabSize + spacing.hero)
+                bottom = spacing.hero
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.compact)
         ) {
@@ -294,6 +283,33 @@ fun DeveloperScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showTopBar) {
+        VittifyScreenScaffold(
+            modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            snackbarHost = { VittifySnackbarHost(snackbarHostState) },
+            topBar = {
+                VittifyTopAppBar(
+                    mode = VittifyTopBarMode.Standard(
+                        title = stringResource(R.string.developer_options),
+                        showBackButton = true,
+                        onBackClick = onNavigateBack
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            }
+        ) { contentPadding ->
+            bodyList(contentPadding)
+        }
+    } else {
+        Box(modifier = modifier.fillMaxSize()) {
+            bodyList(PaddingValues())
+            VittifySnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+            )
         }
     }
 

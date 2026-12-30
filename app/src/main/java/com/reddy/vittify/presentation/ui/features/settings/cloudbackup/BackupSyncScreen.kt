@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -120,6 +121,8 @@ import com.reddy.vittify.presentation.ui.features.settings.components.BackupExpo
 import com.reddy.vittify.presentation.ui.features.settings.dataprivacy.DataPrivacyViewModel
 import com.reddy.vittify.presentation.ui.features.settings.dataprivacy.PdfImportSheet
 import com.reddy.vittify.presentation.ui.features.settings.dataprivacy.PdfProcessingDialog
+import com.reddy.vittify.presentation.ui.features.settings.pdfreport.PdfReportViewModel
+import com.reddy.vittify.presentation.ui.features.settings.statementsreports.ExportReportTab
 import com.reddy.vittify.presentation.ui.icons.Bag
 import com.reddy.vittify.presentation.ui.icons.DirectboxReceive
 import com.reddy.vittify.presentation.ui.icons.DirectboxSend
@@ -143,15 +146,18 @@ private val SNAPSHOT_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPat
 fun BackupSyncScreen(
     onNavigateBack: () -> Unit,
     targetOptionId: String? = null,
+    initialTab: Int = 0,
     onNavigateToAccounts: () -> Unit = {},
     onNavigateToImportWizard: () -> Unit = {},
     onRestoreSuccess: () -> Unit = {},
     viewModel: BackupSyncViewModel = hiltViewModel(),
-    dataPrivacyViewModel: DataPrivacyViewModel = hiltViewModel()
+    dataPrivacyViewModel: DataPrivacyViewModel = hiltViewModel(),
+    pdfReportViewModel: PdfReportViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val dataPrivacyUiState by dataPrivacyViewModel.uiState.collectAsStateWithLifecycle()
+    val reportUiState by pdfReportViewModel.uiState.collectAsStateWithLifecycle()
     val spacing = VittifyTheme.spacing
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
@@ -175,7 +181,7 @@ fun BackupSyncScreen(
     var webDavUser by remember(uiState.webDavConfig.username) { mutableStateOf(uiState.webDavConfig.username) }
     var webDavPass by remember(uiState.webDavConfig.passwordOrToken) { mutableStateOf(uiState.webDavConfig.passwordOrToken) }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var showScheduleSheet by remember { mutableStateOf(false) }
     var showDeviceSyncScheduleSheet by remember { mutableStateOf(false) }
     var showRetentionSheet by remember { mutableStateOf(false) }
@@ -269,6 +275,9 @@ fun BackupSyncScreen(
     LaunchedEffect(targetOptionId) {
         targetOptionId?.let { rawId ->
             when (val id = SettingsDeepLink.normalizeOptionSlug("backup", rawId)) {
+                "import-tab" -> {
+                    selectedTab = 1
+                }
                 "import-backup" -> {
                     selectedTab = 1
                     importLauncher.launch("*/*")
@@ -281,6 +290,9 @@ fun BackupSyncScreen(
                     selectedTab = 0
                     showExportDialog = true
                 }
+                "statements", "export-report", "pdf-report" -> {
+                    selectedTab = 2
+                }
                 else -> {
                     selectedTab = 0
                     delay(300)
@@ -290,6 +302,29 @@ fun BackupSyncScreen(
                     highlightedOptionId = null
                 }
             }
+        }
+    }
+
+    LaunchedEffect(reportUiState.errorMessage) {
+        reportUiState.errorMessage?.takeIf { it.isNotBlank() }?.let { message ->
+            snackbarHostState.showSnackbar(message)
+            pdfReportViewModel.dismissError()
+        }
+    }
+
+    LaunchedEffect(reportUiState.downloadResult?.id) {
+        val result = reportUiState.downloadResult ?: return@LaunchedEffect
+        try {
+            val actionResult = snackbarHostState.showSnackbar(
+                message = "Saved ${result.fileName} to Downloads",
+                actionLabel = "Show in Files",
+                duration = SnackbarDuration.Long
+            )
+            if (actionResult == SnackbarResult.ActionPerformed) {
+                pdfReportViewModel.openDownloadsInFiles(result.contentUri)
+            }
+        } finally {
+            pdfReportViewModel.clearDownloadResult(result.id)
         }
     }
 
@@ -309,11 +344,11 @@ fun BackupSyncScreen(
     }
 
     val backupTabLabel = stringResource(R.string.backup_tab)
-    val restoreTabLabel = stringResource(R.string.restore)
-    val tabOptions = remember(backupTabLabel, restoreTabLabel) {
+    val tabOptions = remember(backupTabLabel) {
         persistentListOf(
             VittifySwitcherOption(value = 0, label = backupTabLabel, icon = Icons.Rounded.Backup),
-            VittifySwitcherOption(value = 1, label = restoreTabLabel, icon = Icons.Rounded.Restore)
+            VittifySwitcherOption(value = 1, label = "Import", icon = Icons.Rounded.Restore),
+            VittifySwitcherOption(value = 2, label = "Statements", icon = Icons.Rounded.PictureAsPdf)
         )
     }
 
@@ -322,7 +357,7 @@ fun BackupSyncScreen(
         topBar = {
             VittifyTopAppBar(
                 mode = VittifyTopBarMode.Standard(
-                    title = stringResource(R.string.backup_sync_title),
+                    title = "Backup, Import & Reports",
                     showBackButton = true,
                     onBackClick = onNavigateBack
                 ),
@@ -401,8 +436,8 @@ fun BackupSyncScreen(
                     },
                     label = "backup_restore_tabs"
                 ) { tab ->
-                    if (tab == 0) {
-                        BackupTabContent(
+                    when (tab) {
+                        0 -> BackupTabContent(
                             uiState = uiState,
                             webDavUrl = webDavUrl,
                             onWebDavUrlChange = { webDavUrl = it },
@@ -441,10 +476,27 @@ fun BackupSyncScreen(
                             onRestoreSnapshot = viewModel::restoreSnapshot,
                             onDeleteSnapshot = { snapshotToDelete = it }
                         )
-                    } else {
-                        RestoreTabContent(
+                        1 -> RestoreTabContent(
                             onNavigateToImportWizard = onNavigateToImportWizard,
                             onImportPdf = { pdfImportLauncher.launch("application/pdf") }
+                        )
+                        else -> ExportReportTab(
+                            reportUiState = reportUiState,
+                            onToggleAccount = pdfReportViewModel::toggleAccount,
+                            onSelectAllAccounts = pdfReportViewModel::selectAllAccounts,
+                            onDeselectAllAccounts = pdfReportViewModel::deselectAllAccounts,
+                            onSelectDateRange = pdfReportViewModel::setDateRange,
+                            onSelectCustomStartDate = pdfReportViewModel::setCustomStartDate,
+                            onSelectCustomEndDate = pdfReportViewModel::setCustomEndDate,
+                            onSelectGroupingMode = pdfReportViewModel::setGroupingMode,
+                            onSelectSortOrder = pdfReportViewModel::setSortOrder,
+                            onSelectTransactionTypeFilter = pdfReportViewModel::setTransactionTypeFilter,
+                            onToggleCategoryChart = pdfReportViewModel::setIncludeCategoryChart,
+                            onGeneratePdf = pdfReportViewModel::generatePdf,
+                            onRenamePdf = pdfReportViewModel::renameGeneratedFile,
+                            onOpenPdf = pdfReportViewModel::openPdf,
+                            onDownloadPdf = pdfReportViewModel::downloadPdf,
+                            onSharePdf = pdfReportViewModel::sharePdf
                         )
                     }
                 }

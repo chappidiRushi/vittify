@@ -35,6 +35,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.DarkMode
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -87,9 +89,14 @@ import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonVariant
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyRadio
+import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitch
+import com.reddy.vittify.presentation.ui.components.financial.VittifyBadgeShape
+import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBadge
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
+import com.reddy.vittify.presentation.ui.features.settings.customization.GlobalSearchSettingsBottomSheet
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
@@ -129,7 +136,7 @@ fun AppearanceScreen(
     val bringIntoViewRequesters = remember {
         listOf(
             "dynamic-theme", "theme-mode", "amoled-black", "curated-palette", "custom-seed",
-            "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo",
+            "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo", "global-search",
             "playful-animation", "background-effects", "app-font", "surface-geometry"
         ).associateWith { BringIntoViewRequester() }
     }
@@ -139,7 +146,7 @@ fun AppearanceScreen(
         targetOptionId?.let { rawId ->
             val id = com.reddy.vittify.presentation.navigation.SettingsDeepLink.normalizeOptionSlug("appearance", rawId)
             selectedTabIndex = when (id) {
-                "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo" -> 1
+                "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo", "global-search" -> 1
                 "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
                 else -> 0
             }
@@ -150,6 +157,9 @@ fun AppearanceScreen(
             highlightedOptionId = null
         }
     }
+
+    var showGlobalSearchSheet by remember { mutableStateOf(false) }
+    val globalSearchViewModel: GlobalSearchViewModel = hiltViewModel()
 
     var showCuratedPalettesSheet by remember { mutableStateOf(false) }
     val curatedPalettesSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -175,7 +185,7 @@ fun AppearanceScreen(
         topBar = {
             VittifyTopAppBar(
                 mode = VittifyTopBarMode.Standard(
-                    title = stringResource(R.string.appearance_title),
+                    title = "Appearance & Navigation",
                     showBackButton = true,
                     onBackClick = onNavigateBack
                 ),
@@ -191,7 +201,7 @@ fun AppearanceScreen(
                 start = spacing.standard,
                 end = spacing.standard,
                 top = spacing.tight,
-                bottom = sizes.bottomBarHeight + spacing.standard
+                bottom = spacing.hero
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
@@ -223,6 +233,7 @@ fun AppearanceScreen(
                         1 -> NavigationAndIconsTab(
                             themeUiState = themeUiState,
                             themeViewModel = themeViewModel,
+                            onOpenGlobalSearchSettings = { showGlobalSearchSheet = true },
                             bringIntoViewRequesters = bringIntoViewRequesters,
                             highlightedOptionId = highlightedOptionId
                         )
@@ -315,6 +326,13 @@ fun AppearanceScreen(
             )
         }
     }
+
+    if (showGlobalSearchSheet) {
+        GlobalSearchSettingsBottomSheet(
+            viewModel = globalSearchViewModel,
+            onDismiss = { showGlobalSearchSheet = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -368,20 +386,47 @@ private fun ThemesAndColorsTab(
 
             if (themeUiState.isDarkTheme != false) {
                 VittifyHorizontalDivider()
-                VittifyPreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "amoled-black",
-                        requester = bringIntoViewRequesters["amoled-black"],
-                        highlightedId = highlightedOptionId,
-                        shape = shapes.input
-                    ),
-                    title = stringResource(R.string.amoled_black),
-                    subtitle = stringResource(R.string.amoled_black_desc),
-                    checked = themeUiState.isAmoledMode,
-                    onCheckedChange = themeViewModel::updateAmoledMode,
-                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.DarkMode),
-                    badgeTone = VittifyBadgeTone.NEUTRAL
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(shapes.input)
+                        .settingOptionHighlight(
+                            id = "amoled-black",
+                            requester = bringIntoViewRequesters["amoled-black"],
+                            highlightedId = highlightedOptionId,
+                            shape = shapes.input
+                        )
+                        .clickable { themeViewModel.updateAmoledMode(!themeUiState.isAmoledMode) }
+                        .padding(vertical = spacing.micro),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing.compact)
+                ) {
+                    VittifyCategoryBadge(
+                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.DarkMode),
+                        tone = VittifyBadgeTone.NEUTRAL,
+                        badgeShape = VittifyBadgeShape.Circle,
+                        badgeSize = VittifyTheme.sizes.settingsBadge
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(spacing.hairline)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.amoled_black),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = stringResource(R.string.amoled_black_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    VittifySwitch(
+                        checked = themeUiState.isAmoledMode,
+                        onCheckedChange = themeViewModel::updateAmoledMode
+                    )
+                }
             }
         }
 
@@ -618,6 +663,7 @@ private fun ThemesAndColorsTab(
 private fun NavigationAndIconsTab(
     themeUiState: ThemeUiState,
     themeViewModel: ThemeViewModel,
+    onOpenGlobalSearchSettings: () -> Unit,
     bringIntoViewRequesters: Map<String, BringIntoViewRequester>,
     highlightedOptionId: String?
 ) {
@@ -736,6 +782,41 @@ private fun NavigationAndIconsTab(
                 }
             }
         }
+
+        VittifyListItem(
+            modifier = Modifier.settingOptionHighlight(
+                id = "global-search",
+                requester = bringIntoViewRequesters["global-search"],
+                highlightedId = highlightedOptionId,
+                shape = shapes.forListPosition(ListItemPosition.Single)
+            ),
+            position = ListItemPosition.Single,
+            onClick = onOpenGlobalSearchSettings,
+            leading = {
+                VittifyCategoryBadge(
+                    iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Search),
+                    tone = VittifyBadgeTone.ORANGE,
+                    badgeShape = VittifyBadgeShape.Scallop,
+                    badgeSize = VittifyTheme.sizes.settingsBadge
+                )
+            },
+            headline = {
+                Text(
+                    text = stringResource(R.string.global_search_settings),
+                    fontWeight = FontWeight.Medium
+                )
+            },
+            supporting = {
+                Text(text = stringResource(R.string.global_search_settings_subtitle))
+            },
+            trailing = {
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        )
     }
 }
 

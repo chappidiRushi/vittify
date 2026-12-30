@@ -124,31 +124,56 @@ object SettingsDeepLink {
 
         val destination: Any = when (page) {
             "appearance" -> Appearance(targetOptionId = option)
-            "transactions" -> TransactionSettings(targetOptionId = option)
-            "notifications" -> NotificationSettings(targetOptionId = option)
+            "transactions", "transactions-currency" -> TransactionsAndCurrencySettings(targetOptionId = option)
+            "notifications" -> if (option == "bank-push-notifications" || option == "transaction-popup") {
+                AutoCaptureSettings(targetOptionId = option)
+            } else {
+                NotificationSettings(targetOptionId = option)
+            }
+            "autocapture" -> AutoCaptureSettings(targetOptionId = option)
             "data-privacy" -> DataPrivacy(targetOptionId = option)
-            "backup" -> CloudBackup(targetOptionId = option)
-            "currency" -> CurrencySettings(targetOptionId = option)
-            "customization" -> Customization(targetOptionId = option)
+            "backup" -> BackupImportReports(
+                initialTab = when (option) {
+                    "import-tab", "import-backup", "import-pdf" -> 1
+                    "statements", "export-report", "pdf-report" -> 2
+                    else -> 0
+                },
+                targetOptionId = option
+            )
+            "currency" -> TransactionsAndCurrencySettings(targetOptionId = option ?: "display-currency")
+            "customization" -> Appearance(targetOptionId = option ?: "global-search")
             "ai" -> AiSettings(targetOptionId = option)
-            "sms" -> SmsSettings(targetOptionId = option)
+            "sms" -> AutoCaptureSettings(targetOptionId = option)
             "profile" -> Profile
             "accounts" -> ManageAccounts
-            "categories" -> Categories
+            "categories" -> when (option) {
+                "people" -> CategoriesAndTags(initialSection = 1)
+                "tags" -> CategoriesAndTags(initialSection = 2)
+                else -> CategoriesAndTags()
+            }
             "budgets" -> Budgets()
             "rules" -> Rules
-            "couple-tracker" -> CoupleTracker
+            "sync-devices" -> SyncAndDevices(
+                initialTab = when (option) {
+                    "web-companion", "web-access" -> 1
+                    "webhooks" -> 2
+                    else -> 0
+                },
+                targetOptionId = option
+            )
+            "couple-tracker" -> SyncAndDevices(initialTab = 0, targetOptionId = option)
             "p2p-sync" -> P2pDeviceSync
-            "web-companion" -> WebCompanion
-            "webhooks" -> Webhooks
-            "pdf-report" -> PdfReport
+            "web-companion" -> SyncAndDevices(initialTab = 1, targetOptionId = option)
+            "webhooks" -> SyncAndDevices(initialTab = 2, targetOptionId = option)
+            "pdf-report" -> BackupImportReports(initialTab = 2, targetOptionId = option)
             "archived-transactions" -> ManageArchivedTransactions
             "data-sanitization" -> DataSanitization(initialTab = option)
-            "about" -> About
+            "about-developer" -> AboutAndDeveloper(initialTab = if (option == "developer") 1 else 0)
+            "about" -> AboutAndDeveloper(initialTab = 0)
             "licenses" -> Licenses
             "faq" -> Faq
             "guides" -> Guides
-            "developer" -> DeveloperOptions
+            "developer" -> AboutAndDeveloper(initialTab = 1)
             else -> Settings(targetSettingId = rawPage)
         }
 
@@ -162,26 +187,31 @@ object SettingsDeepLink {
     fun normalizePageSlug(page: String): String {
         val clean = page.lowercase().trim().replace("_", "-")
         return when (clean) {
-            "appearance", "appearce", "theme", "themes", "styling", "ui" -> "appearance"
+            "appearance", "appearce", "theme", "themes", "styling", "ui", "appearance-navigation" -> "appearance"
             "transactions", "transaction", "transaction-settings", "transaction-preferences" -> "transactions"
+            "transactions-currency", "transaction-currency" -> "transactions-currency"
             "notifications", "notification", "alerts", "reminders" -> "notifications"
+            "autocapture", "auto-capture" -> "autocapture"
             "data-privacy", "dataprivacy", "privacy", "security", "security-safe" -> "data-privacy"
-            "backup", "cloud-backup", "cloudbackup", "sync-backup", "gdrive", "webdav" -> "backup"
+            "backup", "cloud-backup", "cloudbackup", "sync-backup", "gdrive", "webdav", "backup-import-reports" -> "backup"
             "currency", "currencies", "exchange-rates" -> "currency"
             "customization", "customize", "custom" -> "customization"
             "ai", "ai-settings", "gemini", "intelligence" -> "ai"
             "sms", "sms-settings", "messages" -> "sms"
             "profile", "user", "account" -> "profile"
             "accounts", "manage-accounts", "bank-accounts" -> "accounts"
-            "categories", "category", "tags" -> "categories"
+            "categories", "category", "tags", "categories-tags" -> "categories"
             "budgets", "budget", "spending-limits" -> "budgets"
             "rules", "smart-rules", "automation" -> "rules"
-            "couple-tracker", "couple", "partner" -> "couple-tracker"
+            "sync-devices", "sync-and-devices" -> "sync-devices"
+            "couple-tracker", "couple", "partner", "partner-sync" -> "couple-tracker"
+            "web-companion", "web-access" -> "web-companion"
             "p2p-sync", "p2p", "device-sync" -> "p2p-sync"
             "webhooks", "webhook", "api" -> "webhooks"
-            "pdf-report", "pdf", "statement" -> "pdf-report"
+            "pdf-report", "pdf", "statement", "statements" -> "pdf-report"
             "archived-transactions", "archive", "archived", "trash" -> "archived-transactions"
             "data-sanitization", "sanitization", "data-health" -> "data-sanitization"
+            "about-developer" -> "about-developer"
             "about", "info", "version" -> "about"
             "licenses", "license", "open-source" -> "licenses"
             "faq", "help", "questions" -> "faq"
@@ -209,6 +239,7 @@ object SettingsDeepLink {
                 "background-effects", "canvas-effects", "canvas", "particles" -> "background-effects"
                 "app-font", "font", "fonts", "typography", "typeface", "custom-font" -> "app-font"
                 "surface-geometry", "geometry", "spacing", "corner-radius", "tokens" -> "surface-geometry"
+                "global-search", "global-search-settings", "search" -> "global-search"
                 else -> clean
             }
             "transactions" -> when (clean) {
@@ -241,13 +272,19 @@ object SettingsDeepLink {
                 "webdav", "nextcloud", "owncloud" -> "webdav"
                 "auto-backup-schedule", "backup-schedule", "schedule" -> "auto-backup-schedule"
                 "backup-passphrase", "passphrase", "encryption" -> "backup-passphrase"
+                "import", "import-tab", "restore" -> "import-tab"
+                "statements", "export-report", "pdf-report" -> "statements"
                 else -> clean
             }
-            "currency" -> when (clean) {
-                "unified-currency", "base-currency" -> "unified-currency"
+            "currency", "transactions-currency" -> when (clean) {
+                "unified-currency", "base-currency", "display-currency", "primary-currency" -> "unified-currency"
                 "currency-picker", "select-currency" -> "currency-picker"
+                "default-currency", "default-entry-currency" -> "default-currency"
                 "exchange-rates", "rates", "forex" -> "exchange-rates"
                 "convert-historical", "historical" -> "convert-historical"
+                "use-category-as-merchant", "category-as-merchant" -> "use-category-as-merchant"
+                "preserve-account-order", "account-order" -> "preserve-account-order"
+                "direct-field-editing", "field-editing", "inline-editing" -> "direct-field-editing"
                 else -> clean
             }
             "ai" -> when (clean) {
@@ -258,10 +295,13 @@ object SettingsDeepLink {
                 "temperature" -> "temperature"
                 else -> clean
             }
-            "sms" -> when (clean) {
-                "scan-range", "sms-range", "months" -> "scan-range"
+            "sms", "autocapture" -> when (clean) {
+                "scan-range", "sms-range", "months", "sms-scan-period" -> "scan-range"
                 "scan-all-time", "all-time" -> "scan-all-time"
-                "unrecognized-sms", "unrecognized" -> "unrecognized-sms"
+                "unrecognized-sms", "unrecognized" -> "unrecognized"
+                "use-category-as-merchant-sms", "category-sms" -> "use-category-as-merchant-sms"
+                "bank-push-notifications", "bank-push", "push-notifications" -> "bank-push-notifications"
+                "transaction-popup", "popup", "overlay" -> "transaction-popup"
                 else -> clean
             }
             "customization" -> when (clean) {
