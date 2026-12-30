@@ -351,6 +351,7 @@ internal fun RecentTransactionsWidget(
     onTransactionClick: (Long, String) -> Unit,
     onDeleteTransaction: (TransactionEntity) -> Unit,
     onHardDeleteTransaction: (TransactionEntity) -> Unit = {},
+    onDuplicateTransaction: ((TransactionEntity) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -431,6 +432,9 @@ internal fun RecentTransactionsWidget(
                             model = rowModel,
                             position = position,
                             onClick = { onTransactionClick(transaction.id, "transaction_${transaction.id}") },
+                            onDuplicate = if (transaction.transactionType.isBalanceMarker()) null else {
+                                onDuplicateTransaction?.let { duplicate -> { duplicate(transaction) } }
+                            },
                             onDelete = { onDeleteTransaction(transaction) },
                             onHardDelete = { onHardDeleteTransaction(transaction) }
                         )
