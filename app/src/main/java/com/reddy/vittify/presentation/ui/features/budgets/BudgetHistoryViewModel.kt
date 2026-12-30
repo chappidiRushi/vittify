@@ -191,6 +191,7 @@ class BudgetHistoryViewModel private constructor(
             startDate = startDate,
             endDate = endDate
         )
+        // BudgetRepository.getBudgetWithSpending automatically scopes transactions to budget.ownerId
         val spending = budgetRepository.getBudgetWithSpending(tempBudget, displayCurrency = displayCurrency)
         return spending.currentSpending
     }

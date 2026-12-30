@@ -18,6 +18,7 @@ import com.reddy.vittify.presentation.navigation.BudgetDetail
 import com.reddy.vittify.presentation.navigation.BudgetHistory
 import com.reddy.vittify.presentation.navigation.Budgets
 import com.reddy.vittify.presentation.navigation.Categories
+import com.reddy.vittify.presentation.navigation.CategoriesAndTags
 import com.reddy.vittify.presentation.navigation.CreateRule
 import com.reddy.vittify.presentation.navigation.DataSanitization
 import com.reddy.vittify.presentation.navigation.ManageAccounts
@@ -182,6 +183,25 @@ fun NavGraphBuilder.financeNavGraph(
     slideComposable<Categories> {
         CategoriesScreen(
             onNavigateBack = { navController.safePopBackStack() }
+        )
+    }
+
+    slideComposable<CategoriesAndTags> { backStackEntry ->
+        val route = backStackEntry.toRoute<CategoriesAndTags>()
+        val initialTagTab = runCatching { TagType.valueOf(route.initialTagTab) }.getOrDefault(TagType.PERSON)
+        com.reddy.vittify.presentation.ui.features.categories.CategoriesAndTagsScreen(
+            initialMainTab = route.initialSection,
+            initialTagType = initialTagTab,
+            initialPersonId = route.personId,
+            onNavigateBack = { navController.safePopBackStack() },
+            onTagClick = { tag ->
+                navController.safeNavigate(
+                    Transactions(
+                        period = "ALL",
+                        tagId = tag.id
+                    )
+                )
+            }
         )
     }
 

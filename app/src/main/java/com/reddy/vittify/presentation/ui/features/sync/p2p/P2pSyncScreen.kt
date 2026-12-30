@@ -483,7 +483,7 @@ fun P2pSyncScreen(
         P2pPairCodeDialog(
             title = "Enter Pairing Code",
             prompt = "Enter the Sync Code displayed on your first device:",
-            placeholder = "e.g. vittify-8f9b1c2d",
+            placeholder = "e.g. vittify-mint-42",
             confirmLabel = "Connect",
             code = uiState.pairingCodeInput,
             errorText = uiState.pairingCodeError,

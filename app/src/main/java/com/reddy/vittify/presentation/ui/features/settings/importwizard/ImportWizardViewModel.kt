@@ -766,6 +766,7 @@ class ImportWizardViewModel @Inject constructor(
                             }
                             backupImporter.restorePreferences(vittifyBackup.preferences)
                         }
+                        p2pPreferences.setInitialDataSeeded(false)
 
                         _uiState.update {
                             it.copy(
@@ -787,27 +788,63 @@ class ImportWizardViewModel @Inject constructor(
                     }
 
                     database.withTransaction {
-                        // 1. Wipe all existing data while PRESERVING default system categories & subcategories
+                        // 1. Wipe existing local data while PRESERVING default system categories & paired partner data
                         _uiState.update { it.copy(importProgressFraction = 0.15f, importProgressMessage = "Wiping existing data...") }
-                        database.transactionDao().deleteAllTransactions()
+                        val preservePartnerRows = !partnerUserId.isNullOrBlank() || p2pPreferences.isCoupleTrackingEnabled()
+                        if (preservePartnerRows) {
+                            val isLocal: (String) -> Boolean = { owner ->
+                                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, currentDeviceId, partnerUserId)
+                            }
+                            val localTxIds = database.transactionDao().getAllTransactionsIncludingDeleted().first()
+                                .filter { isLocal(it.ownerId) }
+                                .map { it.id }
+                            localTxIds.chunked(500).forEach { chunk ->
+                                database.transactionDao().deleteTransactionsByIds(chunk)
+                            }
+                            database.cardDao().getAllCards().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.cardDao().deleteCard(it) }
+                            database.accountBalanceDao().getAllBalances().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.accountBalanceDao().deleteBalance(it) }
+                            database.subscriptionDao().getAllSubscriptions().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.subscriptionDao().deleteSubscription(it) }
+                            database.budgetDao().getAllBudgets().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { b ->
+                                    database.budgetDao().deleteBudgetTagsForBudget(b.id)
+                                    database.budgetDao().deleteScopeCategoriesForBudget(b.id)
+                                    database.budgetDao().deleteCategoryLimitsForBudget(b.id)
+                                    database.budgetDao().deleteBudget(b.id)
+                                }
+                            database.personLedgerDao().getAllEntriesSync()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.personLedgerDao().deleteEntryById(it.id) }
+                            database.tagDao().getAllTagsSync()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.tagDao().deleteTagById(it.id) }
+                        } else {
+                            database.transactionDao().deleteAllTransactions()
+                            database.cardDao().deleteAllCards()
+                            database.accountBalanceDao().deleteAllBalances()
+                            database.subscriptionDao().deleteAllSubscriptions()
+                            database.budgetDao().deleteAllBudgets()
+                            database.transactionItemDao().deleteAllItems()
+                            database.personLedgerDao().deleteAllEntries()
+                            database.budgetDao().deleteAllBudgetTags()
+                            database.budgetDao().deleteAllScopeCategories()
+                            database.tagDao().deleteAllTransactionItemTags()
+                            database.tagDao().deleteAllTransactionTags()
+                            database.tagDao().deleteAllTags()
+                        }
                         database.subcategoryDao().deleteNonSystemSubcategories()
                         database.categoryDao().deleteNonSystemCategories()
-                        database.cardDao().deleteAllCards()
-                        database.accountBalanceDao().deleteAllBalances()
-                        database.subscriptionDao().deleteAllSubscriptions()
                         database.merchantMappingDao().deleteAllMappings()
                         database.unrecognizedSmsDao().purgeAll()
-                        database.budgetDao().deleteAllBudgets()
                         database.ruleDao().deleteAllRules()
                         database.ruleApplicationDao().deleteAllApplications()
                         database.exchangeRateDao().deleteAllRates()
-                        database.transactionItemDao().deleteAllItems()
-                        database.personLedgerDao().deleteAllEntries()
-                        database.budgetDao().deleteAllBudgetTags()
-                        database.budgetDao().deleteAllScopeCategories()
-                        database.tagDao().deleteAllTransactionItemTags()
-                        database.tagDao().deleteAllTransactionTags()
-                        database.tagDao().deleteAllTags()
 
                         // 2. Insert Selected Bank Accounts (preserving full metadata)
                         _uiState.update { it.copy(importProgressFraction = 0.35f, importProgressMessage = "Importing bank accounts...") }
@@ -1018,9 +1055,10 @@ class ImportWizardViewModel @Inject constructor(
                             }
                         }
 
-                        // 4. Insert Subscriptions (preserving full metadata)
+                        // 4. Insert Subscriptions (preserving full metadata and tracking ID map)
                         _uiState.update { it.copy(importProgressFraction = 0.70f, importProgressMessage = "Adding subscriptions...") }
                         val activeSubscriptions = stateSnapshot.subscriptions.filter { it.isSelected }
+                        val subscriptionIdMap = mutableMapOf<Long, Long>()
                         activeSubscriptions.forEach { sub ->
                             val finalCat = sub.categoryName?.let { categoryNameToFinalName[it] ?: it }
                             val subEntity = SubscriptionEntity(
@@ -1041,7 +1079,10 @@ class ImportWizardViewModel @Inject constructor(
                                 createdAt = sub.createdAt ?: LocalDateTime.now(),
                                 updatedAt = sub.updatedAt ?: LocalDateTime.now()
                             )
-                            database.subscriptionDao().insertSubscription(subEntity)
+                            val insertedSubId = database.subscriptionDao().insertSubscription(subEntity)
+                            if (sub.id != 0L && insertedSubId > 0L) {
+                                subscriptionIdMap[sub.id] = insertedSubId
+                            }
                         }
 
                         // 5. Insert Transactions (preserving last4s, metadata, and strict accountIdMap resolution)
@@ -1088,6 +1129,7 @@ class ImportWizardViewModel @Inject constructor(
                                 billingCycle = txn.billingCycle,
                                 attachments = txn.attachments,
                                 isRecurring = txn.isRecurring,
+                                subscriptionId = txn.subscriptionId?.let { subscriptionIdMap[it] },
                                 isDeleted = txn.isDeleted,
                                 isSample = txn.isSample,
                                 isDuplicateDismissed = txn.isDuplicateDismissed,

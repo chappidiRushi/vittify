@@ -174,6 +174,7 @@ class VittifyBackupParser @Inject constructor(
                 billingCycle = txn.billingCycle,
                 attachments = txn.attachments,
                 isRecurring = txn.isRecurring,
+                subscriptionId = txn.subscriptionId,
                 isDeleted = txn.isDeleted,
                 isSample = txn.isSample,
                 isDuplicateDismissed = txn.isDuplicateDismissed,

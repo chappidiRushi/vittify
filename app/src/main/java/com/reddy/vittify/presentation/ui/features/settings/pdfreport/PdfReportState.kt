@@ -47,7 +47,7 @@ data class PdfDownloadResult(
 @Immutable
 data class PdfReportUiState(
     val accounts: ImmutableList<AccountBalanceEntity> = persistentListOf(),
-    /** Keys are "bankName|accountLast4" */
+    /** Keys are account IDs (`AccountBalanceEntity.id`) */
     val selectedAccountKeys: ImmutableSet<String> = persistentSetOf(),
     val dateRangeOption: DateRangeOption = DateRangeOption.CURRENT_MONTH,
     val customStartDate: LocalDate = LocalDate.now().withDayOfMonth(1),
@@ -70,7 +70,7 @@ enum class DateRangeOption(val label: String) {
     CUSTOM("Custom Range")
 }
 
-fun AccountBalanceEntity.accountKey(): String = "$bankName|$accountLast4"
+fun AccountBalanceEntity.accountKey(): String = id
 
 fun PdfReportUiState.resolvedDateRange(): Pair<LocalDate, LocalDate> {
     val today = LocalDate.now()

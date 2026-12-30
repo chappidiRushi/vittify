@@ -187,20 +187,37 @@ class HomeViewModel @Inject constructor(
 
     private fun observeCoupleTracker() {
         viewModelScope.launch {
-            combine(
+            combine<Any?, CoupleUiProjection>(
                 p2pPreferences.coupleTrackingEnabledFlow,
                 p2pPreferences.activeViewModeFlow,
-                p2pPreferences.partnerNameFlow
-            ) { enabled, viewMode, partnerName ->
-                Triple(enabled, viewMode, partnerName)
-            }.collectLatest { (enabled, viewMode, partnerName) ->
+                p2pPreferences.partnerNameFlow,
+                p2pPreferences.partnerProfileImageUriFlow,
+                p2pPreferences.partnerProfileBackgroundColorFlow,
+                p2pPreferences.partnerOnlineFlow
+            ) { values ->
+                val enabled = values[0] as Boolean
+                val viewMode = values[1] as ViewMode
+                val partnerName = values[2] as String?
+                val partnerAvatarStr = values[3] as String?
+                val partnerAvatarBg = values[4] as Int?
+                val isOnline = values[5] as Boolean
+                CoupleUiProjection(enabled, viewMode, partnerName, partnerAvatarStr, partnerAvatarBg, isOnline)
+            }.collectLatest { proj ->
                 val myUserId = p2pPreferences.getDeviceId()
                 _uiState.update { state ->
-                    val displayName = resolveEffectiveDisplayName(enabled, viewMode, state.userName, partnerName)
+                    val displayName = resolveEffectiveDisplayName(
+                        proj.enabled,
+                        proj.viewMode,
+                        state.userName,
+                        proj.partnerName
+                    )
                     state.copy(
-                        isCoupleTrackingEnabled = enabled,
-                        activeViewMode = viewMode,
-                        partnerName = partnerName,
+                        isCoupleTrackingEnabled = proj.enabled,
+                        activeViewMode = proj.viewMode,
+                        partnerName = proj.partnerName,
+                        partnerProfileImageUri = proj.partnerAvatarStr?.let { it.toUri() },
+                        partnerProfileBackgroundColor = proj.partnerAvatarBg?.let(::Color) ?: Color.Transparent,
+                        isPartnerOnline = proj.isOnline,
                         myUserId = myUserId,
                         effectiveDisplayName = displayName,
                         abbreviatedName = abbreviateName(displayName)
@@ -209,6 +226,15 @@ class HomeViewModel @Inject constructor(
             }
         }
     }
+
+    private data class CoupleUiProjection(
+        val enabled: Boolean,
+        val viewMode: ViewMode,
+        val partnerName: String?,
+        val partnerAvatarStr: String?,
+        val partnerAvatarBg: Int?,
+        val isOnline: Boolean
+    )
 
     fun setViewMode(mode: ViewMode) {
         p2pPreferences.setActiveViewMode(mode)
@@ -282,18 +308,36 @@ class HomeViewModel @Inject constructor(
     private fun getOwnerFilter(
         viewMode: ViewMode,
         coupleEnabled: Boolean,
-        accountsList: List<AccountBalanceEntity>
-    ): ((TransactionEntity) -> Boolean)? {
-        if (!coupleEnabled || viewMode == ViewMode.COMBINED) return null
+        accountsList: List<AccountBalanceEntity>,
+        partnerDeviceId: String? = p2pPreferences.getPartnerUserId()
+    ): ((TransactionEntity) -> Boolean) {
         val myDeviceId = p2pPreferences.getDeviceId()
         val accountOwnerMap = accountsList.associate { it.id to it.ownerId }
-        val accountLast4OwnerMap = accountsList.filter { it.ownerId.isNotBlank() }.associate { it.accountLast4 to it.ownerId }
+        val unambiguousLast4OwnerMap = accountsList
+            .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+            .filter { (_, owners) -> owners.size == 1 }
+            .mapValues { (_, owners) -> owners.first() }
+
+        val effectiveMode = if (!coupleEnabled) ViewMode.PERSONAL else viewMode
         return { tx ->
-            val owner = resolveTransactionOwner(tx, accountOwnerMap, accountLast4OwnerMap)
-            when (viewMode) {
-                ViewMode.PERSONAL -> owner.isBlank() || owner == myDeviceId
-                ViewMode.PARTNER -> owner.isNotBlank() && owner != myDeviceId
-                ViewMode.COMBINED -> true
+            if (effectiveMode == ViewMode.COMBINED) {
+                true
+            } else {
+                val owner = com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                    recordOwnerId = tx.ownerId,
+                    accountId = tx.accountId ?: tx.fromAccountId,
+                    accountLast4 = tx.fromAccount,
+                    accountOwnerById = accountOwnerMap,
+                    unambiguousLast4Owner = unambiguousLast4OwnerMap,
+                    fallbackOwnerId = myDeviceId
+                )
+                when (effectiveMode) {
+                    ViewMode.PERSONAL -> com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, myDeviceId, partnerDeviceId)
+                    ViewMode.PARTNER -> com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(owner, myDeviceId, partnerDeviceId)
+                    ViewMode.COMBINED -> true
+                }
             }
         }
     }
@@ -304,34 +348,28 @@ class HomeViewModel @Inject constructor(
         coupleEnabled: Boolean,
         accountsList: List<AccountBalanceEntity>
     ): List<TransactionEntity> {
-        val filter = getOwnerFilter(viewMode, coupleEnabled, accountsList) ?: return transactions
+        val filter = getOwnerFilter(viewMode, coupleEnabled, accountsList)
         return transactions.filter(filter)
     }
-
-    private fun resolveTransactionOwner(
-        tx: TransactionEntity,
-        accountOwnerMap: Map<String, String>,
-        accountLast4OwnerMap: Map<String, String>
-    ): String = tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
-        ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
-        ?: tx.ownerId
 
     private suspend fun filterAndPartitionBalances(
         allBalances: List<AccountBalanceEntity>,
         selectedCurrency: String,
         viewMode: ViewMode,
         coupleEnabled: Boolean,
-        refreshRates: Boolean
+        refreshRates: Boolean,
+        partnerAllowsSeeBalances: Boolean = p2pPreferences.isPartnerAllowsSeeBalances()
     ): VisibleBalancesSnapshot {
         val myDeviceId = p2pPreferences.getDeviceId()
-        val viewModeFiltered = if (!coupleEnabled) {
-            allBalances
-        } else {
-            when (viewMode) {
-                ViewMode.PERSONAL -> allBalances.filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
-                ViewMode.PARTNER -> allBalances.filter { it.ownerId.isNotBlank() && it.ownerId != myDeviceId }
-                ViewMode.COMBINED -> allBalances
-            }
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val effectiveMode = if (!coupleEnabled) ViewMode.PERSONAL else viewMode
+        val viewModeFiltered = allBalances.filterByViewMode(
+            viewMode = effectiveMode,
+            coupleTrackingEnabled = coupleEnabled,
+            myDeviceId = myDeviceId,
+            partnerDeviceId = partnerId
+        ) { it.ownerId }.filter { acc ->
+            partnerAllowsSeeBalances || com.reddy.vittify.data.sync.model.isLocalOwnerRecord(acc.ownerId, myDeviceId, partnerId)
         }
 
         val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
@@ -376,11 +414,15 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 combine(
-                    p2pPreferences.activeViewModeFlow,
-                    p2pPreferences.coupleTrackingEnabledFlow,
+                    p2pPreferences.coupleViewState,
                     accountBalanceRepository.getAllLatestBalances().distinctUntilChanged()
-                ) { viewMode, coupleEnabled, accountsList ->
-                    getOwnerFilter(viewMode, coupleEnabled, accountsList)
+                ) { coupleState, accountsList ->
+                    getOwnerFilter(
+                        viewMode = coupleState.viewMode,
+                        coupleEnabled = coupleState.coupleEnabled,
+                        accountsList = accountsList,
+                        partnerDeviceId = coupleState.partnerDeviceId
+                    )
                 },
                 selectedCurrencyCombined,
                 currencyConversionService.rateChangeTrigger,
@@ -388,7 +430,7 @@ class HomeViewModel @Inject constructor(
             ) { ownerFilter, selectedCurrency, _, settlementIds ->
                 val settlementSet = settlementIds.toSet()
                 val combinedFilter: (TransactionEntity) -> Boolean = { tx ->
-                    tx.id !in settlementSet && (ownerFilter == null || ownerFilter(tx))
+                    tx.id !in settlementSet && ownerFilter(tx)
                 }
                 combinedFilter to selectedCurrency
             }
@@ -431,15 +473,16 @@ class HomeViewModel @Inject constructor(
                 accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
                 selectedCurrencyCombined,
                 currencyConversionService.rateChangeTrigger,
-                p2pPreferences.activeViewModeFlow,
-                p2pPreferences.coupleTrackingEnabledFlow
-            ) { allBalances, selectedCurrency, _, viewMode, coupleEnabled ->
+                p2pPreferences.coupleViewState,
+                p2pPreferences.partnerAllowsSeeBalancesFlow
+            ) { allBalances, selectedCurrency, _, coupleState, partnerAllowsSeeBalances ->
                 val snapshot = filterAndPartitionBalances(
                     allBalances = allBalances,
                     selectedCurrency = selectedCurrency,
-                    viewMode = viewMode,
-                    coupleEnabled = coupleEnabled,
-                    refreshRates = true
+                    viewMode = coupleState.viewMode,
+                    coupleEnabled = coupleState.coupleEnabled,
+                    refreshRates = true,
+                    partnerAllowsSeeBalances = partnerAllowsSeeBalances
                 )
                 Log.d("HomeViewModel", "Loaded ${snapshot.regularAccounts.size + snapshot.creditCards.size} account(s)")
                 _uiState.update {
@@ -594,14 +637,15 @@ class HomeViewModel @Inject constructor(
                 transactionRepository.getAllTransactions().distinctUntilChanged(),
                 selectedCurrencyCombined,
                 currencyConversionService.rateChangeTrigger,
-                p2pPreferences.coupleViewState
-            ) { allBalances, allTransactions, selectedCurrency, _, coupleState ->
+                combine(p2pPreferences.coupleViewState, p2pPreferences.partnerAllowsSeeBalancesFlow) { c, b -> c to b }
+            ) { allBalances, allTransactions, selectedCurrency, _, (coupleState, partnerAllowsSeeBalances) ->
                 val snapshot = filterAndPartitionBalances(
                     allBalances = allBalances,
                     selectedCurrency = selectedCurrency,
                     viewMode = coupleState.viewMode,
                     coupleEnabled = coupleState.coupleEnabled,
-                    refreshRates = false
+                    refreshRates = false,
+                    partnerAllowsSeeBalances = partnerAllowsSeeBalances
                 )
 
                 val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
@@ -613,13 +657,14 @@ class HomeViewModel @Inject constructor(
                     .map { it.id }
                     .toSet()
 
+                val todayEnd = LocalDate.now().atTime(java.time.LocalTime.MAX)
                 val validTransactions = filterTransactionsByViewMode(
                     allTransactions,
                     coupleState.viewMode,
                     coupleState.coupleEnabled,
                     allBalances
                 )
-                    .filter { !it.isDeleted }
+                    .filter { !it.isDeleted && !it.dateTime.isAfter(todayEnd) }
                     .filter { tx ->
                         val primaryId = tx.accountId ?: tx.fromAccountId
                         if (primaryId != null && primaryId in hiddenAccountIds) {
@@ -804,6 +849,16 @@ class HomeViewModel @Inject constructor(
 
     fun deleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                    recordOwnerId = transaction.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                    partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                )
+            ) {
+                ToastManager.show("Partner has disabled deleting shared transactions", ToastType.WARNING)
+                return@launch
+            }
             _deletedTransaction.value = transaction
             transactionRepository.deleteTransaction(transaction, hardDelete = false)
         }
@@ -811,6 +866,16 @@ class HomeViewModel @Inject constructor(
 
     fun hardDeleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                    recordOwnerId = transaction.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                    partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                )
+            ) {
+                ToastManager.show("Partner has disabled deleting shared transactions", ToastType.WARNING)
+                return@launch
+            }
             transactionRepository.deleteTransaction(transaction, hardDelete = true)
         }
     }

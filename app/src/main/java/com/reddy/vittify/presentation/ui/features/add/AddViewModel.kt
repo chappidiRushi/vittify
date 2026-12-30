@@ -31,6 +31,7 @@ import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode
 import com.reddy.vittify.data.service.AttachmentService
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.coupleViewState
 import com.reddy.vittify.domain.usecase.AddSubscriptionUseCase
 import com.reddy.vittify.domain.usecase.AddTransactionUseCase
 import com.reddy.vittify.domain.usecase.GetCategoriesUseCase
@@ -98,8 +99,19 @@ constructor(
     private var initDataJob: Job? = null
     private var transferRateJob: Job? = null
 
-    val allTags: StateFlow<List<TagEntity>> = tagRepository.getAllTags()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val allTags: StateFlow<List<TagEntity>> = combine(
+        tagRepository.getAllTags(),
+        p2pPreferences.coupleViewState
+    ) { tags, coupleState ->
+        val myDeviceId = p2pPreferences.getDeviceId()
+        tags.filter { tag ->
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                ownerId = tag.ownerId,
+                myDeviceId = myDeviceId,
+                partnerDeviceId = coupleState.partnerDeviceId
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Receipt scanning states
     val isAiEnabled: StateFlow<Boolean> = aiPreferencesRepository.isAiEnabled
@@ -163,10 +175,17 @@ constructor(
     // Accounts for dropdown (filtered to current user only, respecting preserveAccountOrder)
     val accounts: StateFlow<List<AccountBalanceEntity>> = combine(
         accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
-        userPreferencesRepository.preserveAccountOrder.distinctUntilChanged()
-    ) { list, preserveOrder ->
+        userPreferencesRepository.preserveAccountOrder.distinctUntilChanged(),
+        p2pPreferences.coupleViewState
+    ) { list, preserveOrder, coupleState ->
         val myDeviceId = p2pPreferences.getDeviceId()
-        val filtered = list.filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+        val filtered = list.filter {
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                ownerId = it.ownerId,
+                myDeviceId = myDeviceId,
+                partnerDeviceId = coupleState.partnerDeviceId
+            )
+        }
         if (preserveOrder) {
             filtered.sortedWith(compareBy({ it.bankName.lowercase() }, { it.accountLast4 }))
         } else {
@@ -269,13 +288,22 @@ constructor(
             try {
                 val (availableAccounts, mainAccountKey) = withContext(Dispatchers.IO) {
                     val myDeviceId = p2pPreferences.getDeviceId()
+                    val partnerId = p2pPreferences.getPartnerUserId()
                     val list = accountBalanceRepository.getAllLatestBalances().first()
-                        .filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+                        .filter {
+                            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                                ownerId = it.ownerId,
+                                myDeviceId = myDeviceId,
+                                partnerDeviceId = partnerId
+                            )
+                        }
                     val key = sharedPrefs.getString("main_account", null)
                     list to key
                 }
                 val mainAccount = if (mainAccountKey != null) {
-                    availableAccounts.find { "${it.bankName}_${it.accountLast4}" == mainAccountKey }
+                    availableAccounts.find {
+                        it.id == mainAccountKey || "${it.bankName}_${it.accountLast4}" == mainAccountKey
+                    }
                 } else {
                     availableAccounts.firstOrNull()
                 }

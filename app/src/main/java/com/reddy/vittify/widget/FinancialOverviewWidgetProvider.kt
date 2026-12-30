@@ -14,8 +14,15 @@ import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
+import com.reddy.vittify.data.sync.model.resolveRecordOwnerId
 import com.reddy.vittify.utils.CurrencyFormatter
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -37,8 +44,10 @@ class FinancialOverviewWidgetProvider : AppWidgetProvider() {
         fun accountBalanceRepository(): AccountBalanceRepository
         fun transactionRepository(): TransactionRepository
         fun subscriptionRepository(): SubscriptionRepository
+        fun personLedgerRepository(): PersonLedgerRepository
         fun currencyRepository(): CurrencyRepository
         fun currencyConversionService(): CurrencyConversionService
+        fun p2pPreferences(): P2pSyncPreferencesRepository
     }
 
     override fun onUpdate(
@@ -90,19 +99,39 @@ class FinancialOverviewWidgetProvider : AppWidgetProvider() {
 
             val baseCurrency = entryPoint.currencyRepository().effectiveBaseCurrencyCode.first()
             val conversionService = entryPoint.currencyConversionService()
+            val p2pPrefs = entryPoint.p2pPreferences()
+            val coupleState = p2pPrefs.coupleViewState.first()
+            val partnerAllowsSeeBalances = p2pPrefs.partnerAllowsSeeBalancesFlow.first()
+            val myDeviceId = p2pPrefs.getDeviceId()
+            val partnerId = coupleState.partnerDeviceId
 
-            // 1. Calculate Net Worth
+            // 1. Calculate Net Worth scoped by ViewMode, partner permissions & hidden accounts
             val sharedPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
             val hiddenAccounts = sharedPrefs.getStringSet("hidden_accounts", emptySet()) ?: emptySet()
-            val allBalances = entryPoint.accountBalanceRepository().getAllLatestBalances().first()
+            val rawBalances = entryPoint.accountBalanceRepository().getAllLatestBalances().first()
+            val accountOwnerById = rawBalances.associate { it.id to it.ownerId }
+            val unambiguousLast4Owner = rawBalances
+                .filter { it.accountLast4.isNotBlank() }
+                .groupBy { it.accountLast4 }
+                .mapNotNull { (last4, list) ->
+                    val owners = list.map { it.ownerId }.filter { it.isNotBlank() }.distinct()
+                    if (owners.size == 1) last4 to owners.first() else null
+                }
+                .toMap()
+
+            val allBalances = rawBalances
+                .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { it.ownerId }
                 .filter { account ->
+                    if (!partnerAllowsSeeBalances && isPartnerOwnerRecord(account.ownerId, myDeviceId, partnerId)) {
+                        return@filter false
+                    }
                     val legacyKey = "${account.bankName}_${account.accountLast4}"
                     !hiddenAccounts.contains(account.id) && !hiddenAccounts.contains(legacyKey)
                 }
 
             var netWorth = BigDecimal.ZERO
             for (account in allBalances) {
-                val amt = if (account.currency == baseCurrency) {
+                val amt = if (account.currency.equals(baseCurrency, ignoreCase = true)) {
                     account.balance
                 } else {
                     conversionService.convertAmount(
@@ -118,24 +147,43 @@ class FinancialOverviewWidgetProvider : AppWidgetProvider() {
                 }
             }
 
-            // 2. Calculate Active Subscriptions
+            // 2. Calculate Active Subscriptions scoped by ViewMode
             val activeSubscriptionsCount = entryPoint.subscriptionRepository()
                 .getActiveSubscriptions()
                 .first()
+                .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { it.ownerId }
                 .size
 
-            // 3. Calculate Current Month Income & Expense
+            // 3. Calculate Current Month Income & Expense scoped by ViewMode (skip settlements/markers, honor CC CREDIT)
             val now = LocalDate.now()
             val firstDay = now.withDayOfMonth(1)
             val lastDay = now.withDayOfMonth(now.lengthOfMonth())
+            val settlementIds = entryPoint.personLedgerRepository().getSettlementTransactionIdsSync().toSet()
+            val ccAccountIds = rawBalances.filter { it.isCreditCard }.map { it.id }.toSet()
+            val ccLast4Keys = rawBalances
+                .filter { it.isCreditCard && it.accountLast4.isNotBlank() }
+                .map { "${it.accountLast4}|${isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)}" }
+                .toSet()
+
             val monthTransactions = entryPoint.transactionRepository()
                 .getTransactionsBetweenDates(firstDay, lastDay)
                 .first()
+                .filter { !it.isDeleted && !it.transactionType.isBalanceMarker() && it.id !in settlementIds }
+                .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, partnerId) { tx ->
+                    resolveRecordOwnerId(
+                        recordOwnerId = tx.ownerId,
+                        accountId = tx.fromAccountId ?: tx.toAccountId,
+                        accountLast4 = tx.fromAccount ?: tx.toAccount,
+                        accountOwnerById = accountOwnerById,
+                        unambiguousLast4Owner = unambiguousLast4Owner,
+                        fallbackOwnerId = myDeviceId
+                    )
+                }
 
             var monthlyIncome = BigDecimal.ZERO
             var monthlyExpense = BigDecimal.ZERO
             for (txn in monthTransactions) {
-                val amt = if (txn.currency == baseCurrency) {
+                val amt = if (txn.currency.equals(baseCurrency, ignoreCase = true)) {
                     txn.amount
                 } else {
                     conversionService.convertAmount(
@@ -147,6 +195,16 @@ class FinancialOverviewWidgetProvider : AppWidgetProvider() {
                 when (txn.transactionType) {
                     TransactionType.INCOME -> monthlyIncome = monthlyIncome.add(amt)
                     TransactionType.EXPENSE -> monthlyExpense = monthlyExpense.add(amt)
+                    TransactionType.CREDIT -> {
+                        val isCc = txn.accountId in ccAccountIds ||
+                            txn.fromAccountId in ccAccountIds ||
+                            "${txn.fromAccount.orEmpty()}|${isLocalOwnerRecord(txn.ownerId, myDeviceId, partnerId)}" in ccLast4Keys
+                        if (isCc) {
+                            monthlyExpense = monthlyExpense.add(amt)
+                        } else {
+                            monthlyIncome = monthlyIncome.add(amt)
+                        }
+                    }
                     else -> {}
                 }
             }

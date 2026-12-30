@@ -167,7 +167,7 @@ fun DataPrivacyScreen(
         topBar = {
             VittifyTopAppBar(
                 mode = VittifyTopBarMode.Standard(
-                    title = stringResource(R.string.data_privacy_title),
+                    title = "Privacy & Data Health",
                     showBackButton = true,
                     onBackClick = onNavigateBack
                 ),

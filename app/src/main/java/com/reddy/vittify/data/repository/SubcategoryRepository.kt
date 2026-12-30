@@ -60,7 +60,6 @@ class SubcategoryRepository @Inject constructor(
             color = color,
             isSystem = false
         )
-        return subcategoryDao.insertSubcategory(subcategory)
         val id = subcategoryDao.insertSubcategory(subcategory)
         val category = categoryDao.getCategoryById(categoryId)
         val categoryName = category?.name ?: ""
@@ -69,9 +68,6 @@ class SubcategoryRepository @Inject constructor(
     }
 
     suspend fun updateSubcategory(subcategory: SubcategoryEntity) {
-        subcategoryDao.updateSubcategory(
-            subcategory.copy(updatedAt = LocalDateTime.now())
-        )
         val updated = subcategory.copy(updatedAt = LocalDateTime.now())
         subcategoryDao.updateSubcategory(updated)
         val category = categoryDao.getCategoryById(updated.categoryId)

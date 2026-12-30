@@ -29,14 +29,17 @@ import com.reddy.vittify.data.sync.model.SyncChangeEntity
 import com.reddy.vittify.data.sync.model.SyncChangePayload
 import com.reddy.vittify.data.sync.model.TagNaturalKey
 import com.reddy.vittify.data.sync.model.TagSyncPayload
+import com.reddy.vittify.data.sync.model.TransactionItemSyncItem
 import com.reddy.vittify.data.sync.model.TransactionItemsSyncPayload
 import com.reddy.vittify.data.sync.model.TransactionTagsSyncPayload
 import kotlinx.coroutines.flow.first
-import java.time.Instant
+import java.math.BigDecimal
 import java.time.LocalDateTime
-import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.UUID
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.domain.service.TransactionBalanceService
+import com.reddy.vittify.utils.NanoId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -49,78 +52,155 @@ data class MergeBatchResult(
 class SyncMergeEngine @Inject constructor(
     private val database: VittifyDatabase,
     private val serializer: SyncJsonSerializer,
-    private val p2pPreferences: P2pSyncPreferencesRepository
+    private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val transactionBalanceService: dagger.Lazy<TransactionBalanceService>? = null
 ) {
     companion object {
         private const val TAG = "SyncMergeEngine"
     }
 
+    private sealed class RecalcAction {
+        data class Insert(val tx: TransactionEntity) : RecalcAction()
+        data class Update(val oldTx: TransactionEntity, val newTx: TransactionEntity) : RecalcAction()
+        data class Delete(val oldTx: TransactionEntity, val deletedAtMs: Long) : RecalcAction()
+    }
+
     suspend fun applyRemoteChanges(changes: List<SyncChangePayload>): Int =
         applyRemoteChangesDetailed(changes).appliedCount
 
-    suspend fun applyRemoteChangesDetailed(changes: List<SyncChangePayload>): MergeBatchResult = database.withTransaction {
-        var appliedCount = 0
-        val failedChangeIds = mutableSetOf<Long>()
+    suspend fun applyRemoteChangesDetailed(changes: List<SyncChangePayload>): MergeBatchResult {
+        val recalcActions = mutableListOf<RecalcAction>()
+        val mergedAccountTimes = mutableMapOf<String, Long>()
+        val result = database.withTransaction {
+            var appliedCount = 0
+            val failedChangeIds = mutableSetOf<Long>()
 
-        val existingTxns = database.transactionDao().getAllTransactionsIncludingDeleted().first()
-        val existingByUuid = existingTxns.filter { it.uuid.isNotBlank() }.associateBy { it.uuid }.toMutableMap()
-        val existingByContent = existingTxns.associateBy {
-            "${it.merchantName}_${it.amount}_${it.dateTime}_${it.ownerId}"
-        }.toMutableMap()
+            val existingTxns = database.transactionDao().getAllTransactionsIncludingDeleted().first()
+            val existingByUuid = existingTxns.filter { it.uuid.isNotBlank() }.associateBy { it.uuid }.toMutableMap()
+            val existingByContent = existingTxns.associateBy {
+                "${it.merchantName}_${it.amount}_${it.dateTime}_${it.ownerId}"
+            }.toMutableMap()
 
-        // Sort so dependencies (tags, transactions, split items, budgets, debt entries) merge before links and settlements
-        val ordered = changes.sortedWith(
-            compareBy(
-                {
-                    when (it.entityType) {
-                        SyncChangeEntity.TYPE_CATEGORY -> 0
-                        SyncChangeEntity.TYPE_SUBCATEGORY -> 1
-                        SyncChangeEntity.TYPE_ACCOUNT -> 2
-                        SyncChangeEntity.TYPE_CARD -> 3
-                        SyncChangeEntity.TYPE_TAG -> 4
-                        SyncChangeEntity.TYPE_TRANSACTION -> 5
-                        SyncChangeEntity.TYPE_TRANSACTION_ITEMS -> 6
-                        SyncChangeEntity.TYPE_BUDGET -> 7
-                        SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS -> 8
-                        SyncChangeEntity.TYPE_BUDGET_SCOPE -> 9
-                        SyncChangeEntity.TYPE_TRANSACTION_TAGS -> 10
-                        SyncChangeEntity.TYPE_LEDGER_ENTRY -> 11
-                        else -> 12
+            // Sort so dependencies (tags, subscriptions, rules, accounts, transactions, split items, budgets, debt entries) merge before links and settlements
+            val ordered = changes.sortedWith(
+                compareBy(
+                    {
+                        when (it.entityType) {
+                            SyncChangeEntity.TYPE_CATEGORY -> 0
+                            SyncChangeEntity.TYPE_SUBCATEGORY -> 1
+                            SyncChangeEntity.TYPE_ACCOUNT -> 2
+                            SyncChangeEntity.TYPE_CARD -> 3
+                            SyncChangeEntity.TYPE_SUBSCRIPTION -> 4
+                            SyncChangeEntity.TYPE_RULE -> 5
+                            SyncChangeEntity.TYPE_TAG -> 6
+                            SyncChangeEntity.TYPE_TRANSACTION -> 7
+                            SyncChangeEntity.TYPE_TRANSACTION_ITEMS -> 8
+                            SyncChangeEntity.TYPE_BUDGET -> 9
+                            SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS -> 10
+                            SyncChangeEntity.TYPE_BUDGET_SCOPE -> 11
+                            SyncChangeEntity.TYPE_TRANSACTION_TAGS -> 12
+                            SyncChangeEntity.TYPE_LEDGER_ENTRY -> 13
+                            else -> 14
+                        }
+                    },
+                    {
+                        if (it.entityType == SyncChangeEntity.TYPE_LEDGER_ENTRY && hasSettledEntryUuid(it)) 1 else 0
                     }
-                },
-                {
-                    if (it.entityType == SyncChangeEntity.TYPE_LEDGER_ENTRY && hasSettledEntryUuid(it)) 1 else 0
-                }
+                )
             )
-        )
 
-        for (change in ordered) {
-            try {
-                val applied = when (change.entityType) {
-                    SyncChangeEntity.TYPE_TRANSACTION -> mergeTransaction(change, existingByUuid, existingByContent)
-                    SyncChangeEntity.TYPE_TRANSACTION_ITEMS -> mergeTransactionItems(change, existingByUuid)
-                    SyncChangeEntity.TYPE_CATEGORY -> mergeCategory(change)
-                    SyncChangeEntity.TYPE_ACCOUNT -> mergeAccount(change)
-                    SyncChangeEntity.TYPE_CARD -> mergeCard(change)
-                    SyncChangeEntity.TYPE_BUDGET -> mergeBudget(change)
-                    SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS -> mergeBudgetCategoryLimits(change)
-                    SyncChangeEntity.TYPE_BUDGET_SCOPE -> mergeBudgetScope(change)
-                    SyncChangeEntity.TYPE_TAG -> mergeTag(change)
-                    SyncChangeEntity.TYPE_TRANSACTION_TAGS -> mergeTransactionTags(change, existingByUuid)
-                    SyncChangeEntity.TYPE_LEDGER_ENTRY -> mergeLedgerEntry(change, existingByUuid)
-                    SyncChangeEntity.TYPE_SUBSCRIPTION -> mergeSubscription(change)
-                    SyncChangeEntity.TYPE_SUBCATEGORY -> mergeSubcategory(change)
-                    SyncChangeEntity.TYPE_RULE -> mergeRule(change)
-                    else -> false
+            for (change in ordered) {
+                try {
+                    val applied = when (change.entityType) {
+                        SyncChangeEntity.TYPE_TRANSACTION -> mergeTransaction(change, existingByUuid, existingByContent, recalcActions)
+                        SyncChangeEntity.TYPE_TRANSACTION_ITEMS -> mergeTransactionItems(change, existingByUuid)
+                        SyncChangeEntity.TYPE_CATEGORY -> mergeCategory(change)
+                        SyncChangeEntity.TYPE_ACCOUNT -> mergeAccount(change, mergedAccountTimes)
+                        SyncChangeEntity.TYPE_CARD -> mergeCard(change)
+                        SyncChangeEntity.TYPE_BUDGET -> mergeBudget(change)
+                        SyncChangeEntity.TYPE_BUDGET_CATEGORY_LIMITS -> mergeBudgetCategoryLimits(change)
+                        SyncChangeEntity.TYPE_BUDGET_SCOPE -> mergeBudgetScope(change)
+                        SyncChangeEntity.TYPE_TAG -> mergeTag(change)
+                        SyncChangeEntity.TYPE_TRANSACTION_TAGS -> mergeTransactionTags(change, existingByUuid)
+                        SyncChangeEntity.TYPE_LEDGER_ENTRY -> mergeLedgerEntry(change, existingByUuid)
+                        SyncChangeEntity.TYPE_SUBSCRIPTION -> mergeSubscription(change)
+                        SyncChangeEntity.TYPE_SUBCATEGORY -> mergeSubcategory(change)
+                        SyncChangeEntity.TYPE_RULE -> mergeRule(change)
+                        else -> false
+                    }
+                    if (applied) appliedCount++
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to apply remote change for ${change.entityType}:${change.entityId}", e)
+                    change.changeId?.let(failedChangeIds::add)
                 }
-                if (applied) appliedCount++
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to apply remote change for ${change.entityType}:${change.entityId}", e)
-                change.changeId?.let(failedChangeIds::add)
             }
+
+            MergeBatchResult(appliedCount = appliedCount, failedChangeIds = failedChangeIds)
         }
 
-        MergeBatchResult(appliedCount = appliedCount, failedChangeIds = failedChangeIds)
+        if (recalcActions.isNotEmpty()) {
+            transactionBalanceService?.get()?.let { svc ->
+                runCatching {
+                    val accountsById = database.accountBalanceDao().getAllBalances().first()
+                        .associateBy { it.id }
+                    val netDeltaByAccountId = linkedMapOf<String, BigDecimal>()
+
+                    for (action in recalcActions) {
+                        val actionTimestampMs: Long
+                        val deltasByAccount: Map<String, BigDecimal>
+                        when (action) {
+                            is RecalcAction.Insert -> {
+                                actionTimestampMs = toEpochMillis(action.tx.updatedAt)
+                                deltasByAccount = svc.computeTransactionEffectsByAccountId(action.tx, accountsById)
+                            }
+                            is RecalcAction.Update -> {
+                                actionTimestampMs = toEpochMillis(action.newTx.updatedAt)
+                                val oldEffects = svc.computeTransactionEffectsByAccountId(action.oldTx, accountsById)
+                                val newEffects = svc.computeTransactionEffectsByAccountId(action.newTx, accountsById)
+                                val combined = linkedMapOf<String, BigDecimal>()
+                                for (accId in (oldEffects.keys + newEffects.keys)) {
+                                    val diff = (newEffects[accId] ?: BigDecimal.ZERO) - (oldEffects[accId] ?: BigDecimal.ZERO)
+                                    if (diff.compareTo(BigDecimal.ZERO) != 0) combined[accId] = diff
+                                }
+                                deltasByAccount = combined
+                            }
+                            is RecalcAction.Delete -> {
+                                actionTimestampMs = action.deletedAtMs
+                                deltasByAccount = svc.computeTransactionEffectsByAccountId(action.oldTx, accountsById)
+                                    .mapValues { (_, effect) -> effect.negate() }
+                            }
+                        }
+
+                        for ((accountId, delta) in deltasByAccount) {
+                            val acc = accountsById[accountId] ?: continue
+                            // Partner-owned accounts already replicate their authoritative balances via TYPE_ACCOUNT
+                            // (e.g. Sample Data, SMS balanceAfter, or category edits after creation); applying txn
+                            // deltas on top of them double-counts balances across two phones.
+                            if (!isLocalOwnerRecord(acc.ownerId)) continue
+                            val batchAccountTime = mergedAccountTimes[accountId]
+                            val skipBecauseAuthoritativeAccountSynced =
+                                batchAccountTime != null && batchAccountTime >= actionTimestampMs
+                            if (!skipBecauseAuthoritativeAccountSynced) {
+                                netDeltaByAccountId[accountId] =
+                                    (netDeltaByAccountId[accountId] ?: BigDecimal.ZERO) + delta
+                            }
+                        }
+                    }
+
+                    for ((accountId, netDelta) in netDeltaByAccountId) {
+                        if (netDelta.compareTo(BigDecimal.ZERO) == 0) continue
+                        val freshAcc = database.accountBalanceDao().getBalanceById(accountId) ?: continue
+                        val updatedBalance = freshAcc.balance + netDelta
+                        if (isLocalOwnerRecord(freshAcc.ownerId)) {
+                            svc.updateLocalAccountBalanceFromMerge(freshAcc, updatedBalance)
+                        } else {
+                            database.accountBalanceDao().updateBalance(freshAcc.copy(balance = updatedBalance))
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "Balance recalculation failed after remote merge", it) }
+            }
+        }
+        return result
     }
 
     private fun hasSettledEntryUuid(change: SyncChangePayload): Boolean {
@@ -138,7 +218,8 @@ class SyncMergeEngine @Inject constructor(
     private suspend fun mergeTransaction(
         change: SyncChangePayload,
         existingByUuid: MutableMap<String, TransactionEntity>,
-        existingByContent: MutableMap<String, TransactionEntity>
+        existingByContent: MutableMap<String, TransactionEntity>,
+        recalcActions: MutableList<RecalcAction>
     ): Boolean {
         val remoteTxn = serializer.fromJson(change.payloadJson, TransactionEntity::class.java)
         val txnUuid = remoteTxn.uuid.ifBlank { change.entityId }
@@ -171,6 +252,7 @@ class SyncMergeEngine @Inject constructor(
                     val inserted = toInsert.copy(id = newId)
                     existingByUuid[finalUuid] = inserted
                     existingByContent["${inserted.merchantName}_${inserted.amount}_${inserted.dateTime}_${inserted.ownerId}"] = inserted
+                    if (!inserted.isDeleted) recalcActions.add(RecalcAction.Insert(inserted))
                     true
                 } else {
                     if (isMyRecord && !p2pPreferences.isPartnerCanEditMyData()) {
@@ -191,6 +273,7 @@ class SyncMergeEngine @Inject constructor(
                             existingByUuid[toUpdate.uuid] = toUpdate
                         }
                         existingByContent["${toUpdate.merchantName}_${toUpdate.amount}_${toUpdate.dateTime}_${toUpdate.ownerId}"] = toUpdate
+                        recalcActions.add(RecalcAction.Update(existing, toUpdate))
                         true
                     } else false
                 }
@@ -214,6 +297,7 @@ class SyncMergeEngine @Inject constructor(
                             existingByUuid[toUpdate.uuid] = toUpdate
                         }
                         existingByContent["${toUpdate.merchantName}_${toUpdate.amount}_${toUpdate.dateTime}_${toUpdate.ownerId}"] = toUpdate
+                        recalcActions.add(RecalcAction.Update(existing, toUpdate))
                         true
                     } else false
                 } else {
@@ -227,6 +311,7 @@ class SyncMergeEngine @Inject constructor(
                     val inserted = toInsert.copy(id = newId)
                     existingByUuid[finalUuid] = inserted
                     existingByContent["${inserted.merchantName}_${inserted.amount}_${inserted.dateTime}_${inserted.ownerId}"] = inserted
+                    if (!inserted.isDeleted) recalcActions.add(RecalcAction.Insert(inserted))
                     true
                 }
             }
@@ -248,6 +333,7 @@ class SyncMergeEngine @Inject constructor(
                         existingByUuid[toDelete.uuid] = toDelete
                     }
                     existingByContent["${toDelete.merchantName}_${toDelete.amount}_${toDelete.dateTime}_${toDelete.ownerId}"] = toDelete
+                    recalcActions.add(RecalcAction.Delete(existing, remoteTime))
                     true
                 } else false
             }
@@ -262,7 +348,11 @@ class SyncMergeEngine @Inject constructor(
         val payload = serializer.fromJson(change.payloadJson, TransactionItemsSyncPayload::class.java)
         val targetTx = existingByUuid[payload.transactionUuid]
             ?: database.transactionDao().getTransactionByUuid(payload.transactionUuid)
-            ?: return false
+            ?: if (change.operation == SyncChangeEntity.OP_DELETE) {
+                return false
+            } else {
+                throw IllegalStateException("Parent transaction ${payload.transactionUuid} missing for split items")
+            }
 
         if (isLocalOwnerRecord(targetTx.ownerId) && !p2pPreferences.isPartnerCanEditMyData()) {
             Log.d(TAG, "Rejecting remote split-item update on local transaction: partnerCanEditMyData disabled")
@@ -284,33 +374,63 @@ class SyncMergeEngine @Inject constructor(
         }
         if (isUnchanged) return false
 
-        if (existingItems.size == payload.items.size && existingItems.isNotEmpty()) {
-            // Update in place to keep item IDs (and item tags / ledger item links) intact
-            existingItems.zip(payload.items).forEach { (local, remote) ->
-                database.transactionItemDao().updateItem(
-                    local.copy(
+        // Match existing items in-place (preserving IDs so TransactionItemTag & Ledger item FKs remain intact)
+        val unmatchedExisting = existingItems.toMutableList()
+        val matchedPairs = ArrayList<Pair<TransactionItemEntity, TransactionItemSyncItem>>(payload.items.size)
+        val unmatchedRemote = ArrayList<TransactionItemSyncItem>()
+
+        payload.items.forEach { remote ->
+            val matchIndex = unmatchedExisting.indexOfFirst {
+                it.name == remote.name && it.amount.compareTo(remote.amount) == 0 && it.category == remote.category
+            }.takeIf { it >= 0 }
+                ?: unmatchedExisting.indexOfFirst { it.name == remote.name && it.category == remote.category }
+            if (matchIndex >= 0) {
+                val local = unmatchedExisting.removeAt(matchIndex)
+                matchedPairs.add(local to remote)
+            } else {
+                unmatchedRemote.add(remote)
+            }
+        }
+
+        matchedPairs.forEach { (local, remote) ->
+            database.transactionItemDao().updateItem(
+                local.copy(
+                    name = remote.name,
+                    amount = remote.amount,
+                    category = remote.category,
+                    subcategory = remote.subcategory
+                )
+            )
+        }
+        // Pair remaining surplus local rows in order to preserve IDs where possible
+        val reusableCount = minOf(unmatchedExisting.size, unmatchedRemote.size)
+        for (i in 0 until reusableCount) {
+            val local = unmatchedExisting[i]
+            val remote = unmatchedRemote[i]
+            database.transactionItemDao().updateItem(
+                local.copy(
+                    name = remote.name,
+                    amount = remote.amount,
+                    category = remote.category,
+                    subcategory = remote.subcategory
+                )
+            )
+        }
+        for (i in reusableCount until unmatchedExisting.size) {
+            database.transactionItemDao().deleteItem(unmatchedExisting[i])
+        }
+        if (reusableCount < unmatchedRemote.size) {
+            database.transactionItemDao().insertItems(
+                unmatchedRemote.drop(reusableCount).map { remote ->
+                    TransactionItemEntity(
+                        transactionId = targetTx.id,
                         name = remote.name,
                         amount = remote.amount,
                         category = remote.category,
                         subcategory = remote.subcategory
                     )
-                )
-            }
-        } else {
-            database.transactionItemDao().deleteItemsForTransaction(targetTx.id)
-            if (payload.items.isNotEmpty()) {
-                database.transactionItemDao().insertItems(
-                    payload.items.map { remote ->
-                        TransactionItemEntity(
-                            transactionId = targetTx.id,
-                            name = remote.name,
-                            amount = remote.amount,
-                            category = remote.category,
-                            subcategory = remote.subcategory
-                        )
-                    }
-                )
-            }
+                }
+            )
         }
         return true
     }
@@ -324,13 +444,20 @@ class SyncMergeEngine @Inject constructor(
                 if (existing == null) {
                     database.categoryDao().insertCategory(remoteCat.copy(id = 0))
                     true
-                } else false
+                } else {
+                    val remoteTime = toEpochMillis(remoteCat.updatedAt)
+                    val localTime = toEpochMillis(existing.updatedAt)
+                    if (remoteTime > localTime && p2pPreferences.isPartnerCanEditMyData()) {
+                        database.categoryDao().updateCategory(remoteCat.copy(id = existing.id))
+                        true
+                    } else false
+                }
             }
             SyncChangeEntity.OP_UPDATE -> {
                 if (existing != null) {
                     val remoteTime = toEpochMillis(remoteCat.updatedAt)
                     val localTime = toEpochMillis(existing.updatedAt)
-                    if (remoteTime > localTime) {
+                    if (remoteTime > localTime && p2pPreferences.isPartnerCanEditMyData()) {
                         database.categoryDao().updateCategory(remoteCat.copy(id = existing.id))
                         true
                     } else false
@@ -340,7 +467,7 @@ class SyncMergeEngine @Inject constructor(
                 }
             }
             SyncChangeEntity.OP_DELETE -> {
-                if (existing != null && !existing.isSystem) {
+                if (existing != null && !existing.isSystem && p2pPreferences.isPartnerCanDeleteMyData()) {
                     database.categoryDao().deleteCategory(existing.id)
                     true
                 } else false
@@ -349,18 +476,26 @@ class SyncMergeEngine @Inject constructor(
         }
     }
 
-    private suspend fun mergeAccount(change: SyncChangePayload): Boolean {
+    private suspend fun mergeAccount(
+        change: SyncChangePayload,
+        mergedAccountTimes: MutableMap<String, Long>
+    ): Boolean {
         val remoteAccount = serializer.fromJson(change.payloadJson, AccountBalanceEntity::class.java)
         val effectiveOwnerId = remoteAccount.ownerId.ifBlank { change.originDeviceId }
-        val existing = database.accountBalanceDao().getBalanceById(remoteAccount.id)
+        val byIdCandidate = database.accountBalanceDao().getBalanceById(remoteAccount.id)
+        val byIdMatchingOwner = byIdCandidate?.takeIf {
+            it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && isLocalOwnerRecord(effectiveOwnerId))
+        }
+        val existing = byIdMatchingOwner
             ?: database.accountBalanceDao().getAllBalances().first().firstOrNull {
                 it.bankName == remoteAccount.bankName &&
                     it.accountLast4 == remoteAccount.accountLast4 &&
                     (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && isLocalOwnerRecord(effectiveOwnerId)))
             }
         val isMyRecord = existing != null && isLocalOwnerRecord(existing.ownerId)
+        val safeInsertId = if (existing == null && byIdCandidate != null) NanoId.generate() else (existing?.id ?: remoteAccount.id)
         val accountWithOwner = remoteAccount.copy(
-            id = existing?.id ?: remoteAccount.id,
+            id = safeInsertId,
             ownerId = existing?.ownerId?.ifBlank { effectiveOwnerId } ?: effectiveOwnerId
         )
 
@@ -368,6 +503,10 @@ class SyncMergeEngine @Inject constructor(
             SyncChangeEntity.OP_INSERT -> {
                 if (existing == null) {
                     database.accountBalanceDao().insertBalance(accountWithOwner)
+                    mergedAccountTimes[accountWithOwner.id] = maxOf(
+                        mergedAccountTimes[accountWithOwner.id] ?: Long.MIN_VALUE,
+                        toEpochMillis(accountWithOwner.updatedAt)
+                    )
                     true
                 } else {
                     if (isMyRecord && !p2pPreferences.isPartnerCanEditMyData()) return false
@@ -375,6 +514,10 @@ class SyncMergeEngine @Inject constructor(
                     val localTime = toEpochMillis(existing.updatedAt)
                     if (remoteTime > localTime) {
                         database.accountBalanceDao().updateBalance(accountWithOwner)
+                        mergedAccountTimes[accountWithOwner.id] = maxOf(
+                            mergedAccountTimes[accountWithOwner.id] ?: Long.MIN_VALUE,
+                            remoteTime
+                        )
                         true
                     } else false
                 }
@@ -386,10 +529,18 @@ class SyncMergeEngine @Inject constructor(
                     val localTime = toEpochMillis(existing.updatedAt)
                     if (remoteTime > localTime) {
                         database.accountBalanceDao().updateBalance(accountWithOwner)
+                        mergedAccountTimes[accountWithOwner.id] = maxOf(
+                            mergedAccountTimes[accountWithOwner.id] ?: Long.MIN_VALUE,
+                            remoteTime
+                        )
                         true
                     } else false
                 } else {
                     database.accountBalanceDao().insertBalance(accountWithOwner)
+                    mergedAccountTimes[accountWithOwner.id] = maxOf(
+                        mergedAccountTimes[accountWithOwner.id] ?: Long.MIN_VALUE,
+                        toEpochMillis(accountWithOwner.updatedAt)
+                    )
                     true
                 }
             }
@@ -508,9 +659,10 @@ class SyncMergeEngine @Inject constructor(
         }
 
         val parentCategory = database.categoryDao().getCategoryByName(catName)
-            ?: run {
-                Log.w(TAG, "Parent category '$catName' not found locally for subcategory '$subName'")
+            ?: if (change.operation == SyncChangeEntity.OP_DELETE) {
                 return false
+            } else {
+                throw IllegalStateException("Parent category '$catName' not found yet for subcategory '$subName'")
             }
 
         val existingList = database.subcategoryDao().getSubcategoriesByCategoryId(parentCategory.id).first()
@@ -573,7 +725,7 @@ class SyncMergeEngine @Inject constructor(
                 }
             }
             SyncChangeEntity.OP_DELETE -> {
-                if (existing != null) {
+                if (existing != null && !existing.isSystem && p2pPreferences.isPartnerCanDeleteMyData()) {
                     database.subcategoryDao().deleteSubcategory(existing)
                     true
                 } else false
@@ -596,6 +748,7 @@ class SyncMergeEngine @Inject constructor(
             }
             SyncChangeEntity.OP_UPDATE -> {
                 if (existing != null) {
+                    if (!p2pPreferences.isPartnerCanEditMyData()) return false
                     if (toEpochMillis(remoteRule.updatedAt) >= toEpochMillis(existing.updatedAt)) {
                         database.ruleDao().updateRule(remoteRule.copy(id = existing.id))
                         true
@@ -606,7 +759,7 @@ class SyncMergeEngine @Inject constructor(
                 }
             }
             SyncChangeEntity.OP_DELETE -> {
-                if (existing != null) {
+                if (existing != null && p2pPreferences.isPartnerCanDeleteMyData()) {
                     database.ruleDao().deleteRule(existing)
                     true
                 } else false
@@ -662,8 +815,12 @@ class SyncMergeEngine @Inject constructor(
             it.name == payload.budgetName &&
                 it.year == payload.budgetYear &&
                 it.month == payload.budgetMonth &&
-                (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && effectiveOwnerId == change.originDeviceId))
-        } ?: return false
+                (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && isLocalOwnerRecord(effectiveOwnerId)))
+        } ?: if (change.operation == SyncChangeEntity.OP_DELETE) {
+            return false
+        } else {
+            throw IllegalStateException("Parent budget '${payload.budgetName}' missing for category limits")
+        }
         if (isLocalOwnerRecord(targetBudget.ownerId) && !p2pPreferences.isPartnerCanEditMyData()) return false
 
         database.budgetDao().deleteCategoryLimitsForBudget(targetBudget.id)
@@ -688,11 +845,24 @@ class SyncMergeEngine @Inject constructor(
         val remoteSub = serializer.fromJson(change.payloadJson, SubscriptionEntity::class.java)
         val effectiveOwnerId = remoteSub.ownerId.ifBlank { change.originDeviceId }
         val existingList = database.subscriptionDao().getAllSubscriptions().first()
-        val existing = existingList.firstOrNull {
-            it.merchantName.equals(remoteSub.merchantName, ignoreCase = true) &&
-                it.amount.compareTo(remoteSub.amount) == 0 &&
-                (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && isLocalOwnerRecord(effectiveOwnerId)))
+        fun ownerMatches(it: SubscriptionEntity) =
+            it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && isLocalOwnerRecord(effectiveOwnerId))
+        val existing = (!remoteSub.umn.isNullOrBlank()).let { hasUmn ->
+            if (hasUmn) existingList.firstOrNull { it.umn == remoteSub.umn && ownerMatches(it) } else null
         }
+            ?: existingList.firstOrNull {
+                it.merchantName.equals(remoteSub.merchantName, ignoreCase = true) &&
+                    it.amount.compareTo(remoteSub.amount) == 0 &&
+                    ownerMatches(it)
+            }
+            ?: existingList.filter { it.merchantName.equals(remoteSub.merchantName, ignoreCase = true) && ownerMatches(it) }
+                .singleOrNull()
+            ?: existingList.filter {
+                it.amount.compareTo(remoteSub.amount) == 0 &&
+                    it.billingCycle == remoteSub.billingCycle &&
+                    it.nextPaymentDate == remoteSub.nextPaymentDate &&
+                    ownerMatches(it)
+            }.singleOrNull()
         val isMyRecord = existing != null && isLocalOwnerRecord(existing.ownerId)
 
         return when (change.operation) {
@@ -805,7 +975,11 @@ class SyncMergeEngine @Inject constructor(
         val payload = serializer.fromJson(change.payloadJson, TransactionTagsSyncPayload::class.java)
         val targetTx = existingByUuid[payload.transactionUuid]
             ?: database.transactionDao().getTransactionByUuid(payload.transactionUuid)
-            ?: return false
+            ?: if (change.operation == SyncChangeEntity.OP_DELETE) {
+                return false
+            } else {
+                throw IllegalStateException("Parent transaction ${payload.transactionUuid} missing for tags")
+            }
         if (isLocalOwnerRecord(targetTx.ownerId) && !p2pPreferences.isPartnerCanEditMyData()) return false
 
         if (change.operation == SyncChangeEntity.OP_DELETE) {
@@ -850,8 +1024,12 @@ class SyncMergeEngine @Inject constructor(
             it.name == payload.budgetName &&
                 it.year == payload.budgetYear &&
                 it.month == payload.budgetMonth &&
-                (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && effectiveOwnerId == change.originDeviceId))
-        } ?: return false
+                (it.ownerId == effectiveOwnerId || (it.ownerId.isBlank() && isLocalOwnerRecord(effectiveOwnerId)))
+        } ?: if (change.operation == SyncChangeEntity.OP_DELETE) {
+            return false
+        } else {
+            throw IllegalStateException("Parent budget '${payload.budgetName}' missing for scope")
+        }
         if (isLocalOwnerRecord(targetBudget.ownerId) && !p2pPreferences.isPartnerCanEditMyData()) return false
 
         database.budgetDao().updateBudget(
@@ -890,6 +1068,7 @@ class SyncMergeEngine @Inject constructor(
         if (change.operation == SyncChangeEntity.OP_DELETE) {
             if (existing != null) {
                 if (isMyRecord && !p2pPreferences.isPartnerCanDeleteMyData()) return false
+                if (toEpochMillis(payload.updatedAt) < toEpochMillis(existing.updatedAt)) return false
                 database.personLedgerDao().deleteEntryById(existing.id)
                 return true
             }
@@ -899,14 +1078,19 @@ class SyncMergeEngine @Inject constructor(
         if (isMyRecord && !p2pPreferences.isPartnerCanEditMyData()) return false
         val personId = resolveOrCreateTag(payload.personKey, owner)
         val tx = payload.transactionUuid?.let { uuid ->
-            existingByUuid[uuid] ?: database.transactionDao().getTransactionByUuid(uuid)
+            existingByUuid[uuid]
+                ?: database.transactionDao().getTransactionByUuid(uuid)
+                ?: throw IllegalStateException("Parent transaction $uuid missing for ledger entry ${payload.uuid}")
         }
         val itemId = if (tx != null && payload.itemIndex != null) {
             val items = database.transactionItemDao().getItemsForTransactionSync(tx.id).sortedBy { it.id }
             items.getOrNull(payload.itemIndex)?.id
                 ?: payload.itemName?.let { n -> items.firstOrNull { it.name == n }?.id }
         } else null
-        val settledId = payload.settledEntryUuid?.let { database.personLedgerDao().getEntryByUuid(it)?.id }
+        val settledId = payload.settledEntryUuid?.let { targetUuid ->
+            database.personLedgerDao().getEntryByUuid(targetUuid)?.id
+                ?: throw IllegalStateException("Settled ledger entry $targetUuid missing for settlement ${payload.uuid}")
+        }
 
         if (existing == null) {
             database.personLedgerDao().insertEntry(
@@ -931,12 +1115,12 @@ class SyncMergeEngine @Inject constructor(
             database.personLedgerDao().updateEntry(
                 existing.copy(
                     personTagId = personId,
-                    transactionId = tx?.id ?: existing.transactionId,
-                    transactionItemId = itemId ?: existing.transactionItemId,
+                    transactionId = tx?.id,
+                    transactionItemId = itemId,
                     direction = payload.direction,
                     amount = payload.amount.abs(),
                     currency = payload.currency,
-                    settledEntryId = settledId ?: existing.settledEntryId,
+                    settledEntryId = settledId,
                     note = payload.note,
                     dateTime = payload.dateTime,
                     updatedAt = payload.updatedAt
@@ -948,6 +1132,6 @@ class SyncMergeEngine @Inject constructor(
     }
 
     private fun toEpochMillis(dateTime: LocalDateTime): Long {
-        return dateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        return dateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
     }
 }

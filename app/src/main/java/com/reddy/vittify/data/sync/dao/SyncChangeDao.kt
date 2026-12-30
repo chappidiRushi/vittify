@@ -34,6 +34,9 @@ interface SyncChangeDao {
     @Query("SELECT COUNT(*) FROM sync_changes WHERE is_synced = 0")
     fun observePendingChangesCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM sync_changes WHERE is_synced = 0 AND entity_type != 'ACCOUNT'")
+    fun observeNonAccountPendingChangesCount(): Flow<Int>
+
     @Query("DELETE FROM sync_changes WHERE is_synced = 1 AND timestamp < :cutoffTimestamp")
     suspend fun pruneSyncedChanges(cutoffTimestamp: Long): Int
 

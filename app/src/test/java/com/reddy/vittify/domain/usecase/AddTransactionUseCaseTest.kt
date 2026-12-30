@@ -502,8 +502,6 @@ class AddTransactionUseCaseTest {
             val idx = insertedTransactions.indexOfFirst { it.id == transaction.id }
             if (idx >= 0) insertedTransactions[idx] = transaction
         }
-        override suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean): Int = 0
-        override suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean): Int = 0
         override suspend fun deleteTransaction(transaction: TransactionEntity) {
             insertedTransactions.removeAll { it.id == transaction.id }
         }
@@ -511,11 +509,24 @@ class AddTransactionUseCaseTest {
             insertedTransactions.removeAll { it.id == transactionId }
         }
         override suspend fun deleteAllTransactions() = Unit
+        override suspend fun deleteAllTransactionsForOwner(myDeviceId: String, partnerDeviceId: String): Int = 0
         override suspend fun deleteSampleTransactions() = Unit
         override suspend fun updateCategoryForMerchant(merchantName: String, newCategory: String) = Unit
+        override suspend fun updateCategoryForMerchantForOwner(
+            merchantName: String, newCategory: String, myDeviceId: String, partnerDeviceId: String, updatedAt: LocalDateTime
+        ) = Unit
+        override suspend fun getTransactionsByMerchantForOwner(
+            merchantName: String, myDeviceId: String, partnerDeviceId: String
+        ): List<TransactionEntity> = emptyList()
         override suspend fun updateCategoryAndSubcategoryForMerchantContains(
             merchantName: String, newCategory: String, newSubcategory: String?
         ) = Unit
+        override suspend fun updateCategoryAndSubcategoryForMerchantContainsForOwner(
+            merchantName: String, newCategory: String, newSubcategory: String?, myDeviceId: String, partnerDeviceId: String, updatedAt: LocalDateTime
+        ) = Unit
+        override suspend fun getTransactionsByMerchantContainsForOwner(
+            merchantName: String, myDeviceId: String, partnerDeviceId: String
+        ): List<TransactionEntity> = emptyList()
         override suspend fun getTransactionCountForMerchant(merchantName: String, excludeId: Long): Int = 0
         override suspend fun getTransactionsByMerchantContains(
             merchantName: String, excludeId: Long
@@ -538,11 +549,14 @@ class AddTransactionUseCaseTest {
         override suspend fun restoreTransaction(transactionId: Long, updatedAt: LocalDateTime) = Unit
         override suspend fun restoreTransactions(transactionIds: List<Long>, updatedAt: LocalDateTime) = Unit
         override suspend fun deleteAllArchivedTransactions(): Int = 0
+        override suspend fun deleteAllArchivedTransactionsForOwner(myDeviceId: String, partnerDeviceId: String): Int = 0
         override suspend fun deleteArchivedTransactionsOlderThan(cutoffDate: LocalDateTime): Int = 0
+        override suspend fun deleteArchivedTransactionsOlderThanForOwner(cutoffDate: LocalDateTime, myDeviceId: String, partnerDeviceId: String): Int = 0
         override suspend fun deleteTransactionsByIds(transactionIds: List<Long>) {
             insertedTransactions.removeAll { it.id in transactionIds }
         }
         override suspend fun getTransactionBySmsBody(smsBody: String): TransactionEntity? = null
+        override suspend fun getTransactionsBySmsBody(smsBody: String): List<TransactionEntity> = emptyList()
         override suspend fun getTransactionByUuid(uuid: String): TransactionEntity? = null
         override suspend fun getTransactionsByReferenceAndAmount(
             reference: String,
@@ -593,7 +607,9 @@ class AddTransactionUseCaseTest {
         override suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int = 0
         override suspend fun unlinkTransactionsForAccount(accountId: String): Int = 0
         override suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int = 0
-        override suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int = 0
+        override suspend fun updateMerchantName(transactionId: Long, merchantName: String, updatedAt: LocalDateTime): Int = 0
+        override suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean, updatedAt: LocalDateTime): Int = 0
+        override suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean, updatedAt: LocalDateTime): Int = 0
         override suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long? = null
     }
 

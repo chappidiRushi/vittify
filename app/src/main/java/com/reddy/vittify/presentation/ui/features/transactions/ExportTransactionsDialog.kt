@@ -177,8 +177,10 @@ fun ExportTransactionsDialog(
                             }
 
                             if (transactions.isNotEmpty()) {
-                                val startDate = transactions.last().dateTime.format(EXPORT_DATE_FORMATTER)
-                                val endDate = transactions.first().dateTime.format(EXPORT_DATE_FORMATTER)
+                                val minDate = transactions.minOf { it.dateTime }
+                                val maxDate = transactions.maxOf { it.dateTime }
+                                val startDate = minDate.format(EXPORT_DATE_FORMATTER)
+                                val endDate = maxDate.format(EXPORT_DATE_FORMATTER)
                                 Column(verticalArrangement = Arrangement.spacedBy(spacing.hairline)) {
                                     Text(
                                         text = stringResource(R.string.date_range),

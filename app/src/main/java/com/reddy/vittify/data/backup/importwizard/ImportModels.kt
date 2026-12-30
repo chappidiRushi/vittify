@@ -181,6 +181,7 @@ data class ImportTransactionItem(
     val billingCycle: String? = null,
     val attachments: String = "",
     val isRecurring: Boolean = false,
+    val subscriptionId: Long? = null,
     val isDeleted: Boolean = false,
     val isSample: Boolean = false,
     val isDuplicateDismissed: Boolean = false,

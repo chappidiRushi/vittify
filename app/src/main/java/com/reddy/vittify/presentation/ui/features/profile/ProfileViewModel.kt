@@ -13,8 +13,16 @@ import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.engine.P2pSyncEngine
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
+import com.reddy.vittify.data.sync.model.resolveRecordOwnerId
 import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.presentation.common.core.FinancialTone
 import com.reddy.vittify.presentation.common.core.MoneyFormatter
@@ -43,9 +51,14 @@ class ProfileViewModel @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
     private val subscriptionRepository: SubscriptionRepository,
+    private val personLedgerRepository: PersonLedgerRepository,
     private val currencyRepository: CurrencyRepository,
-    private val currencyConversionService: CurrencyConversionService
+    private val currencyConversionService: CurrencyConversionService,
+    private val p2pPreferences: P2pSyncPreferencesRepository,
+    private val p2pSyncEngine: P2pSyncEngine
 ) : ViewModel() {
+
+    private val accountPrefs = context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
 
     private val _state = MutableStateFlow(ProfileScreenState())
     val state: StateFlow<ProfileScreenState> = _state.asStateFlow()
@@ -69,6 +82,13 @@ class ProfileViewModel @Inject constructor(
             .launchIn(viewModelScope)
     }
 
+    private data class ProfileFilterMeta(
+        val baseCurrency: String,
+        val coupleState: com.reddy.vittify.data.sync.model.CoupleViewState,
+        val partnerAllowsSeeBalances: Boolean,
+        val settlementIds: Set<Long>
+    )
+
     private data class ProfileFinancialComputation(
         val baseCurrency: String,
         val totalTransactions: Int,
@@ -79,21 +99,77 @@ class ProfileViewModel @Inject constructor(
     )
 
     private fun observeFinancialSummary() {
+        val metaFlow = combine(
+            currencyRepository.effectiveBaseCurrencyCode,
+            p2pPreferences.coupleViewState,
+            p2pPreferences.partnerAllowsSeeBalancesFlow,
+            personLedgerRepository.getSettlementTransactionIds(),
+            currencyConversionService.rateChangeTrigger
+        ) { baseCurrency, coupleState, partnerAllowsSeeBalances, settlementIds, _ ->
+            ProfileFilterMeta(
+                baseCurrency = baseCurrency,
+                coupleState = coupleState,
+                partnerAllowsSeeBalances = partnerAllowsSeeBalances,
+                settlementIds = settlementIds.toSet()
+            )
+        }
+
         val rawInputs = combine(
             accountBalanceRepository.getAllLatestBalances(),
             transactionRepository.getAllTransactions(),
             subscriptionRepository.getActiveSubscriptions(),
-            currencyRepository.effectiveBaseCurrencyCode,
-            currencyConversionService.rateChangeTrigger
+            metaFlow
         ) { balances: List<AccountBalanceEntity>,
             transactions: List<TransactionEntity>,
             subscriptions: List<SubscriptionEntity>,
-            baseCurrency: String,
-            _: Long ->
+            meta: ProfileFilterMeta ->
+
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = meta.coupleState.partnerDeviceId
+            val hiddenKeys = accountPrefs.getStringSet("hidden_accounts", emptySet()).orEmpty()
+
+            val visibleAccounts = balances
+                .filterByViewMode(meta.coupleState.viewMode, meta.coupleState.coupleEnabled, myDeviceId, partnerId) { it.ownerId }
+                .filter { acc ->
+                    if (!meta.partnerAllowsSeeBalances && isPartnerOwnerRecord(acc.ownerId, myDeviceId, partnerId)) {
+                        return@filter false
+                    }
+                    acc.id !in hiddenKeys && "${acc.bankName}_${acc.accountLast4}" !in hiddenKeys
+                }
+
+            val accountOwnerById = balances.associate { it.id to it.ownerId }
+            val unambiguousLast4Owner = balances
+                .filter { it.accountLast4.isNotBlank() }
+                .groupBy { it.accountLast4 }
+                .mapNotNull { (last4, list) ->
+                    val owners = list.map { it.ownerId }.filter { it.isNotBlank() }.distinct()
+                    if (owners.size == 1) last4 to owners.first() else null
+                }
+                .toMap()
+
+            val visibleTransactions = transactions
+                .filter { !it.isDeleted && !it.transactionType.isBalanceMarker() }
+                .filterByViewMode(meta.coupleState.viewMode, meta.coupleState.coupleEnabled, myDeviceId, partnerId) { tx ->
+                    resolveRecordOwnerId(
+                        recordOwnerId = tx.ownerId,
+                        accountId = tx.fromAccountId ?: tx.toAccountId,
+                        accountLast4 = tx.fromAccount ?: tx.toAccount,
+                        accountOwnerById = accountOwnerById,
+                        unambiguousLast4Owner = unambiguousLast4Owner,
+                        fallbackOwnerId = myDeviceId
+                    )
+                }
+
+            val visibleSubscriptions = subscriptions.filterByViewMode(
+                meta.coupleState.viewMode,
+                meta.coupleState.coupleEnabled,
+                myDeviceId,
+                partnerId
+            ) { it.ownerId }
 
             val rateMultiplierCache = HashMap<String, BigDecimal>()
             suspend fun convertCached(amount: BigDecimal, fromCurrency: String): BigDecimal {
-                if (fromCurrency.equals(baseCurrency, ignoreCase = true) || amount.compareTo(BigDecimal.ZERO) == 0) {
+                if (fromCurrency.equals(meta.baseCurrency, ignoreCase = true) || amount.compareTo(BigDecimal.ZERO) == 0) {
                     return amount
                 }
                 val key = fromCurrency.uppercase()
@@ -101,7 +177,7 @@ class ProfileViewModel @Inject constructor(
                     val converted = currencyConversionService.convertAmount(
                         amount = BigDecimal.ONE,
                         fromCurrency = key,
-                        toCurrency = baseCurrency
+                        toCurrency = meta.baseCurrency
                     )
                     rateMultiplierCache[key] = converted
                     converted
@@ -110,9 +186,19 @@ class ProfileViewModel @Inject constructor(
             }
 
             var netWorth = BigDecimal.ZERO
-            for (account in balances) {
-                netWorth = netWorth.add(convertCached(account.balance, account.currency))
+            for (account in visibleAccounts) {
+                val converted = convertCached(account.balance, account.currency)
+                netWorth = if (account.isCreditCard) {
+                    netWorth.subtract(converted)
+                } else {
+                    netWorth.add(converted)
+                }
             }
+
+            val ccAccountIds = balances.filter { it.isCreditCard }.map { it.id }.toSet()
+            val ccLast4Keys = balances.filter { it.isCreditCard && it.accountLast4.isNotBlank() }
+                .map { "${it.accountLast4}|${isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)}" }
+                .toSet()
 
             val now = LocalDate.now()
             val firstDay = now.withDayOfMonth(1)
@@ -120,7 +206,8 @@ class ProfileViewModel @Inject constructor(
 
             var monthlyIncome = BigDecimal.ZERO
             var monthlyExpense = BigDecimal.ZERO
-            for (txn in transactions) {
+            for (txn in visibleTransactions) {
+                if (txn.id in meta.settlementIds) continue
                 val date = txn.dateTime.toLocalDate()
                 if (date.isBefore(firstDay) || date.isAfter(lastDay)) continue
 
@@ -131,17 +218,27 @@ class ProfileViewModel @Inject constructor(
                     TransactionType.EXPENSE -> {
                         monthlyExpense = monthlyExpense.add(convertCached(txn.amount, txn.currency))
                     }
+                    TransactionType.CREDIT -> {
+                        val isCcCharge = txn.fromAccountId in ccAccountIds ||
+                            "${txn.fromAccount.orEmpty()}|${isLocalOwnerRecord(txn.ownerId, myDeviceId, partnerId)}" in ccLast4Keys
+                        val converted = convertCached(txn.amount, txn.currency)
+                        if (isCcCharge) {
+                            monthlyExpense = monthlyExpense.add(converted)
+                        } else {
+                            monthlyIncome = monthlyIncome.add(converted)
+                        }
+                    }
                     else -> Unit
                 }
             }
 
             ProfileFinancialComputation(
-                baseCurrency = baseCurrency,
-                totalTransactions = transactions.size,
+                baseCurrency = meta.baseCurrency,
+                totalTransactions = visibleTransactions.size,
                 netWorth = netWorth,
                 totalIncome = monthlyIncome,
                 totalExpense = monthlyExpense,
-                activeSubscriptions = subscriptions.size
+                activeSubscriptions = visibleSubscriptions.size
             )
         }.flowOn(Dispatchers.Default)
 
@@ -245,6 +342,7 @@ class ProfileViewModel @Inject constructor(
             userPreferencesRepository.updateProfileBackgroundColor(
                 editState.editedProfileBackgroundColor.toArgb()
             )
+            p2pSyncEngine.broadcastProfileUpdate()
 
             _state.update { it.copy(isEditSheetOpen = false) }
         }

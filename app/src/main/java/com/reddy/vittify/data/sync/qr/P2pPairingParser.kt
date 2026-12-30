@@ -3,15 +3,42 @@ package com.reddy.vittify.data.sync.qr
 import android.net.Uri
 import android.util.Log
 import com.reddy.vittify.data.sync.security.P2pCryptoEngine
+import java.security.SecureRandom
 
 /**
- * Shared parser and URI builder for P2P pairing codes and QR payloads.
+ * Shared parser, readable code generator, and URI builder for P2P pairing codes and QR payloads.
  * Avoids duplicating URI parsing and self-pairing validation across ViewModels.
  */
 object P2pPairingParser {
     private const val TAG = "P2pPairingParser"
     const val URI_SCHEME = "vittify"
     const val URI_HOST = "sync"
+
+    private val secureRandom = SecureRandom()
+
+    // Short (3-6 char), unmistakable words so "vittify-<word>-<2 digits>" stays under 15 chars
+    // without prefix hyphens when used as a Google Nearby serviceId suffix.
+    private val CODE_WORDS = listOf(
+        "amber", "apple", "aqua", "bamboo", "berry", "birch", "bloom", "breeze",
+        "cedar", "cherry", "cloud", "clover", "comet", "coral", "cozy", "crisp",
+        "daisy", "dawn", "delta", "dune", "ember", "fern", "flame", "flora",
+        "forest", "frost", "garden", "ginger", "harbor", "hazel", "honey", "iris",
+        "ivory", "jade", "jasper", "kiwi", "lagoon", "lark", "lemon", "lilac",
+        "lime", "lotus", "lunar", "mango", "maple", "meadow", "melon", "mint",
+        "mist", "moon", "moss", "nectar", "oasis", "ocean", "olive", "opal",
+        "orchid", "palm", "peach", "pearl", "pebble", "petal", "pine", "plum",
+        "poppy", "prism", "quartz", "rain", "reed", "ridge", "river", "robin",
+        "rose", "ruby", "sage", "sand", "shell", "sierra", "sky", "snow",
+        "solar", "spark", "spruce", "star", "stone", "stream", "sugar", "sunny",
+        "terra", "thyme", "tide", "tulip", "valley", "velvet", "violet", "wave",
+        "willow", "wind", "zen", "zephyr"
+    )
+
+    fun generateReadableClusterId(): String {
+        val word = CODE_WORDS[secureRandom.nextInt(CODE_WORDS.size)]
+        val digits = 10 + secureRandom.nextInt(90)
+        return "vittify-$word-$digits"
+    }
 
     sealed class ParseResult {
         data class Valid(
@@ -49,7 +76,7 @@ object P2pPairingParser {
             val uri = Uri.parse(input)
             val cluster = when {
                 isPairingUri -> uri.getQueryParameter("cluster")
-                input.startsWith("vittify-") -> input
+                input.lowercase().startsWith("vittify-") -> input.lowercase()
                 else -> uri.getQueryParameter("cluster") ?: input
             }
             val partnerDeviceId = if (isPairingUri) uri.getQueryParameter("deviceId") else null
@@ -59,13 +86,14 @@ object P2pPairingParser {
             Log.w(TAG, "Failed to parse pairing URI, falling back to cluster code", error)
         }.getOrNull()
 
-        val cluster = parsed?.first?.takeIf { it.isNotBlank() } ?: input
+        val normalizedFallback = if (input.lowercase().startsWith("vittify-")) input.lowercase() else input
+        val cluster = parsed?.first?.takeIf { it.isNotBlank() } ?: normalizedFallback
         val partnerDeviceId = parsed?.second
         val partnerDeviceName = parsed?.third
 
         if (cluster == ownClusterId ||
             (!partnerDeviceId.isNullOrBlank() && partnerDeviceId == ownDeviceId) ||
-            input == ownClusterId
+            normalizedFallback == ownClusterId
         ) {
             return ParseResult.SelfPairingError
         }

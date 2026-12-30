@@ -3,6 +3,10 @@ package com.reddy.vittify.data.sync.transport
 import android.util.Log
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.SyncJsonSerializer
+import com.reddy.vittify.data.sync.model.DiscoveredNearbyDevice
+import com.reddy.vittify.data.sync.model.IncomingPairRequest
+import com.reddy.vittify.data.sync.model.NearbyPairingResult
+import com.reddy.vittify.data.sync.model.OutgoingPairState
 import com.reddy.vittify.data.sync.model.P2pPacket
 import com.reddy.vittify.data.sync.security.P2pCryptoEngine
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +47,12 @@ class P2pTransportCoordinator @Inject constructor(
 
     val localConnectionState: StateFlow<ConnectionState> = nearbyTransport.connectionState
     val remoteConnectionState: StateFlow<ConnectionState> = webRtcTransport.connectionState
+
+    val isPairingDiscoveryActive: StateFlow<Boolean> = nearbyTransport.isPairingDiscoveryActive
+    val discoveredPairingPeers: StateFlow<List<DiscoveredNearbyDevice>> = nearbyTransport.discoveredPairingPeers
+    val incomingPairRequest: StateFlow<IncomingPairRequest?> = nearbyTransport.incomingPairRequest
+    val outgoingPairState: StateFlow<OutgoingPairState> = nearbyTransport.outgoingPairState
+    val pairingCompleted: Flow<NearbyPairingResult> = nearbyTransport.pairingCompleted
 
     private val _activeConnectionState = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val activeConnectionState: StateFlow<ConnectionState> = _activeConnectionState.asStateFlow()
@@ -300,16 +310,20 @@ class P2pTransportCoordinator @Inject constructor(
     private fun startForegroundSupervisor() {
         foregroundSupervisorJob?.cancel()
         foregroundSupervisorJob = scope.launch {
+            var retryTicks = 0
             while (isActive && isForeground) {
                 delay(8000L)
-                if (!p2pPreferences.isSyncEnabled() || !isStarted) continue
+                if (!p2pPreferences.isSyncEnabled() || !isStarted) {
+                    retryTicks = 0
+                    continue
+                }
 
                 val localConnected = nearbyTransport.connectionState.value is ConnectionState.Connected
                 val remoteConnected = webRtcTransport.connectionState.value is ConnectionState.Connected
 
                 // As long as the app is open in the foreground and not connected, keep trying!
                 if (!localConnected && !remoteConnected) {
-                    Log.d(TAG, "Foreground supervisor: Disconnected while app in foreground. Retrying...")
+                    retryTicks++
                     val partnerId = lastKnownPartnerDeviceId
                         ?: p2pPreferences.getPartnerUserId()
                         ?: p2pPreferences.getPairedDevices().firstOrNull()?.deviceId
@@ -317,21 +331,24 @@ class P2pTransportCoordinator @Inject constructor(
                     if (p2pPreferences.isRemoteP2pEnabled()) {
                         webRtcTransport.retry(partnerId)
                     }
-                    if (p2pPreferences.isLocalP2pEnabled()) {
-                        val cId = currentClusterId
-                        val dId = currentDeviceId
-                        val dName = currentDeviceName
-                        if (cId != null && dId != null && dName != null) {
-                            nearbyTransport.start(cId, dId, dName)
+                    if (p2pPreferences.isLocalP2pEnabled() && !nearbyTransport.isPairingDiscoveryActive.value) {
+                        val localState = nearbyTransport.connectionState.value
+                        if (localState !is ConnectionState.Connecting && (localState is ConnectionState.Error || localState is ConnectionState.Idle || retryTicks >= 3)) {
+                            Log.d(TAG, "Foreground supervisor: Refreshing Nearby connection attempts...")
+                            retryTicks = 0
+                            retryAll()
                         }
                     }
-                } else if (localConnected && !remoteConnected && p2pPreferences.isRemoteP2pEnabled()) {
-                    // Local connected, make sure remote is also kept ready
-                    val rState = webRtcTransport.connectionState.value
-                    if (rState !is ConnectionState.Connected && rState !is ConnectionState.Connecting) {
-                        val partnerId = lastKnownPartnerDeviceId ?: nearbyTransport.connectedPeers.value.firstOrNull()?.first
-                        if (partnerId != null) {
-                            webRtcTransport.retry(partnerId)
+                } else {
+                    retryTicks = 0
+                    if (localConnected && !remoteConnected && p2pPreferences.isRemoteP2pEnabled()) {
+                        // Local connected, make sure remote is also kept ready
+                        val rState = webRtcTransport.connectionState.value
+                        if (rState !is ConnectionState.Connected && rState !is ConnectionState.Connecting) {
+                            val partnerId = lastKnownPartnerDeviceId ?: nearbyTransport.connectedPeers.value.firstOrNull()?.first
+                            if (partnerId != null) {
+                                webRtcTransport.retry(partnerId)
+                            }
                         }
                     }
                 }
@@ -426,7 +443,41 @@ class P2pTransportCoordinator @Inject constructor(
         return sent
     }
 
+    fun startPairingDiscovery(deviceId: String, deviceName: String) {
+        stopClusterTransports()
+        nearbyTransport.startPairingDiscovery(deviceId, deviceName)
+    }
+
+    fun stopPairingDiscovery() {
+        nearbyTransport.stopPairingDiscovery()
+    }
+
+    fun requestNearbyPairing(endpointId: String, clusterId: String, secretKeyBase64: String) {
+        nearbyTransport.requestPairingWith(endpointId, clusterId, secretKeyBase64)
+    }
+
+    fun acceptIncomingPairing(endpointId: String) {
+        nearbyTransport.acceptIncomingPairing(endpointId)
+    }
+
+    fun rejectIncomingPairing(endpointId: String) {
+        nearbyTransport.rejectIncomingPairing(endpointId)
+    }
+
+    fun cancelOutgoingPairing() {
+        nearbyTransport.cancelOutgoingPairing()
+    }
+
+    fun clearOutgoingPairingError() {
+        nearbyTransport.clearOutgoingPairingError()
+    }
+
     fun stop() {
+        stopClusterTransports()
+        nearbyTransport.stopPairingDiscovery()
+    }
+
+    private fun stopClusterTransports() {
         isStarted = false
         remoteVerificationJob?.cancel()
         remoteVerificationJob = null

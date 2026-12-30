@@ -148,7 +148,7 @@ private fun SearchResultsList(
             }
             itemsIndexed(
                 items = results.accounts,
-                key = { _, it -> "acc_${it.bankName}_${it.accountLast4}" },
+                key = { _, it -> "acc_${it.id.ifBlank { "${it.bankName}_${it.accountLast4}" }}" },
                 contentType = { _, _ -> "account_row" }
             ) { index, account ->
                 GlobalSearchAccountRow(
@@ -264,10 +264,15 @@ private fun GlobalSearchAccountRow(
             )
         },
         supporting = {
-            val accountDesc = if (account.isCreditCard) {
+            val baseDesc = if (account.isCreditCard) {
                 "•••• ${account.accountLast4} • Credit Card"
             } else {
                 "•••• ${account.accountLast4}"
+            }
+            val accountDesc = if (!account.ownerLabel.isNullOrBlank()) {
+                "$baseDesc • ${account.ownerLabel}"
+            } else {
+                baseDesc
             }
             Text(
                 text = accountDesc,

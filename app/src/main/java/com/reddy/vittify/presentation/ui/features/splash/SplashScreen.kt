@@ -4,18 +4,14 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,25 +37,28 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import com.reddy.vittify.R
 import com.reddy.vittify.data.preferences.AppIcon
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyExpressiveHeadline
+import com.reddy.vittify.presentation.ui.components.foundation.VittifySurface
+import com.reddy.vittify.presentation.ui.components.foundation.VittifyTextEffect
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.SecuritySafe
+import com.reddy.vittify.presentation.ui.theme.VittifyShadowTier
 import com.reddy.vittify.presentation.ui.theme.VittifyTheme as AppVittifyTheme
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlin.math.PI
@@ -68,33 +67,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Immutable
-private data class AmbientSparkle(
-    val initialX: Float,
-    val initialY: Float,
+private data class ConstellationNode(
+    val xFraction: Float,
+    val yFraction: Float,
     val radiusScale: Float,
-    val speedY: Float,
     val driftX: Float,
-    val phase: Float,
-    val maxAlpha: Float,
-    val isPrimary: Boolean
+    val phase: Float
 )
 
-private val AMBIENT_SPARKLES = List(16) { index ->
-    AmbientSparkle(
-        initialX = ((index * 61 + 17) % 100) / 100f,
-        initialY = ((index * 37 + 11) % 100) / 100f,
-        radiusScale = if (index % 3 == 0) 0.50f else 0.30f,
-        speedY = 0.08f + (index % 5) * 0.03f,
-        driftX = if (index % 2 == 0) 14f else -14f,
-        phase = index * 0.65f,
-        maxAlpha = 0.14f + (index % 4) * 0.06f,
-        isPrimary = index % 3 != 0
+private val SPLASH_CONSTELLATION_NODES = List(12) { index ->
+    ConstellationNode(
+        xFraction = ((index * 67 + 19) % 92 + 4) / 100f,
+        yFraction = ((index * 43 + 13) % 88 + 6) / 100f,
+        radiusScale = if (index % 3 == 0) 0.34f else 0.22f,
+        driftX = if (index % 2 == 0) 10f else -10f,
+        phase = index * 0.72f
     )
 }
 
 @Composable
 fun SplashScreen(
     currentAppIcon: AppIcon = AppIcon.ORIGINAL,
+    isReturningUser: Boolean = false,
     onSplashFinished: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -102,92 +96,29 @@ fun SplashScreen(
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
     val alpha = VittifyTheme.alpha
-    val elevation = VittifyTheme.elevation
     val motion = VittifyTheme.motion
     val reducedMotion = motion.reducedMotion
+    val showConstellation = VittifyTheme.current.isPlayfulBackground && !reducedMotion
 
-    val logoScale = remember { Animatable(if (reducedMotion) 1f else 0.32f) }
-    val logoAlpha = remember { Animatable(0f) }
-    val logoRotationZ = remember { Animatable(if (reducedMotion) 0f else -14f) }
-    val logoRotationX = remember { Animatable(if (reducedMotion) 0f else 16f) }
-    val logoRotationY = remember { Animatable(if (reducedMotion) 0f else -14f) }
+    val platterProgress = remember(reducedMotion) { Animatable(if (reducedMotion) 1f else 0f) }
+    val haloProgress = remember(reducedMotion) { Animatable(if (reducedMotion) 1f else 0f) }
     val shimmerProgress = remember { Animatable(0f) }
+    val captionProgress = remember(reducedMotion) { Animatable(if (reducedMotion) 1f else 0f) }
+    val constellationAlpha = remember { Animatable(0f) }
 
-    val titleAlpha = remember { Animatable(0f) }
-    val titleOffsetY = remember { Animatable(if (reducedMotion) 0f else 32f) }
-    val titleScale = remember { Animatable(if (reducedMotion) 1f else 0.90f) }
-
-    val subtitleAlpha = remember { Animatable(0f) }
-    val subtitleOffsetY = remember { Animatable(if (reducedMotion) 0f else 22f) }
-
-    val badgeAlpha = remember { Animatable(0f) }
-    val badgeOffsetY = remember { Animatable(if (reducedMotion) 0f else 28f) }
-
-    val infiniteTransition = if (!reducedMotion) {
-        rememberInfiniteTransition(label = "splash_ambient")
+    val constellationShift by if (showConstellation) {
+        rememberInfiniteTransition(label = "splash_constellation").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "constellation_phase"
+        )
     } else {
-        null
+        remember { mutableStateOf(0f) }
     }
-
-    val auraScale by infiniteTransition?.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.30f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aura_pulse"
-    ) ?: remember { mutableStateOf(1f) }
-
-    val auraAlpha by infiniteTransition?.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.70f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aura_alpha"
-    ) ?: remember { mutableStateOf(0.45f) }
-
-    val ripplePulse by infiniteTransition?.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ripple_pulse"
-    ) ?: remember { mutableStateOf(0f) }
-
-    val idleLevitationY by infiniteTransition?.animateFloat(
-        initialValue = -3.5f,
-        targetValue = 3.5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "idle_levitation"
-    ) ?: remember { mutableStateOf(0f) }
-
-    val idleScale by infiniteTransition?.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.018f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "idle_scale"
-    ) ?: remember { mutableStateOf(1f) }
-
-    val particleProgress by infiniteTransition?.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(7500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "particle_progress"
-    ) ?: remember { mutableStateOf(0f) }
 
     val logoRes = remember(currentAppIcon) {
         when (currentAppIcon) {
@@ -207,133 +138,128 @@ fun SplashScreen(
         }
     }
 
-    LaunchedEffect(reducedMotion) {
+    val headlineDelayMs = when {
+        reducedMotion -> 0L
+        isReturningUser -> 120L
+        else -> 190L
+    }
+
+    LaunchedEffect(reducedMotion, isReturningUser) {
         if (reducedMotion) {
-            launch { logoAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
-            launch { titleAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
-            launch { subtitleAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
-            launch { badgeAlpha.animateTo(1f, motion.quickTweenFloatSpec) }
-            delay(650)
+            platterProgress.snapTo(1f)
+            haloProgress.snapTo(1f)
+            captionProgress.snapTo(0f)
+            captionProgress.animateTo(1f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+            delay(300L)
             finishSplash()
             return@LaunchedEffect
         }
 
-        launch {
-            logoAlpha.animateTo(1f, tween(durationMillis = 320, easing = FastOutSlowInEasing))
-        }
-        launch {
-            logoScale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+        if (showConstellation) {
+            launch {
+                constellationAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
                 )
-            )
-        }
-        launch {
-            logoRotationZ.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.62f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-        launch {
-            logoRotationX.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.65f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
-        }
-        launch {
-            logoRotationY.animateTo(
-                targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = 0.65f,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            )
+            }
         }
 
+        // Beat 1: Platter settles from near-center scale into lockup position
         launch {
-            delay(360)
+            delay(if (isReturningUser) 40L else 70L)
+            platterProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = if (isReturningUser) 560f else 420f
+                )
+            )
+        }
+        launch {
+            delay(if (isReturningUser) 40L else 70L)
+            haloProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            delay(if (isReturningUser) 100L else 170L)
             shimmerProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+                animationSpec = tween(
+                    durationMillis = if (isReturningUser) 280 else 400,
+                    easing = FastOutSlowInEasing
+                )
             )
         }
 
-        delay(130)
+        // Beat 2: Quiet tagline & bottom privacy caption enter just after the wordmark wave starts
         launch {
-            titleAlpha.animateTo(1f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
-        }
-        launch {
-            titleOffsetY.animateTo(0f, motion.snappyFloatSpec)
-        }
-        launch {
-            titleScale.animateTo(1f, motion.snappyFloatSpec)
+            delay(if (isReturningUser) 210L else 310L)
+            captionProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
         }
 
-        delay(80)
-        launch {
-            subtitleAlpha.animateTo(1f, tween(durationMillis = 380, easing = FastOutSlowInEasing))
-        }
-        launch {
-            subtitleOffsetY.animateTo(0f, motion.smoothFloatSpec)
-        }
-
-        delay(80)
-        launch {
-            badgeAlpha.animateTo(1f, tween(durationMillis = 400, easing = FastOutSlowInEasing))
-        }
-        launch {
-            badgeOffsetY.animateTo(0f, motion.snappyFloatSpec)
-        }
-
-        delay(1250)
+        // Beat 3: Total hold before morph exit into Home, Onboarding, or AppLock
+        delay(if (isReturningUser) 540L else 850L)
         finishSplash()
     }
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val highlightColor = MaterialTheme.colorScheme.onPrimary
+    val platterTravelPx = with(density) { spacing.compact.toPx() }
+    val captionTravelPx = with(density) { spacing.tight.toPx() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(
-                indication = null,
-                interactionSource = remember { MutableInteractionSource() }
-            ) {
-                finishSplash()
+            .pointerInput(Unit) {
+                detectTapGestures { finishSplash() }
             }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
     ) {
-        if (!reducedMotion) {
-            val baseSparkleRadiusPx = with(density) { spacing.tight.toPx() }
+        if (showConstellation) {
+            val baseNodeRadiusPx = with(density) { spacing.tight.toPx() }
+            val lineWidthPx = with(density) { sizes.dividerThickness.toPx() }
             Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { this.alpha = logoAlpha.value }
+                    .graphicsLayer { this.alpha = constellationAlpha.value }
             ) {
-                AMBIENT_SPARKLES.forEach { sparkle ->
-                    val yProgress = ((sparkle.initialY - particleProgress * sparkle.speedY * 5f) % 1f + 1f) % 1f
-                    val xOffset = sparkle.driftX * sin(particleProgress * 2f * PI.toFloat() + sparkle.phase)
-                    val x = sparkle.initialX * size.width + xOffset
-                    val y = yProgress * size.height
-                    val alphaFactor = sin(yProgress * PI.toFloat()).coerceIn(0f, 1f)
-                    val color = if (sparkle.isPrimary) primaryColor else tertiaryColor
+                val thresholdSq = (size.minDimension * 0.28f) * (size.minDimension * 0.28f)
+                val points = Array(SPLASH_CONSTELLATION_NODES.size) { idx ->
+                    val node = SPLASH_CONSTELLATION_NODES[idx]
+                    val xDrift = node.driftX * sin(constellationShift * 2f * PI.toFloat() + node.phase)
+                    Offset(
+                        x = node.xFraction * size.width + xDrift,
+                        y = node.yFraction * size.height
+                    )
+                }
+
+                for (i in points.indices) {
+                    for (j in i + 1 until points.size) {
+                        val dx = points[i].x - points[j].x
+                        val dy = points[i].y - points[j].y
+                        if (dx * dx + dy * dy < thresholdSq) {
+                            drawLine(
+                                color = primaryColor.copy(alpha = alpha.badgeContainer * 0.65f),
+                                start = points[i],
+                                end = points[j],
+                                strokeWidth = lineWidthPx
+                            )
+                        }
+                    }
+                }
+
+                points.forEachIndexed { idx, point ->
                     drawCircle(
-                        color = color.copy(alpha = sparkle.maxAlpha * alphaFactor),
-                        radius = sparkle.radiusScale * baseSparkleRadiusPx,
-                        center = Offset(x, y)
+                        color = primaryColor.copy(alpha = alpha.divider * 0.85f),
+                        radius = SPLASH_CONSTELLATION_NODES[idx].radiusScale * baseNodeRadiusPx,
+                        center = point
                     )
                 }
             }
@@ -342,90 +268,50 @@ fun SplashScreen(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = spacing.hero)
+            modifier = Modifier.padding(horizontal = spacing.expressive)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(sizes.donutChartSize)
             ) {
-                // Ambient radial glow behind the logo platter
+                // Single subtle primary ambient glow behind the icon platter
                 Box(
                     modifier = Modifier
-                        .size(sizes.emptyIllustration + spacing.hero)
-                        .scale(auraScale)
-                        .alpha(auraAlpha * logoAlpha.value)
+                        .size(sizes.donutChartSize)
+                        .graphicsLayer {
+                            val p = haloProgress.value
+                            val s = 0.85f + (0.15f * p)
+                            scaleX = s
+                            scaleY = s
+                            this.alpha = p
+                        }
                         .clip(shapes.hero)
                         .drawWithCache {
-                            val auraBrush = Brush.radialGradient(
+                            val haloBrush = Brush.radialGradient(
                                 colors = listOf(
-                                    primaryColor.copy(alpha = alpha.focusedBorder),
-                                    secondaryColor.copy(alpha = alpha.divider),
-                                    tertiaryColor.copy(alpha = alpha.badgeContainer),
+                                    primaryColor.copy(alpha = alpha.divider * 0.75f),
                                     Color.Transparent
                                 )
                             )
                             onDrawBehind {
-                                drawRect(brush = auraBrush)
+                                drawRect(brush = haloBrush)
                             }
                         }
                 )
 
-                // Concentric squircle sonic ripple waves (skipped under reduced motion)
-                if (!reducedMotion) {
-                    listOf(ripplePulse, (ripplePulse + 0.5f) % 1f).forEach { progress ->
-                        val waveScale = 1.0f + progress * 0.70f
-                        val waveAlpha = (1f - progress) * alpha.divider * logoAlpha.value
-                        Surface(
-                            modifier = Modifier
-                                .size(sizes.skeletonWidthMd)
-                                .scale(waveScale)
-                                .alpha(waveAlpha),
-                            shape = shapes.hero,
-                            color = Color.Transparent,
-                            border = BorderStroke(
-                                width = sizes.borderFocused,
-                                color = primaryColor.copy(alpha = waveAlpha)
-                            )
-                        ) {}
-                    }
-                }
-
-                // Hero app icon platter
-                Surface(
+                // Elevated squircle hero platter using centralized shadow & tonal fill
+                VittifySurface(
+                    shape = shapes.hero,
+                    shadowTier = VittifyShadowTier.Elevated,
                     modifier = Modifier
                         .size(sizes.skeletonWidthMd)
-                        .shadow(
-                            elevation = elevation.dialog,
-                            shape = shapes.hero,
-                            ambientColor = primaryColor.copy(alpha = alpha.divider),
-                            spotColor = primaryColor.copy(alpha = alpha.focusedBorder)
-                        )
                         .graphicsLayer {
-                            scaleX = logoScale.value * idleScale
-                            scaleY = logoScale.value * idleScale
-                            rotationZ = logoRotationZ.value
-                            rotationX = logoRotationX.value
-                            rotationY = logoRotationY.value
-                            translationY = idleLevitationY * density.density
-                            this.alpha = logoAlpha.value
-                            cameraDistance = 16f * density.density
-                        },
-                    shape = shapes.hero,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = VittifyTheme.platterBorder(
-                        strokeColor = primaryColor.copy(alpha = alpha.divider)
-                    ) ?: BorderStroke(
-                        width = sizes.borderFocused,
-                        brush = remember(primaryColor, secondaryColor, highlightColor) {
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    primaryColor.copy(alpha = alpha.focusedBorder),
-                                    highlightColor.copy(alpha = alpha.divider),
-                                    secondaryColor.copy(alpha = alpha.divider)
-                                )
-                            )
+                            val p = platterProgress.value
+                            val scale = 0.92f + (0.08f * p)
+                            scaleX = scale
+                            scaleY = scale
+                            translationY = (1f - p) * platterTravelPx
                         }
-                    )
                 ) {
                     Image(
                         painter = painterResource(logoRes),
@@ -437,7 +323,7 @@ fun SplashScreen(
                                 val sheenColors = listOf(
                                     Color.Transparent,
                                     highlightColor.copy(alpha = alpha.badgeContainer),
-                                    highlightColor.copy(alpha = alpha.focusedBorder),
+                                    highlightColor.copy(alpha = alpha.divider),
                                     highlightColor.copy(alpha = alpha.badgeContainer),
                                     Color.Transparent
                                 )
@@ -447,7 +333,7 @@ fun SplashScreen(
                                     if (!reducedMotion && progress in 0.001f..0.999f) {
                                         val w = size.width
                                         val start = -w + progress * (3f * w)
-                                        val beam = w * 0.7f
+                                        val beam = w * 0.65f
                                         drawRect(
                                             brush = Brush.linearGradient(
                                                 colors = sheenColors,
@@ -465,83 +351,56 @@ fun SplashScreen(
 
             Spacer(modifier = Modifier.height(spacing.section))
 
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.graphicsLayer {
-                        translationY = titleOffsetY.value
-                        scaleX = titleScale.value
-                        scaleY = titleScale.value
-                        this.alpha = titleAlpha.value
-                    }
-                ) {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Box(
-                        modifier = Modifier
-                            .padding(start = spacing.micro, top = spacing.compact)
-                            .size(spacing.tight)
-                            .background(
-                                color = primaryColor,
-                                shape = shapes.pill
-                            )
-                    )
+            VittifyExpressiveHeadline(
+                text = stringResource(R.string.app_name),
+                accentText = "ify",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.ExtraBold,
+                effect = VittifyTextEffect.StaggeredCharacterWave,
+                initialDelayMs = headlineDelayMs
+            )
+
+            Spacer(modifier = Modifier.height(spacing.tight))
+
+            Text(
+                text = stringResource(R.string.splash_tagline),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.mutedText),
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer {
+                    val p = captionProgress.value
+                    this.alpha = p
+                    translationY = (1f - p) * captionTravelPx
                 }
-
-                Spacer(modifier = Modifier.height(spacing.tight))
-
-                Text(
-                    text = stringResource(R.string.splash_tagline),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.mutedText),
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.graphicsLayer {
-                        translationY = subtitleOffsetY.value
-                        this.alpha = subtitleAlpha.value
-                    }
-                )
-            }
+            )
         }
 
-        // Bottom privacy & trust pill
-        Surface(
+        // Quiet borderless privacy caption anchored above the navigation bar
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = spacing.hero)
+                .padding(horizontal = spacing.standard, vertical = spacing.hero)
                 .graphicsLayer {
-                    translationY = badgeOffsetY.value
-                    this.alpha = badgeAlpha.value
-                },
-            shape = shapes.pill,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(
-                width = sizes.borderThin,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = alpha.divider)
-            ),
-            shadowElevation = elevation.floatingBar
+                    val p = captionProgress.value
+                    this.alpha = p
+                    translationY = (1f - p) * captionTravelPx
+                }
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = spacing.standard, vertical = spacing.tight),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-            ) {
-                Icon(
-                    imageVector = Iconax.SecuritySafe,
-                    contentDescription = null,
-                    tint = primaryColor,
-                    modifier = Modifier.size(sizes.iconXs)
-                )
-                Text(
-                    text = stringResource(R.string.splash_privacy_badge),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Icon(
+                imageVector = Iconax.SecuritySafe,
+                contentDescription = null,
+                tint = primaryColor,
+                modifier = Modifier.size(sizes.iconXs)
+            )
+            Text(
+                text = stringResource(R.string.splash_privacy_badge),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha.mutedText),
+                fontWeight = FontWeight.Medium
+            )
         }
     }
 }
@@ -550,6 +409,11 @@ fun SplashScreen(
 @Composable
 private fun SplashScreenPreview() {
     AppVittifyTheme {
-        SplashScreen(onSplashFinished = {})
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            SplashScreen(onSplashFinished = {})
+        }
     }
 }

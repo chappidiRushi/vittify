@@ -29,6 +29,9 @@ import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.engine.P2pSyncEngine
+import com.reddy.vittify.data.sync.model.DiscoveredNearbyDevice
+import com.reddy.vittify.data.sync.model.IncomingPairRequest
+import com.reddy.vittify.data.sync.model.OutgoingPairState
 import com.reddy.vittify.data.sync.qr.P2pPairingParser
 import com.reddy.vittify.data.sync.qr.QrCodeGenerator
 import com.reddy.vittify.data.sync.qr.QrCodeScanner
@@ -38,11 +41,13 @@ import com.reddy.vittify.presentation.ui.util.ToastManager
 import com.reddy.vittify.utils.ImageUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -79,6 +84,9 @@ class OnBoardingViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(OnBoardingUiState())
     val uiState: StateFlow<OnBoardingUiState> = _uiState.asStateFlow()
 
+    private var isPartnerStepVisible = false
+    private var hasPartnerNearbyPermissions = false
+
     init {
         checkAllPermissions()
         observeUserPreferences()
@@ -86,6 +94,7 @@ class OnBoardingViewModel @Inject constructor(
         loadMainAccount()
         initCloudState()
         initPartnerState()
+        observePartnerDiscoveryState()
     }
 
     // ─── PERMISSIONS ──────────────────────────────────────────────────────────
@@ -632,7 +641,7 @@ class OnBoardingViewModel @Inject constructor(
             var keyBase64 = p2pPreferences.getSecretKeyBase64()
 
             if (clusterId.isNullOrBlank() || keyBase64.isNullOrBlank()) {
-                clusterId = "vittify-" + UUID.randomUUID().toString().take(8)
+                clusterId = P2pPairingParser.generateReadableClusterId()
                 val secretKey = cryptoEngine.deriveKey(clusterId)
                 keyBase64 = cryptoEngine.keyToBase64(secretKey)
                 p2pPreferences.savePairingConfig(clusterId, keyBase64)
@@ -641,6 +650,7 @@ class OnBoardingViewModel @Inject constructor(
             val partnerId = p2pPreferences.getPartnerUserId()
             val partnerName = p2pPreferences.getPartnerName()
             val isPaired = !partnerId.isNullOrBlank()
+            val myDeviceName = p2pPreferences.getDeviceName()
 
             _uiState.update {
                 it.copy(
@@ -648,12 +658,149 @@ class OnBoardingViewModel @Inject constructor(
                     pairingCode = clusterId,
                     isPartnerPaired = isPaired,
                     partnerName = partnerName,
-                    partnerDeviceId = partnerId
+                    partnerDeviceId = partnerId,
+                    myDeviceName = myDeviceName
                 )
             }
 
             generatePartnerQr(clusterId)
         }
+    }
+
+    private fun observePartnerDiscoveryState() {
+        p2pPreferences.deviceNameFlow
+            .onEach { name ->
+                _uiState.update { it.copy(myDeviceName = name) }
+                val current = _uiState.value
+                if (!current.isPartnerPaired && current.clusterId != null) {
+                    generatePartnerQr(current.clusterId)
+                }
+            }
+            .launchIn(viewModelScope)
+
+        combine(
+            p2pPreferences.partnerUserIdFlow,
+            p2pPreferences.partnerNameFlow
+        ) { partnerId, partnerName ->
+            partnerId to partnerName
+        }.onEach { (partnerId, partnerName) ->
+            val paired = !partnerId.isNullOrBlank()
+            _uiState.update {
+                it.copy(
+                    isPartnerPaired = paired,
+                    partnerDeviceId = partnerId,
+                    partnerName = partnerName
+                )
+            }
+            refreshOnboardingDiscovery()
+        }.launchIn(viewModelScope)
+
+        combine(
+            syncEngine.isPairingDiscoveryActive,
+            syncEngine.discoveredPairingPeers,
+            syncEngine.incomingPairRequest,
+            syncEngine.outgoingPairState
+        ) { active, peers, incoming, outgoing ->
+            OnboardingDiscoverySnapshot(active, peers, incoming, outgoing)
+        }.onEach { snap ->
+            _uiState.update {
+                it.copy(
+                    isPairingDiscoveryActive = snap.active,
+                    nearbyDevices = snap.peers.toImmutableList(),
+                    incomingPairRequest = snap.incoming,
+                    outgoingPairState = snap.outgoing
+                )
+            }
+        }.launchIn(viewModelScope)
+
+        syncEngine.nearbyPairingSuccessFlow
+            .onEach { partnerName ->
+                showToast(context.getString(R.string.partner_paired_toast, partnerName))
+                refreshOnboardingDiscovery()
+            }
+            .launchIn(viewModelScope)
+    }
+
+    private data class OnboardingDiscoverySnapshot(
+        val active: Boolean,
+        val peers: List<DiscoveredNearbyDevice>,
+        val incoming: IncomingPairRequest?,
+        val outgoing: OutgoingPairState
+    )
+
+    fun updateOnboardingPairingDiscovery(isStepVisible: Boolean, hasPermissions: Boolean) {
+        isPartnerStepVisible = isStepVisible
+        hasPartnerNearbyPermissions = hasPermissions
+        refreshOnboardingDiscovery()
+    }
+
+    private fun refreshOnboardingDiscovery() {
+        val state = _uiState.value
+        val shouldDiscover = isPartnerStepVisible &&
+            hasPartnerNearbyPermissions &&
+            !state.isPartnerPaired &&
+            !p2pPreferences.isScannerDevice()
+
+        if (shouldDiscover) {
+            syncEngine.startPairingDiscovery()
+        } else if (syncEngine.isPairingDiscoveryActive.value) {
+            syncEngine.stopPairingDiscovery()
+        }
+    }
+
+    fun requestNearbyPairing(endpointId: String) {
+        syncEngine.requestNearbyPairing(endpointId)
+    }
+
+    fun acceptIncomingPair(endpointId: String) {
+        syncEngine.acceptNearbyPairing(endpointId)
+    }
+
+    fun rejectIncomingPair(endpointId: String) {
+        syncEngine.rejectNearbyPairing(endpointId)
+    }
+
+    fun cancelOutgoingPair() {
+        syncEngine.cancelOutgoingNearbyPairing()
+    }
+
+    fun clearOutgoingPairError() {
+        syncEngine.clearOutgoingPairingError()
+    }
+
+    fun openDeviceRenameDialog() {
+        _uiState.update {
+            it.copy(
+                showDeviceRenameDialog = true,
+                deviceNameInput = it.myDeviceName
+            )
+        }
+    }
+
+    fun dismissDeviceRenameDialog() {
+        _uiState.update { it.copy(showDeviceRenameDialog = false) }
+    }
+
+    fun updateDeviceNameInput(name: String) {
+        _uiState.update { it.copy(deviceNameInput = name) }
+    }
+
+    fun saveDeviceName() {
+        val trimmed = _uiState.value.deviceNameInput.trim()
+        if (trimmed.isBlank()) return
+        p2pPreferences.setDeviceName(trimmed)
+        if (_uiState.value.isPartnerPaired) {
+            syncEngine.broadcastDeviceName(trimmed)
+        } else if (syncEngine.isPairingDiscoveryActive.value) {
+            syncEngine.startPairingDiscovery()
+        }
+        _uiState.update {
+            it.copy(
+                myDeviceName = trimmed,
+                showDeviceRenameDialog = false
+            )
+        }
+        showToast(context.getString(R.string.partner_msg_device_renamed, trimmed))
     }
 
     private fun generatePartnerQr(clusterId: String) {
@@ -668,7 +815,7 @@ class OnBoardingViewModel @Inject constructor(
     }
 
     fun onPairingInputChange(input: String) {
-        _uiState.update { it.copy(pairingInput = input) }
+        _uiState.update { it.copy(pairingInput = input, pairingCodeError = null) }
     }
 
     fun scanPartnerQrCamera() {
@@ -689,9 +836,11 @@ class OnBoardingViewModel @Inject constructor(
         val ownDeviceId = p2pPreferences.getDeviceId()
 
         when (val result = P2pPairingParser.parse(rawInput, ownCluster, ownDeviceId, cryptoEngine)) {
-            is P2pPairingParser.ParseResult.SelfPairingError -> showToast(
-                context.getString(R.string.partner_self_pairing_error)
-            )
+            is P2pPairingParser.ParseResult.SelfPairingError -> {
+                val err = context.getString(R.string.partner_self_pairing_error)
+                _uiState.update { it.copy(pairingCodeError = err) }
+                showToast(err)
+            }
             is P2pPairingParser.ParseResult.BlankInput -> Unit
             is P2pPairingParser.ParseResult.Valid -> {
                 p2pPreferences.setIsScannerDevice(true)
@@ -711,6 +860,7 @@ class OnBoardingViewModel @Inject constructor(
         partnerDeviceId: String? = null,
         partnerDeviceName: String? = null
     ) {
+        syncEngine.stopPairingDiscovery()
         p2pPreferences.savePairingConfig(clusterId, secretKeyBase64)
         p2pPreferences.setCoupleTrackingEnabled(true)
         val effectiveName = partnerDeviceName?.takeIf { it.isNotBlank() }
@@ -767,6 +917,12 @@ class OnBoardingViewModel @Inject constructor(
 
     fun finishOnboarding() {
         viewModelScope.launch {
+            if (syncEngine.isPairingDiscoveryActive.value) {
+                syncEngine.stopPairingDiscovery()
+            }
+            if (!_uiState.value.isPartnerPaired && !p2pPreferences.isCoupleTrackingEnabled()) {
+                p2pPreferences.setSyncEnabled(false)
+            }
             userPreferencesRepository.markScanTutorialShown()
             _uiState.update { it.copy(onboardingFinished = true) }
         }

@@ -1,7 +1,17 @@
 package com.reddy.vittify.data.sync.engine
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import android.util.Log
 import androidx.annotation.Keep
+import com.reddy.vittify.utils.AvatarUtils
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.SyncChangeTracker
@@ -11,7 +21,10 @@ import com.reddy.vittify.data.sync.model.BudgetCategoryLimitSyncItem
 import com.reddy.vittify.data.sync.model.BudgetCategoryLimitsSyncPayload
 import com.reddy.vittify.data.sync.model.BudgetScopeCategorySyncItem
 import com.reddy.vittify.data.sync.model.BudgetScopeSyncPayload
+import com.reddy.vittify.data.sync.model.DiscoveredNearbyDevice
 import com.reddy.vittify.data.sync.model.HandshakePayload
+import com.reddy.vittify.data.sync.model.IncomingPairRequest
+import com.reddy.vittify.data.sync.model.OutgoingPairState
 import com.reddy.vittify.data.sync.model.P2pPacket
 import com.reddy.vittify.data.sync.model.PairedDevice
 import com.reddy.vittify.data.sync.model.PersonLedgerEntrySyncPayload
@@ -24,6 +37,7 @@ import com.reddy.vittify.data.sync.model.TransactionItemSyncItem
 import com.reddy.vittify.data.sync.model.TransactionItemTagSyncGroup
 import com.reddy.vittify.data.sync.model.TransactionItemsSyncPayload
 import com.reddy.vittify.data.sync.model.TransactionTagsSyncPayload
+import com.reddy.vittify.data.sync.qr.P2pPairingParser
 import com.reddy.vittify.data.sync.security.P2pCryptoEngine
 import com.reddy.vittify.data.sync.transport.ConnectionState
 import com.reddy.vittify.data.sync.transport.P2pTransportCoordinator
@@ -33,8 +47,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -49,6 +66,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import com.reddy.vittify.data.database.VittifyDatabase
+import com.reddy.vittify.data.database.entity.CardEntity
+import com.reddy.vittify.data.database.entity.TransactionEntity
+import com.reddy.vittify.data.sync.ViewMode
+import androidx.work.WorkManager
 import androidx.room.withTransaction
 import com.reddy.vittify.data.sync.model.SubcategorySyncPayload
 
@@ -98,6 +119,7 @@ data class SyncQueueItem(
 
 @Singleton
 class P2pSyncEngine @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val transportCoordinator: P2pTransportCoordinator,
     private val cryptoEngine: P2pCryptoEngine,
     private val p2pPreferences: P2pSyncPreferencesRepository,
@@ -121,6 +143,7 @@ class P2pSyncEngine @Inject constructor(
 
     private var currentRole: SyncSessionRole = SyncSessionRole.NONE
     private var currentSyncStep: Int = 0
+    private val processedSeqsInStep = mutableSetOf<Int>()
 
     private val _isSyncingFlow = MutableStateFlow(false)
     val isSyncingFlow: StateFlow<Boolean> = _isSyncingFlow.asStateFlow()
@@ -138,7 +161,88 @@ class P2pSyncEngine @Inject constructor(
     val localConnectionState: StateFlow<ConnectionState> = transportCoordinator.localConnectionState
     val remoteConnectionState: StateFlow<ConnectionState> = transportCoordinator.remoteConnectionState
 
+    val isPairingDiscoveryActive: StateFlow<Boolean> = transportCoordinator.isPairingDiscoveryActive
+    val discoveredPairingPeers: StateFlow<List<DiscoveredNearbyDevice>> = transportCoordinator.discoveredPairingPeers
+    val incomingPairRequest: StateFlow<IncomingPairRequest?> = transportCoordinator.incomingPairRequest
+    val outgoingPairState: StateFlow<OutgoingPairState> = transportCoordinator.outgoingPairState
+
+    private val _nearbyPairingSuccessFlow = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val nearbyPairingSuccessFlow: Flow<String> = _nearbyPairingSuccessFlow.asSharedFlow()
+
     private var syncSessionJob: Job? = null
+
+    init {
+        observeNearbyPairingCompletion()
+    }
+
+    private fun observeNearbyPairingCompletion() {
+        scope.launch {
+            transportCoordinator.pairingCompleted.collect { result ->
+                val partnerName = result.partnerDeviceName.ifBlank { "Partner" }
+                p2pPreferences.savePairingConfig(result.clusterId, result.secretKeyBase64)
+                p2pPreferences.setCoupleTrackingEnabled(true)
+                p2pPreferences.setActiveViewMode(ViewMode.COMBINED)
+                p2pPreferences.setIsScannerDevice(result.isAccepter)
+                if (result.partnerDeviceId.isNotBlank()) {
+                    p2pPreferences.setPartnerUserId(result.partnerDeviceId)
+                    p2pPreferences.setPartnerName(partnerName)
+                    p2pPreferences.recordPairedDevice(
+                        PairedDevice(
+                            deviceId = result.partnerDeviceId,
+                            deviceName = partnerName,
+                            lastSeen = System.currentTimeMillis()
+                        )
+                    )
+                }
+                transportCoordinator.stopPairingDiscovery()
+                startSync(force = true)
+                _nearbyPairingSuccessFlow.tryEmit(partnerName)
+            }
+        }
+    }
+
+    fun startPairingDiscovery() {
+        val deviceId = p2pPreferences.getDeviceId()
+        val deviceName = p2pPreferences.getDeviceName()
+        isEngineRunning = false
+        transportCoordinator.startPairingDiscovery(deviceId, deviceName)
+    }
+
+    fun stopPairingDiscovery() {
+        transportCoordinator.stopPairingDiscovery()
+        if (p2pPreferences.isSyncEnabled() && !p2pPreferences.getClusterId().isNullOrBlank()) {
+            startSync(force = false)
+        }
+    }
+
+    fun requestNearbyPairing(endpointId: String) {
+        var clusterId = p2pPreferences.getClusterId()
+        var secretKey = p2pPreferences.getSecretKeyBase64()
+        if (clusterId.isNullOrBlank() || secretKey.isNullOrBlank()) {
+            val generated = P2pPairingParser.generateReadableClusterId()
+            val derived = cryptoEngine.keyToBase64(cryptoEngine.deriveKey(generated))
+            p2pPreferences.savePairingConfig(generated, derived)
+            clusterId = generated
+            secretKey = derived
+        }
+        transportCoordinator.requestNearbyPairing(endpointId, clusterId, secretKey)
+    }
+
+    fun acceptNearbyPairing(endpointId: String) {
+        transportCoordinator.acceptIncomingPairing(endpointId)
+    }
+
+    fun rejectNearbyPairing(endpointId: String) {
+        transportCoordinator.rejectIncomingPairing(endpointId)
+    }
+
+    fun cancelOutgoingNearbyPairing() {
+        transportCoordinator.cancelOutgoingPairing()
+    }
+
+    fun clearOutgoingPairingError() {
+        transportCoordinator.clearOutgoingPairingError()
+    }
 
     fun isSyncRunning(): Boolean = isEngineRunning
 
@@ -196,12 +300,18 @@ class P2pSyncEngine @Inject constructor(
 
     suspend fun alignLocalDeviceIdIfNeeded() {
         try {
+            // Once paired or assigned a cluster, local deviceId must remain immutable so we never
+            // hijack partner or imported IDs mid-session.
             val partnerId = p2pPreferences.getPartnerUserId()
+            val clusterId = p2pPreferences.getClusterId()
+            if (!partnerId.isNullOrBlank() || !clusterId.isNullOrBlank() || p2pPreferences.getPairedDevices().isNotEmpty()) {
+                return
+            }
             val transactions = database.transactionDao().getAllTransactionsIncludingDeleted().first()
             val accounts = database.accountBalanceDao().getAllBalances().first()
 
             val candidateOwners = (transactions.map { it.ownerId } + accounts.map { it.ownerId })
-                .filter { it.isNotBlank() && (partnerId.isNullOrBlank() || it != partnerId) }
+                .filter { it.isNotBlank() }
                 .groupingBy { it }
                 .eachCount()
 
@@ -220,6 +330,9 @@ class P2pSyncEngine @Inject constructor(
 
     fun startSync(force: Boolean = false) {
         if (!p2pPreferences.isSyncEnabled()) return
+        if (!force && transportCoordinator.isPairingDiscoveryActive.value && p2pPreferences.getPartnerUserId().isNullOrBlank()) {
+            return
+        }
 
         scope.launch {
             alignLocalDeviceIdIfNeeded()
@@ -280,6 +393,7 @@ class P2pSyncEngine @Inject constructor(
         // Monitor transport state changes
         connectionStateJob = scope.launch {
             transportCoordinator.activeConnectionState.collect { state ->
+                p2pPreferences.setPartnerOnline(state is ConnectionState.Connected)
                 if (state is ConnectionState.Connected) {
                     p2pPreferences.updateLastConnectedTimestamp(System.currentTimeMillis())
                     alignLocalDeviceIdIfNeeded()
@@ -287,12 +401,21 @@ class P2pSyncEngine @Inject constructor(
                     sendHandshake(isScanner = isScanner)
                     if (isScanner && !_isSyncingFlow.value) {
                         Log.d(TAG, "Connected as scanner device! Initiating Step 1 of sequential lockstep sync...")
-                        p2pPreferences.setIsScannerDevice(false)
-                        startSequentialSyncSession(step = 1, isInitialPair = true)
+                        syncSessionJob?.cancel()
+                        syncSessionJob = scope.launch {
+                            startSequentialSyncSession(step = 1, isInitialPair = true)
+                            p2pPreferences.setIsScannerDevice(false)
+                        }
                     } else {
                         Log.d(TAG, "Connected as partner. Waiting for peer to start sync session.")
                     }
                     Log.d(TAG, "Connected to transport. Sent handshake (isScanner=$isScanner). Awaiting peer handshake to determine sync turn.")
+                } else if (_isSyncingFlow.value) {
+                    Log.w(TAG, "Connection interrupted mid-sync ($state). Resetting sync state so reconnect can resume.")
+                    resetActiveSyncSession(
+                        phase = SyncProgressPhase.ERROR,
+                        errorMessage = "Connection lost. Will resume when connected."
+                    )
                 }
             }
         }
@@ -380,8 +503,19 @@ class P2pSyncEngine @Inject constructor(
                         Log.e(TAG, "Failed to clear sync change queue on unpair", e)
                     }
                     p2pPreferences.unpairPartner()
+                    cancelHourlySyncSchedule()
+                    deleteCachedPartnerAvatars()
                     stopSync()
                 }
+            }
+
+            P2pPacket.TYPE_PROFILE_UPDATE -> {
+                applyPartnerAvatar(
+                    preset = packet.profileAvatarPreset,
+                    base64 = packet.profileAvatarBase64,
+                    bgColor = packet.profileBackgroundColor,
+                    clearIfEmpty = true
+                )
             }
 
             P2pPacket.TYPE_HANDSHAKE -> {
@@ -394,13 +528,28 @@ class P2pSyncEngine @Inject constructor(
                     ?: packet.senderUserName?.takeIf { it.isNotBlank() && it != "User" }
                     ?: packet.senderDeviceName
                 p2pPreferences.setPartnerName(effectivePartnerName)
+                applyPartnerAvatar(
+                    preset = handshake.profileAvatarPreset,
+                    base64 = handshake.profileAvatarBase64,
+                    bgColor = handshake.profileBackgroundColor,
+                    clearIfEmpty = true
+                )
                 if (handshake.permissions.isNotEmpty()) {
+                    val allowSeeBalances = handshake.permissions["can_see_balances"] ?: true
                     p2pPreferences.setPartnerPermissions(
                         shareData = handshake.permissions["share_data"] ?: true,
                         canEdit = handshake.permissions["can_edit"] ?: true,
                         canDelete = handshake.permissions["can_delete"] ?: true,
-                        canSeeBalances = handshake.permissions["can_see_balances"] ?: true
+                        canSeeBalances = allowSeeBalances
                     )
+                    if (!allowSeeBalances) {
+                        runCatching {
+                            database.accountBalanceDao().deletePartnerBalances(
+                                partnerDeviceId = partnerId,
+                                myDeviceId = myDeviceId
+                            )
+                        }.onFailure { Log.w(TAG, "Failed purging hidden partner balances", it) }
+                    }
                 }
 
                 alignLocalDeviceIdIfNeeded()
@@ -425,7 +574,7 @@ class P2pSyncEngine @Inject constructor(
                     currentRole = SyncSessionRole.INITIATOR
                     syncSessionJob?.cancel()
                     syncSessionJob = scope.launch {
-                        delay(600L)
+                        delay(150L)
                         startSequentialSyncSession(step = 1, isInitialPair = (iAmScanner || partnerIsScanner))
                     }
                 } else if (!shouldInitiate) {
@@ -454,16 +603,17 @@ class P2pSyncEngine @Inject constructor(
 
                 currentRole = if (meta.step == 1) SyncSessionRole.RESPONDER else SyncSessionRole.INITIATOR
                 currentSyncStep = meta.step
+                processedSeqsInStep.clear()
                 _isSyncingFlow.value = true
                 _syncProgressFlow.value = SyncProgressState(
-                    isVisible = true,
+                    isVisible = if (meta.step == 2) _syncProgressFlow.value.isVisible else true,
                     phase = SyncProgressPhase.RECEIVING,
                     current = 0,
                     total = meta.totalRecords,
                     partnerDeviceName = packet.senderDeviceName,
                     statusMessage = if (meta.totalRecords == 0) "No records to receive from partner" else "Receiving from partner (0/${meta.totalRecords})...",
-                    sentCount = _syncProgressFlow.value.sentCount,
-                    receivedCount = _syncProgressFlow.value.receivedCount
+                    sentCount = if (meta.step == 2) _syncProgressFlow.value.sentCount else 0,
+                    receivedCount = if (meta.step == 2) _syncProgressFlow.value.receivedCount else 0
                 )
                 sendPacket(
                     P2pPacket(
@@ -494,13 +644,18 @@ class P2pSyncEngine @Inject constructor(
                     receivedRecordIds.toSet()
                 }
                 val ackedIds = receivedRecordIds.filterNot { it in failedIds }
+                val isFreshBatch = processedSeqsInStep.add(seq)
 
                 _syncProgressFlow.value = _syncProgressFlow.value.copy(
                     phase = SyncProgressPhase.RECEIVING,
                     current = seq,
                     total = total,
                     entityType = changes.firstOrNull()?.entityType ?: "",
-                    receivedCount = _syncProgressFlow.value.receivedCount + ackedIds.size,
+                    receivedCount = if (isFreshBatch) {
+                        _syncProgressFlow.value.receivedCount + ackedIds.size
+                    } else {
+                        _syncProgressFlow.value.receivedCount
+                    },
                     statusMessage = "Receiving from partner ($seq/$total)"
                 )
 
@@ -544,7 +699,7 @@ class P2pSyncEngine @Inject constructor(
                     currentRole = SyncSessionRole.RESPONDER
                     syncSessionJob?.cancel()
                     syncSessionJob = scope.launch {
-                        delay(400L)
+                        delay(100L)
                         startSequentialSyncSession(step = 2, isInitialPair = false)
                     }
                 }
@@ -643,7 +798,9 @@ class P2pSyncEngine @Inject constructor(
                 Log.d(TAG, "Peer device ${packet.senderDeviceId} updated name to: $newName")
                 if (newName.isNotBlank()) {
                     val currentPartnerId = p2pPreferences.getPartnerUserId()
-                    if (currentPartnerId.isNullOrBlank() || currentPartnerId == packet.senderDeviceId) {
+                    if ((currentPartnerId.isNullOrBlank() || currentPartnerId == packet.senderDeviceId) &&
+                        p2pPreferences.getPartnerName().isNullOrBlank()
+                    ) {
                         p2pPreferences.setPartnerName(newName)
                     }
                 }
@@ -850,6 +1007,24 @@ class P2pSyncEngine @Inject constructor(
                 }
             }
 
+            // 8. Custom transaction rules
+            val rules = database.ruleDao().getAllRules().first()
+            for (r in rules) {
+                if (!r.isSystemTemplate) {
+                    allChanges.add(
+                        SyncChangeEntity(
+                            entityType = SyncChangeEntity.TYPE_RULE,
+                            entityId = r.id,
+                            operation = SyncChangeEntity.OP_INSERT,
+                            payloadJson = serializer.toJson(r),
+                            timestamp = now,
+                            originDeviceId = myDeviceId,
+                            isSynced = false
+                        )
+                    )
+                }
+            }
+
             if (allChanges.isNotEmpty()) {
                 syncChangeDao.insertChanges(allChanges)
             }
@@ -863,11 +1038,12 @@ class P2pSyncEngine @Inject constructor(
     private fun sendHandshake(isScanner: Boolean = false) {
         scope.launch {
             val myDeviceId = p2pPreferences.getDeviceId()
-            val myUserName = try {
-                userPreferencesRepository.userPreferences.first().userName
-            } catch (e: Exception) {
-                null
-            }
+            val prefs = runCatching { userPreferencesRepository.userPreferences.first() }.getOrNull()
+            val myUserName = prefs?.userName
+            val (avatarPreset, avatarBase64, avatarBgColor) = buildLocalAvatarTransfer(
+                uriString = prefs?.profileImageUri,
+                bgColor = prefs?.profileBackgroundColor
+            )
             val lastSyncTime = p2pPreferences.getLastSyncTimestamp()
             val permissions = mapOf(
                 "share_data" to p2pPreferences.isShareMyDataWithPartner(),
@@ -888,10 +1064,138 @@ class P2pSyncEngine @Inject constructor(
                         permissions = permissions,
                         partnerUserId = myDeviceId,
                         userName = myUserName,
-                        isScanner = isScanner
+                        isScanner = isScanner,
+                        profileAvatarPreset = avatarPreset,
+                        profileAvatarBase64 = avatarBase64,
+                        profileBackgroundColor = avatarBgColor
                     )
                 )
             )
+        }
+    }
+
+    fun broadcastProfileUpdate() {
+        scope.launch {
+            if (!p2pPreferences.isCoupleTrackingEnabled()) return@launch
+            val prefs = runCatching { userPreferencesRepository.userPreferences.first() }.getOrNull() ?: return@launch
+            val (avatarPreset, avatarBase64, avatarBgColor) = buildLocalAvatarTransfer(
+                uriString = prefs.profileImageUri,
+                bgColor = prefs.profileBackgroundColor
+            )
+            sendPacket(
+                P2pPacket(
+                    type = P2pPacket.TYPE_PROFILE_UPDATE,
+                    senderDeviceId = p2pPreferences.getDeviceId(),
+                    senderDeviceName = p2pPreferences.getDeviceName(),
+                    senderUserName = prefs.userName,
+                    profileAvatarPreset = avatarPreset,
+                    profileAvatarBase64 = avatarBase64,
+                    profileBackgroundColor = avatarBgColor
+                )
+            )
+        }
+    }
+
+    private fun buildLocalAvatarTransfer(
+        uriString: String?,
+        bgColor: Int?
+    ): Triple<String?, String?, Int?> {
+        val raw = uriString?.trim().orEmpty()
+        if (raw.isEmpty() || raw == "null") {
+            return Triple(null, null, bgColor)
+        }
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return Triple(null, null, bgColor)
+        val presetName = AvatarUtils.resolvePresetAvatarName(context, uri)
+        if (presetName != null) {
+            return Triple(presetName, null, bgColor)
+        }
+        val encoded = encodeThumbnailBase64(uri)
+        return Triple(null, encoded, bgColor)
+    }
+
+    private fun encodeThumbnailBase64(uri: Uri): String? {
+        return try {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > 256) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+
+            val targetMax = 128
+            val scale = minOf(
+                targetMax.toFloat() / decoded.width.coerceAtLeast(1),
+                targetMax.toFloat() / decoded.height.coerceAtLeast(1),
+                1f
+            )
+            val scaled = if (scale < 1f) {
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else {
+                decoded
+            }
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 75, baos)
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed encoding avatar thumbnail", e)
+            null
+        }
+    }
+
+    private fun applyPartnerAvatar(preset: String?, base64: String?, bgColor: Int?, clearIfEmpty: Boolean = false) {
+        if (bgColor != null) {
+            p2pPreferences.setPartnerProfileBackgroundColor(bgColor)
+        } else if (clearIfEmpty) {
+            p2pPreferences.setPartnerProfileBackgroundColor(null)
+        }
+        if (!preset.isNullOrBlank()) {
+            val resId = AvatarUtils.resolvePresetAvatarResByName(preset)
+            if (resId != null) {
+                deleteCachedPartnerAvatars()
+                p2pPreferences.setPartnerProfileImageUri(AvatarUtils.getAvatarUri(context, resId).toString())
+                return
+            }
+        }
+        if (!base64.isNullOrBlank()) {
+            try {
+                val bytes = Base64.decode(base64, Base64.DEFAULT)
+                if (bytes.isNotEmpty()) {
+                    deleteCachedPartnerAvatars()
+                    val file = File(context.filesDir, "partner_avatar_${System.currentTimeMillis()}.jpg")
+                    FileOutputStream(file).use { it.write(bytes) }
+                    p2pPreferences.setPartnerProfileImageUri(Uri.fromFile(file).toString())
+                    return
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed saving partner avatar thumbnail", e)
+            }
+        }
+        if (clearIfEmpty && preset.isNullOrBlank() && base64.isNullOrBlank()) {
+            deleteCachedPartnerAvatars()
+            p2pPreferences.setPartnerProfileImageUri(null)
+        }
+    }
+
+    private fun deleteCachedPartnerAvatars() {
+        try {
+            context.filesDir.listFiles { file ->
+                file.name.startsWith("partner_avatar_")
+            }?.forEach { it.delete() }
+        } catch (_: Exception) {
         }
     }
 
@@ -936,6 +1240,11 @@ class P2pSyncEngine @Inject constructor(
             if (change.entityType == SyncChangeEntity.TYPE_ACCOUNT && !canSeeBalances) {
                 continue
             }
+            val safePayloadJson = if (!canSeeBalances) {
+                redactBalancesIfDisallowed(change.entityType, change.payloadJson)
+            } else {
+                change.payloadJson
+            }
             items.add(
                 SyncQueueItem(
                     changeId = change.id,
@@ -943,7 +1252,7 @@ class P2pSyncEngine @Inject constructor(
                         entityType = change.entityType,
                         entityId = change.entityId,
                         operation = change.operation,
-                        payloadJson = change.payloadJson,
+                        payloadJson = safePayloadJson,
                         timestamp = change.timestamp,
                         originDeviceId = change.originDeviceId.ifBlank { myDeviceId },
                         changeId = change.id
@@ -1344,12 +1653,15 @@ class P2pSyncEngine @Inject constructor(
         currentSyncStep = step
         _isSyncingFlow.value = true
         _syncProgressFlow.value = _syncProgressFlow.value.copy(
-            isVisible = true,
+            isVisible = if (step == 2) _syncProgressFlow.value.isVisible else true,
             phase = SyncProgressPhase.PREPARING,
             current = 0,
             total = 0,
             partnerDeviceName = p2pPreferences.getPartnerName() ?: "Partner",
-            statusMessage = if (step == 1) "Preparing data to send..." else "Preparing Phase 2 data..."
+            statusMessage = if (step == 1) "Preparing data to send..." else "Preparing Phase 2 data...",
+            errorMessage = null,
+            sentCount = if (step == 1) 0 else _syncProgressFlow.value.sentCount,
+            receivedCount = if (step == 1) 0 else _syncProgressFlow.value.receivedCount
         )
         alignLocalDeviceIdIfNeeded()
         seedExistingDatabaseIfNeeded()
@@ -1413,6 +1725,7 @@ class P2pSyncEngine @Inject constructor(
     private suspend fun sendRecordsLockstep(items: List<SyncQueueItem>, step: Int): Boolean {
         val myDeviceId = p2pPreferences.getDeviceId()
         val myDeviceName = p2pPreferences.getDeviceName()
+        val cachedUserName = runCatching { userPreferencesRepository.userPreferences.first().userName }.getOrNull()
         val sessionId = UUID.randomUUID().toString()
 
         // 1. Send metadata
@@ -1426,6 +1739,7 @@ class P2pSyncEngine @Inject constructor(
                     type = P2pPacket.TYPE_SYNC_START_META,
                     senderDeviceId = myDeviceId,
                     senderDeviceName = myDeviceName,
+                    senderUserName = cachedUserName,
                     syncMeta = SyncSessionMetaPayload(
                         sessionId = sessionId,
                         totalRecords = items.size,
@@ -1451,14 +1765,14 @@ class P2pSyncEngine @Inject constructor(
             return false
         }
 
-        // 2. Lockstep transmission: 5 records at a time
-        val batchSize = 5
+        // 2. Byte-budgeted lockstep transmission: up to 40 records or ~22 KB JSON per Nearby BYTES packet
+        val maxBatchCount = 40
+        val maxBatchBytes = 22_000
         var currentIndex = 0
 
         while (currentIndex < items.size) {
             if (!currentCoroutineContext().isActive) return false
-            val currentBatchSize = minOf(batchSize, items.size - currentIndex)
-            val batch = items.subList(currentIndex, currentIndex + currentBatchSize)
+            val batch = buildDynamicBatch(items, currentIndex, maxBatchCount, maxBatchBytes)
             val batchChanges = batch.map { it.payload.copy(changeId = it.changeId) }
             val batchRowIds = batch.map { it.changeId }
             val targetSeq = currentIndex + batch.size
@@ -1475,6 +1789,7 @@ class P2pSyncEngine @Inject constructor(
                         type = P2pPacket.TYPE_SYNC_RECORD,
                         senderDeviceId = myDeviceId,
                         senderDeviceName = myDeviceName,
+                        senderUserName = cachedUserName,
                         sequenceNumber = targetSeq,
                         totalRecords = items.size,
                         changes = batchChanges,
@@ -1486,7 +1801,8 @@ class P2pSyncEngine @Inject constructor(
                     delay(300L)
                     continue
                 }
-                val ackResult = withTimeoutOrNull(6000L) { recordDeferred.await() }
+                val ackTimeoutMs = maxOf(12_000L, batch.size * 500L)
+                val ackResult = withTimeoutOrNull(ackTimeoutMs) { recordDeferred.await() }
                 if (ackResult != null && ackResult.sequenceNumber == targetSeq) {
                     recordAcked = true
                     ackedRecordIds = ackResult.recordIds ?: batchRowIds
@@ -1507,7 +1823,6 @@ class P2pSyncEngine @Inject constructor(
             if (ackedRecordIds.isNotEmpty()) {
                 try {
                     syncChangeDao.markAsSynced(ackedRecordIds)
-                    Log.d(TAG, "Marked ${ackedRecordIds.size} records as synced based on ACK from partner: $ackedRecordIds")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to mark batch as synced in Room", e)
                 }
@@ -1522,7 +1837,6 @@ class P2pSyncEngine @Inject constructor(
                 statusMessage = "Sending ${batchChanges.firstOrNull()?.entityType?.lowercase() ?: "data"} ($targetSeq/${items.size})"
             )
             currentIndex += batch.size
-            delay(20L)
         }
 
         // 3. Send step complete
@@ -1536,6 +1850,7 @@ class P2pSyncEngine @Inject constructor(
                     type = P2pPacket.TYPE_SYNC_STEP_COMPLETE,
                     senderDeviceId = myDeviceId,
                     senderDeviceName = myDeviceName,
+                    senderUserName = cachedUserName,
                     step = step
                 )
             )
@@ -1620,6 +1935,70 @@ class P2pSyncEngine @Inject constructor(
         }
     }
 
+    fun onSharingPermissionsUpdated(triggerSync: Boolean = false) {
+        scope.launch {
+            if (!p2pPreferences.isSyncEnabled()) return@launch
+            if (triggerSync && p2pPreferences.isPartnerCanSeeMyBalances() && p2pPreferences.isShareMyDataWithPartner()) {
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val now = System.currentTimeMillis()
+                val accounts = database.accountBalanceDao().getAllBalances().first()
+                    .filter { isLocalOwner(it.ownerId) }
+                if (accounts.isNotEmpty()) {
+                    syncChangeDao.insertChanges(
+                        accounts.map { acc ->
+                            val stamped = if (acc.ownerId.isBlank()) acc.copy(ownerId = myDeviceId) else acc
+                            SyncChangeEntity(
+                                entityType = SyncChangeEntity.TYPE_ACCOUNT,
+                                entityId = "${acc.bankName}:${acc.accountLast4}",
+                                operation = SyncChangeEntity.OP_INSERT,
+                                payloadJson = serializer.toJson(stamped),
+                                timestamp = now,
+                                originDeviceId = myDeviceId,
+                                isSynced = false
+                            )
+                        }
+                    )
+                }
+            }
+            if (transportCoordinator.activeConnectionState.value is ConnectionState.Connected) {
+                sendHandshake(isScanner = false)
+                if (triggerSync && !_isSyncingFlow.value) {
+                    delay(150L)
+                    startSequentialSyncSession(step = 1, isInitialPair = false)
+                }
+            }
+        }
+    }
+
+    private fun redactBalancesIfDisallowed(entityType: String, payloadJson: String): String {
+        return try {
+            when (entityType) {
+                SyncChangeEntity.TYPE_TRANSACTION -> {
+                    val tx = serializer.fromJson(payloadJson, TransactionEntity::class.java)
+                    if (tx.balanceAfter != null) {
+                        serializer.toJson(tx.copy(balanceAfter = null))
+                    } else payloadJson
+                }
+                SyncChangeEntity.TYPE_CARD -> {
+                    val card = serializer.fromJson(payloadJson, CardEntity::class.java)
+                    if (card.lastBalance != null || card.lastBalanceDate != null || card.lastBalanceSource != null) {
+                        serializer.toJson(card.copy(lastBalance = null, lastBalanceDate = null, lastBalanceSource = null))
+                    } else payloadJson
+                }
+                else -> payloadJson
+            }
+        } catch (_: Exception) {
+            payloadJson
+        }
+    }
+
+    private fun cancelHourlySyncSchedule() {
+        runCatching {
+            WorkManager.getInstance(context).cancelUniqueWork("couple_hourly_periodic_sync_work")
+            WorkManager.getInstance(context).cancelUniqueWork("couple_hourly_periodic_sync")
+        }
+    }
+
     fun broadcastDeviceName(newName: String) {
         scope.launch {
             val myDeviceId = p2pPreferences.getDeviceId()
@@ -1637,6 +2016,11 @@ class P2pSyncEngine @Inject constructor(
         val myDeviceId = p2pPreferences.getDeviceId()
         val partnerId = partnerDeviceId ?: p2pPreferences.getPartnerUserId() ?: ""
         Log.d(TAG, "Deleting partner data for partnerId=$partnerId, myDeviceId=$myDeviceId")
+        val partnerAccountIds = database.accountBalanceDao().getAllBalances().first()
+            .filter { acc -> acc.ownerId.isNotBlank() && acc.ownerId != myDeviceId && (partnerId.isBlank() || acc.ownerId == partnerId) }
+            .map { it.id }
+            .toSet()
+
         database.transactionDao().deletePartnerTransactions(partnerDeviceId = partnerId, myDeviceId = myDeviceId)
         database.accountBalanceDao().deletePartnerBalances(partnerDeviceId = partnerId, myDeviceId = myDeviceId)
         database.cardDao().deletePartnerCards(partnerDeviceId = partnerId, myDeviceId = myDeviceId)
@@ -1645,6 +2029,11 @@ class P2pSyncEngine @Inject constructor(
         database.personLedgerDao().deletePartnerEntries(partnerDeviceId = partnerId, myDeviceId = myDeviceId)
         database.tagDao().deletePartnerTags(partnerDeviceId = partnerId, myDeviceId = myDeviceId)
         database.subscriptionDao().deletePartnerSubscriptions(partnerDeviceId = partnerId, myDeviceId = myDeviceId)
+
+        // Clean any surviving local transactions that pointed to a now-deleted partner account
+        partnerAccountIds.forEach { partnerAccId ->
+            database.transactionDao().unlinkTransactionsForAccount(partnerAccId)
+        }
         Log.d(TAG, "Successfully deleted partner data")
     }
 
@@ -1676,14 +2065,63 @@ class P2pSyncEngine @Inject constructor(
         }
 
         p2pPreferences.unpairPartner()
+        cancelHourlySyncSchedule()
+        deleteCachedPartnerAvatars()
         stopSync()
+    }
+
+    private fun buildDynamicBatch(
+        items: List<SyncQueueItem>,
+        startIndex: Int,
+        maxCount: Int,
+        maxBytes: Int
+    ): List<SyncQueueItem> {
+        val result = ArrayList<SyncQueueItem>(maxCount)
+        var estimatedBytes = 0
+        var i = startIndex
+        while (i < items.size && result.size < maxCount) {
+            val item = items[i]
+            val itemBytes = item.payload.payloadJson.length + 140
+            if (result.isNotEmpty() && estimatedBytes + itemBytes > maxBytes) {
+                break
+            }
+            result.add(item)
+            estimatedBytes += itemBytes
+            i++
+        }
+        return result
+    }
+
+    private fun resetActiveSyncSession(
+        phase: SyncProgressPhase = SyncProgressPhase.IDLE,
+        errorMessage: String? = null
+    ) {
+        currentRole = SyncSessionRole.NONE
+        currentSyncStep = 0
+        processedSeqsInStep.clear()
+        syncSessionJob?.cancel()
+        syncSessionJob = null
+        pendingMetaAck?.cancel()
+        pendingMetaAck = null
+        pendingRecordAck?.cancel()
+        pendingRecordAck = null
+        expectedRecordSeq = null
+        pendingStepCompleteAck?.cancel()
+        pendingStepCompleteAck = null
+        _isSyncingFlow.value = false
+        _syncProgressFlow.value = _syncProgressFlow.value.copy(
+            phase = phase,
+            errorMessage = errorMessage
+        )
     }
 
     fun stopSync() {
         isEngineRunning = false
         currentRole = SyncSessionRole.NONE
         currentSyncStep = 0
+        processedSeqsInStep.clear()
         syncSessionJob?.cancel()
+        syncSessionJob = null
         pendingMetaAck?.cancel()
         pendingMetaAck = null
         pendingRecordAck?.cancel()
@@ -1695,6 +2133,7 @@ class P2pSyncEngine @Inject constructor(
         liveChangeJob?.cancel()
         connectionStateJob?.cancel()
         transportCoordinator.stop()
+        p2pPreferences.setPartnerOnline(false)
         _isSyncingFlow.value = false
         _syncProgressFlow.value = SyncProgressState()
     }

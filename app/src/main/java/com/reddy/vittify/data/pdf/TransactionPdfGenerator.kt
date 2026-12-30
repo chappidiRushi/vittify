@@ -2,9 +2,11 @@ package com.reddy.vittify.data.pdf
 
 import android.content.Context
 import com.reddy.vittify.R
+import com.reddy.vittify.data.currency.CurrencyConversionService
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
+import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.presentation.ui.features.settings.pdfreport.PdfGroupingMode
 import com.reddy.vittify.presentation.ui.features.settings.pdfreport.PdfSortOrder
 import com.reddy.vittify.utils.CurrencyFormatter
@@ -26,10 +28,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 
 @Singleton
 class TransactionPdfGenerator @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val currencyRepository: CurrencyRepository,
+    private val currencyConversionService: CurrencyConversionService
 ) {
 
     init {
@@ -110,7 +116,8 @@ class TransactionPdfGenerator @Inject constructor(
         val doc = PDDocument()
         try {
             val fonts = loadFonts(doc)
-            val validTx = transactions.filter { !it.isDeleted }
+            val baseCurrency = runBlocking { currencyRepository.effectiveBaseCurrencyCode.first() }
+            val validTx = transactions.filter { !it.isDeleted && !it.transactionType.isBalanceMarker() }
             val summaries = buildAccountSummaries(accounts, validTx)
 
             when (groupingMode) {
@@ -123,7 +130,8 @@ class TransactionPdfGenerator @Inject constructor(
                         startDate = startDate,
                         endDate = endDate,
                         reportTitle = reportTitle,
-                        sortOrder = sortOrder
+                        sortOrder = sortOrder,
+                        baseCurrency = baseCurrency
                     )
                 }
 
@@ -138,7 +146,8 @@ class TransactionPdfGenerator @Inject constructor(
                         summaries = summaries,
                         startDate = startDate,
                         endDate = endDate,
-                        title = reportTitle
+                        title = reportTitle,
+                        baseCurrency = baseCurrency
                     )
                     addChronologicalLedgerPages(
                         doc = doc,
@@ -152,9 +161,9 @@ class TransactionPdfGenerator @Inject constructor(
             }
 
             if (includeCategoryChart) {
-                val catBreakdown = buildCategoryBreakdown(validTx)
+                val catBreakdown = buildCategoryBreakdown(validTx, accounts, baseCurrency)
                 if (catBreakdown.isNotEmpty()) {
-                    addCategoryPage(doc, fonts, catBreakdown, startDate, endDate)
+                    addCategoryPage(doc, fonts, catBreakdown, startDate, endDate, baseCurrency)
                 }
             }
 
@@ -179,6 +188,37 @@ class TransactionPdfGenerator @Inject constructor(
         }
     }
 
+    private fun convertPdfAmount(amount: BigDecimal, fromCurrency: String, toCurrency: String): BigDecimal {
+        if (fromCurrency.equals(toCurrency, ignoreCase = true) || amount.compareTo(BigDecimal.ZERO) == 0) {
+            return amount
+        }
+        return runBlocking {
+            currencyConversionService.convertAmount(
+                amount = amount,
+                fromCurrency = fromCurrency,
+                toCurrency = toCurrency
+            )
+        }
+    }
+
+    private fun TransactionEntity.effectiveAmountForAccount(acc: AccountBalanceEntity): BigDecimal {
+        val raw = if (transactionType == TransactionType.TRANSFER &&
+            (toAccountId == acc.id || (toAccountId == null && toAccount == acc.accountLast4)) &&
+            targetAmount != null
+        ) {
+            targetAmount
+        } else {
+            amount
+        }
+        return if (!currency.equals(acc.currency, ignoreCase = true) &&
+            !(transactionType == TransactionType.TRANSFER && (toAccountId == acc.id || (toAccountId == null && toAccount == acc.accountLast4)) && targetAmount != null)
+        ) {
+            convertPdfAmount(raw, currency, acc.currency)
+        } else {
+            raw
+        }
+    }
+
     private fun buildAccountSummaries(
         accounts: List<AccountBalanceEntity>,
         transactions: List<TransactionEntity>
@@ -187,14 +227,21 @@ class TransactionPdfGenerator @Inject constructor(
         var credits = BigDecimal.ZERO
         var debits = BigDecimal.ZERO
         accTx.forEach { tx ->
+            val amt = tx.effectiveAmountForAccount(acc)
             when {
-                tx.isCreditFor(acc) -> credits += tx.amount
-                tx.isDebitFor(acc) -> debits += tx.amount
+                tx.isCreditFor(acc) -> credits += amt
+                tx.isDebitFor(acc) -> debits += amt
             }
+        }
+        val opening = if (acc.isCreditCard) {
+            // CC closing = opening + debits(spend) - credits(repayment) => opening = closing - debits + credits
+            acc.balance - debits + credits
+        } else {
+            acc.balance - credits + debits
         }
         AccountSummary(
             entity = acc,
-            openingBalance = acc.balance - credits + debits,
+            openingBalance = opening,
             closingBalance = acc.balance,
             totalIncome = credits,
             totalExpense = debits,
@@ -202,13 +249,27 @@ class TransactionPdfGenerator @Inject constructor(
         )
     }
 
-    private fun buildCategoryBreakdown(transactions: List<TransactionEntity>): Map<String, BigDecimal> =
-        transactions.filter { it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT }
+    private fun buildCategoryBreakdown(
+        transactions: List<TransactionEntity>,
+        accounts: List<AccountBalanceEntity>,
+        baseCurrency: String
+    ): Map<String, BigDecimal> {
+        val ccAccountIds = accounts.filter { it.isCreditCard }.map { it.id }.toSet()
+        val ccLast4s = accounts.filter { it.isCreditCard && it.accountLast4.isNotBlank() }.map { it.accountLast4 }.toSet()
+        return transactions
+            .filter { tx ->
+                tx.transactionType == TransactionType.EXPENSE ||
+                    (tx.transactionType == TransactionType.CREDIT &&
+                        (tx.accountId in ccAccountIds || tx.fromAccountId in ccAccountIds || tx.fromAccount in ccLast4s))
+            }
             .groupBy { it.category.ifBlank { "Others" } }
-            .mapValues { (_, list) -> list.fold(BigDecimal.ZERO) { s, t -> s + t.amount } }
+            .mapValues { (_, list) ->
+                list.fold(BigDecimal.ZERO) { s, t -> s + convertPdfAmount(t.amount, t.currency, baseCurrency) }
+            }
             .entries.sortedByDescending { it.value }
             .take(8)
             .associate { it.key to it.value }
+    }
 
     // ─── BY_ACCOUNT Bank Statement Mode ─────────────────────────────────────
 
@@ -220,17 +281,20 @@ class TransactionPdfGenerator @Inject constructor(
         startDate: LocalDate,
         endDate: LocalDate,
         reportTitle: String,
-        sortOrder: PdfSortOrder
+        sortOrder: PdfSortOrder,
+        baseCurrency: String
     ) {
         var page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
         var cs = PDPageContentStream(doc, page)
         var y = drawDocumentHeader(cs, fonts, reportTitle, startDate, endDate)
 
-        // Overall Totals Strip
-        val totalIn = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalIncome }
-        val totalOut = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalExpense }
-        val totalClosing = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.closingBalance }
-        val primaryCurr = summaries.firstOrNull()?.entity?.currency ?: "INR"
+        // Overall Totals Strip (converted to baseCurrency, subtracting CC debt from closing total)
+        val totalIn = summaries.fold(BigDecimal.ZERO) { s, a -> s + convertPdfAmount(a.totalIncome, a.entity.currency, baseCurrency) }
+        val totalOut = summaries.fold(BigDecimal.ZERO) { s, a -> s + convertPdfAmount(a.totalExpense, a.entity.currency, baseCurrency) }
+        val totalClosing = summaries.fold(BigDecimal.ZERO) { s, a ->
+            val converted = convertPdfAmount(a.closingBalance, a.entity.currency, baseCurrency)
+            if (a.entity.isCreditCard) s - converted else s + converted
+        }
 
         y = drawOverallKpiBar(
             cs = cs,
@@ -241,7 +305,7 @@ class TransactionPdfGenerator @Inject constructor(
             totalIn = totalIn,
             totalOut = totalOut,
             totalClosing = totalClosing,
-            currency = primaryCurr
+            currency = baseCurrency
         )
         y -= 16f
 
@@ -279,10 +343,16 @@ class TransactionPdfGenerator @Inject constructor(
             val chronoEntries = accTxChrono.map { tx ->
                 val isCred = tx.isCreditFor(acc)
                 val isDeb = tx.isDebitFor(acc)
-                val creditAmt = if (isCred) tx.amount else null
-                val debitAmt = if (isDeb) tx.amount else null
-                if (isCred) running += tx.amount
-                if (isDeb) running -= tx.amount
+                val amt = tx.effectiveAmountForAccount(acc)
+                val creditAmt = if (isCred) amt else null
+                val debitAmt = if (isDeb) amt else null
+                if (acc.isCreditCard) {
+                    if (isDeb) running += amt
+                    if (isCred) running -= amt
+                } else {
+                    if (isCred) running += amt
+                    if (isDeb) running -= amt
+                }
                 StatementEntry(
                     transaction = tx,
                     debit = debitAmt,
@@ -357,10 +427,10 @@ class TransactionPdfGenerator @Inject constructor(
             }
         }
 
-        // Handle any unlinked transactions if selected
-        val linkedIds = summaries.map { it.entity.id }.toSet()
+        // Handle any unlinked transactions not matched by any selected account (prevents transfer double-printing)
+        val selectedAccountsList = summaries.map { it.entity }
         val unlinked = allTransactions.filter { tx ->
-            tx.accountId == null || tx.accountId !in linkedIds
+            selectedAccountsList.none { tx.belongsTo(it) }
         }.let { list ->
             when (sortOrder) {
                 PdfSortOrder.ASCENDING -> list.sortedBy { it.dateTime }
@@ -383,9 +453,9 @@ class TransactionPdfGenerator @Inject constructor(
             y = drawStatementTableHeader(cs, fonts, y, cols)
             unlinked.forEachIndexed { idx, tx ->
                 ensureSpace(rowH + 4f)
-                val isCredit = tx.transactionType == TransactionType.INCOME
+                val isCredit = tx.transactionType == TransactionType.INCOME ||
+                    tx.transactionType == TransactionType.CREDIT
                 val isDebit = tx.transactionType == TransactionType.EXPENSE ||
-                    tx.transactionType == TransactionType.CREDIT ||
                     tx.transactionType == TransactionType.INVESTMENT
                 drawStatementRow(
                     cs = cs,
@@ -589,19 +659,22 @@ class TransactionPdfGenerator @Inject constructor(
         summaries: List<AccountSummary>,
         startDate: LocalDate,
         endDate: LocalDate,
-        title: String
+        title: String,
+        baseCurrency: String
     ) {
         val page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
         PDPageContentStream(doc, page).use { cs ->
             var y = drawDocumentHeader(cs, fonts, title, startDate, endDate)
 
-            val totalIncome = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalIncome }
-            val totalExpense = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.totalExpense }
-            val totalClosing = summaries.fold(BigDecimal.ZERO) { s, a -> s + a.closingBalance }
+            val totalIncome = summaries.fold(BigDecimal.ZERO) { s, a -> s + convertPdfAmount(a.totalIncome, a.entity.currency, baseCurrency) }
+            val totalExpense = summaries.fold(BigDecimal.ZERO) { s, a -> s + convertPdfAmount(a.totalExpense, a.entity.currency, baseCurrency) }
+            val totalClosing = summaries.fold(BigDecimal.ZERO) { s, a ->
+                val converted = convertPdfAmount(a.closingBalance, a.entity.currency, baseCurrency)
+                if (a.entity.isCreditCard) s - converted else s + converted
+            }
             val totalTx = summaries.sumOf { it.txCount }
-            val primaryCurr = summaries.firstOrNull()?.entity?.currency ?: "INR"
 
-            y = drawOverallKpiBar(cs, fonts, y, summaries.size, totalTx, totalIncome, totalExpense, totalClosing, primaryCurr)
+            y = drawOverallKpiBar(cs, fonts, y, summaries.size, totalTx, totalIncome, totalExpense, totalClosing, baseCurrency)
             y -= 20f
 
             drawText(cs, "ACCOUNT OVERVIEW", fonts.bold, 9f, MARGIN, y, BRAND_ACCENT)
@@ -701,7 +774,7 @@ class TransactionPdfGenerator @Inject constructor(
                     }
                     colX += cols[3].w
 
-                    val account = tx.accountId?.let { accountsMap[it] }
+                    val account = tx.accountId?.let { accountsMap[it] } ?: tx.fromAccountId?.let { accountsMap[it] }
                     val acctLabel = truncateToWidth(account?.bankName ?: "—", fonts.regular, 7f, cols[4].w - 8f)
                     val acctMask = account?.accountLast4?.let { "••$it" } ?: tx.fromAccount?.takeLast(4)?.let { "••$it" } ?: ""
                     drawText(cs, acctLabel, fonts.regular, 7f, colX + 4f, if (acctMask.isBlank()) yBottom + 8f else yBottom + 11f, TEXT_PRIMARY)
@@ -710,9 +783,11 @@ class TransactionPdfGenerator @Inject constructor(
                     }
                     colX += cols[4].w
 
-                    val isIncome = tx.transactionType == TransactionType.INCOME
+                    val isCreditCard = account?.isCreditCard == true
+                    val isIncome = tx.transactionType == TransactionType.INCOME ||
+                        (tx.transactionType == TransactionType.CREDIT && !isCreditCard)
                     val isExpense = tx.transactionType == TransactionType.EXPENSE ||
-                        tx.transactionType == TransactionType.CREDIT ||
+                        (tx.transactionType == TransactionType.CREDIT && isCreditCard) ||
                         tx.transactionType == TransactionType.INVESTMENT
 
                     if (isIncome) {
@@ -742,7 +817,8 @@ class TransactionPdfGenerator @Inject constructor(
         fonts: FontPair,
         breakdown: Map<String, BigDecimal>,
         startDate: LocalDate,
-        endDate: LocalDate
+        endDate: LocalDate,
+        baseCurrency: String
     ) {
         val page = PDPage(PAGE_SIZE).also { doc.addPage(it) }
         PDPageContentStream(doc, page).use { cs ->
@@ -753,10 +829,10 @@ class TransactionPdfGenerator @Inject constructor(
             val r = 110f
             val cy = yTop - r - 28f
 
-            drawPieChart(cs, fonts, breakdown, total, cx, cy, r)
+            drawPieChart(cs, fonts, breakdown, total, cx, cy, r, baseCurrency)
 
             val legendY = cy - r - 34f
-            drawCategoryLegend(cs, fonts, breakdown, total, MARGIN + 24f, legendY)
+            drawCategoryLegend(cs, fonts, breakdown, total, MARGIN + 24f, legendY, baseCurrency)
         }
     }
 
@@ -767,7 +843,8 @@ class TransactionPdfGenerator @Inject constructor(
         total: BigDecimal,
         cx: Float,
         cy: Float,
-        r: Float
+        r: Float,
+        baseCurrency: String
     ) {
         if (total <= BigDecimal.ZERO) return
         var startAngle = Math.PI / 2
@@ -779,7 +856,7 @@ class TransactionPdfGenerator @Inject constructor(
         }
         fillCircle(cs, cx, cy, r * 0.52f, WHITE)
         drawCenteredText(cs, "Total Spend", fonts.regular, 8f, cx, cy + 7f, TEXT_MUTED)
-        drawCenteredText(cs, formatAmt(total, "INR", fonts.bold), fonts.bold, 11f, cx, cy - 8f, BRAND_NAVY)
+        drawCenteredText(cs, formatAmt(total, baseCurrency, fonts.bold), fonts.bold, 11f, cx, cy - 8f, BRAND_NAVY)
     }
 
     private fun drawPieSlice(
@@ -824,7 +901,8 @@ class TransactionPdfGenerator @Inject constructor(
         breakdown: Map<String, BigDecimal>,
         total: BigDecimal,
         x: Float,
-        y: Float
+        y: Float,
+        baseCurrency: String
     ) {
         val w = CONTENT_W - 48f
         drawText(cs, "Category Breakdown", fonts.bold, 11f, x, y, BRAND_NAVY)
@@ -841,7 +919,7 @@ class TransactionPdfGenerator @Inject constructor(
             drawText(cs, truncateToWidth(cat, fonts.bold, 9f, w * 0.52f), fonts.bold, 9f, x + 16f, ty, TEXT_PRIMARY)
             drawRightAlignedText(
                 cs = cs,
-                text = "${formatAmt(amt, "INR", fonts.bold)}  ($pct%)",
+                text = "${formatAmt(amt, baseCurrency, fonts.bold)}  ($pct%)",
                 font = fonts.regular,
                 size = 8.5f,
                 rightX = x + w,
@@ -952,23 +1030,50 @@ class TransactionPdfGenerator @Inject constructor(
 
     // ─── Account-Transaction Matching Helpers ────────────────────────────────
 
+    private fun haveSameOwnerGroup(accOwner: String, txOwner: String): Boolean {
+        val a = accOwner.trim()
+        val t = txOwner.trim()
+        if (a.isEmpty() || t.isEmpty()) return true
+        return a == t
+    }
+
     private fun TransactionEntity.belongsTo(acc: AccountBalanceEntity): Boolean {
-        if (accountId == acc.id) return true
+        if (!haveSameOwnerGroup(acc.ownerId, ownerId)) return false
         if (transactionType == TransactionType.TRANSFER) {
+            if (fromAccountId != null || toAccountId != null) {
+                return fromAccountId == acc.id || toAccountId == acc.id
+            }
             return fromAccount == acc.accountLast4 || toAccount == acc.accountLast4
+        }
+        if (accountId != null || fromAccountId != null) {
+            return accountId == acc.id || fromAccountId == acc.id
         }
         return false
     }
 
     private fun TransactionEntity.isCreditFor(acc: AccountBalanceEntity): Boolean = when (transactionType) {
         TransactionType.INCOME -> true
-        TransactionType.TRANSFER -> toAccount == acc.accountLast4 && fromAccount != acc.accountLast4
+        TransactionType.CREDIT -> !acc.isCreditCard
+        TransactionType.TRANSFER -> {
+            if (toAccountId != null || fromAccountId != null) {
+                toAccountId == acc.id && fromAccountId != acc.id
+            } else {
+                toAccount == acc.accountLast4 && fromAccount != acc.accountLast4
+            }
+        }
         else -> false
     }
 
     private fun TransactionEntity.isDebitFor(acc: AccountBalanceEntity): Boolean = when (transactionType) {
-        TransactionType.EXPENSE, TransactionType.CREDIT, TransactionType.INVESTMENT -> true
-        TransactionType.TRANSFER -> fromAccount == acc.accountLast4
+        TransactionType.EXPENSE, TransactionType.INVESTMENT -> true
+        TransactionType.CREDIT -> acc.isCreditCard
+        TransactionType.TRANSFER -> {
+            if (fromAccountId != null || toAccountId != null) {
+                fromAccountId == acc.id && toAccountId != acc.id
+            } else {
+                fromAccount == acc.accountLast4 && toAccount != acc.accountLast4
+            }
+        }
         else -> false
     }
 

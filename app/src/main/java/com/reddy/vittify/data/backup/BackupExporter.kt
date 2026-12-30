@@ -156,26 +156,21 @@ class BackupExporter @Inject constructor(
         val rawBudgetCategoryLimits = if (config.includeBudgets) database.budgetDao().getAllCategoryLimits().first() else emptyList()
         val budgetCategoryLimits = rawBudgetCategoryLimits.filter { it.budgetId in userBudgetIds }
 
-        val rawTags = if (config.includeTransactionalData || config.includeBudgets || config.includeProfileData) {
-            database.tagDao().getAllTagsSync()
-        } else emptyList()
-        val tags = rawTags.filter { isUserOwned(it.ownerId) }
-        val userTagIds = tags.map { it.id }.toSet()
-
-        val transactionTags = if (config.includeTransactionalData) {
-            database.tagDao().getAllTransactionTagsSync()
-                .filter { it.transactionId in userTxnIds && it.tagId in userTagIds }
-        } else emptyList()
-
         val userItemIds = transactionItems.map { it.id }.toSet()
-        val transactionItemTags = if (config.includeTransactionalData) {
-            database.tagDao().getAllTransactionItemTagsSync()
-                .filter { it.transactionItemId in userItemIds && it.tagId in userTagIds }
+
+        val rawTransactionTags = if (config.includeTransactionalData) {
+            database.tagDao().getAllTransactionTagsSync()
+                .filter { it.transactionId in userTxnIds }
         } else emptyList()
 
-        val budgetTags = if (config.includeBudgets) {
+        val rawTransactionItemTags = if (config.includeTransactionalData) {
+            database.tagDao().getAllTransactionItemTagsSync()
+                .filter { it.transactionItemId in userItemIds }
+        } else emptyList()
+
+        val rawBudgetTags = if (config.includeBudgets) {
             database.budgetDao().getAllBudgetTagsSync()
-                .filter { it.budgetId in userBudgetIds && it.tagId in userTagIds }
+                .filter { it.budgetId in userBudgetIds }
         } else emptyList()
 
         val budgetScopeCategories = if (config.includeBudgets) {
@@ -185,8 +180,25 @@ class BackupExporter @Inject constructor(
 
         val personLedgerEntries = if (config.includeTransactionalData || config.includeBudgets) {
             database.personLedgerDao().getAllEntriesSync()
-                .filter { isUserOwned(it.ownerId) && it.personTagId in userTagIds }
+                .filter { isUserOwned(it.ownerId) }
         } else emptyList()
+
+        val referencedTagIds = buildSet {
+            rawTransactionTags.forEach { add(it.tagId) }
+            rawTransactionItemTags.forEach { add(it.tagId) }
+            rawBudgetTags.forEach { add(it.tagId) }
+            personLedgerEntries.forEach { add(it.personTagId) }
+        }
+
+        val rawTags = if (config.includeTransactionalData || config.includeBudgets || config.includeProfileData) {
+            database.tagDao().getAllTagsSync()
+        } else emptyList()
+        val tags = rawTags.filter { isUserOwned(it.ownerId) || it.id in referencedTagIds }
+        val userTagIds = tags.map { it.id }.toSet()
+
+        val transactionTags = rawTransactionTags.filter { it.tagId in userTagIds }
+        val transactionItemTags = rawTransactionItemTags.filter { it.tagId in userTagIds }
+        val budgetTags = rawBudgetTags.filter { it.tagId in userTagIds }
 
         val subcategories = if (config.includeProfileData) database.subcategoryDao().getAllSubcategories().first() else emptyList()
         val rules = if (config.includeAppPreferences) database.ruleDao().getAllRules().first() else emptyList()

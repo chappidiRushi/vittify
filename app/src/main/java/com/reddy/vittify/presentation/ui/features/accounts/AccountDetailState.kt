@@ -20,6 +20,10 @@ data class AccountDetailUiState(
     val hasMultipleCurrencies: Boolean = false,
     val convertedAmounts: Map<Long, BigDecimal> = emptyMap(),
     val splitTransactionIds: Set<Long> = emptySet(),
+    val isPartnerAccount: Boolean = false,
+    val canSeeBalance: Boolean = true,
+    val canEdit: Boolean = true,
+    val canDelete: Boolean = true,
     val isLoading: Boolean = true
 )
 

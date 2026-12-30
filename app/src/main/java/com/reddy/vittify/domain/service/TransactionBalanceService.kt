@@ -238,6 +238,98 @@ class TransactionBalanceService @Inject constructor(
         }
     }
 
+    suspend fun resolveAccountForTransaction(
+        transaction: TransactionEntity,
+        id: String?,
+        last4: String?,
+        accountsCache: Map<String, AccountBalanceEntity>? = null
+    ): AccountBalanceEntity? {
+        val cleanId = id?.ifBlank { null }
+        if (cleanId != null) {
+            return accountsCache?.get(cleanId) ?: accountBalanceRepository.getAccountById(cleanId)
+        }
+        val cleanLast4 = last4?.ifBlank { null } ?: return null
+        val txOwner = transaction.ownerId.ifBlank { null }
+        if (accountsCache != null) {
+            return accountsCache.values.firstOrNull { acc ->
+                acc.accountLast4.endsWith(cleanLast4, ignoreCase = true) &&
+                    (txOwner == null || acc.ownerId == txOwner)
+            } ?: accountsCache.values.firstOrNull {
+                it.accountLast4.endsWith(cleanLast4, ignoreCase = true)
+            }
+        }
+        return accountBalanceRepository.getAccountByLast4(cleanLast4)
+    }
+
+    suspend fun computeTransactionEffectsByAccountId(
+        transaction: TransactionEntity,
+        accountsById: Map<String, AccountBalanceEntity>
+    ): Map<String, BigDecimal> {
+        if (transaction.transactionType == TransactionType.BALANCE_UPDATE || transaction.isDeleted) {
+            return emptyMap()
+        }
+        val result = linkedMapOf<String, BigDecimal>()
+        if (transaction.transactionType == TransactionType.TRANSFER) {
+            val fromAcc = resolveAccountForTransaction(
+                transaction,
+                transaction.accountId?.ifBlank { null } ?: transaction.fromAccountId,
+                transaction.fromAccount,
+                accountsById
+            )
+            val toAcc = resolveAccountForTransaction(
+                transaction,
+                transaction.toAccountId,
+                transaction.toAccount,
+                accountsById
+            )
+            if (fromAcc != null && toAcc != null && fromAcc.id == toAcc.id) {
+                return emptyMap()
+            }
+            if (fromAcc != null) {
+                val amount = getAmountForAccount(transaction, fromAcc, isTargetAccount = false)
+                val delta = BalanceCalculator.balanceEffect(
+                    amount = amount,
+                    transactionType = TransactionType.TRANSFER,
+                    isCreditCard = fromAcc.isCreditCard,
+                    direction = BalanceCalculator.TransferDirection.SOURCE
+                )
+                if (delta.compareTo(BigDecimal.ZERO) != 0) result[fromAcc.id] = delta
+            }
+            if (toAcc != null && toAcc.id != fromAcc?.id) {
+                val amount = getAmountForAccount(transaction, toAcc, isTargetAccount = true)
+                val delta = BalanceCalculator.balanceEffect(
+                    amount = amount,
+                    transactionType = TransactionType.TRANSFER,
+                    isCreditCard = toAcc.isCreditCard,
+                    direction = BalanceCalculator.TransferDirection.DESTINATION
+                )
+                if (delta.compareTo(BigDecimal.ZERO) != 0) result[toAcc.id] = delta
+            }
+        } else {
+            val primaryAcc = resolveAccountForTransaction(
+                transaction,
+                transaction.accountId?.ifBlank { null } ?: transaction.fromAccountId,
+                transaction.fromAccount,
+                accountsById
+            )
+            if (primaryAcc != null) {
+                val amount = getAmountForAccount(transaction, primaryAcc, isTargetAccount = false)
+                val delta = BalanceCalculator.balanceEffect(
+                    amount = amount,
+                    transactionType = transaction.transactionType,
+                    isCreditCard = primaryAcc.isCreditCard,
+                    direction = BalanceCalculator.TransferDirection.NONE
+                )
+                if (delta.compareTo(BigDecimal.ZERO) != 0) result[primaryAcc.id] = delta
+            }
+        }
+        return result
+    }
+
+    suspend fun updateLocalAccountBalanceFromMerge(account: AccountBalanceEntity, newBalance: BigDecimal) {
+        accountBalanceRepository.updateBalance(account.copy(balance = newBalance))
+    }
+
     private suspend fun revertTransactionBalance(transaction: TransactionEntity) {
         if (transaction.transactionType == TransactionType.BALANCE_UPDATE) {
             return

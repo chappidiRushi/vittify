@@ -22,17 +22,17 @@ import kotlinx.serialization.Serializable
 // Centralized transition definitions
 object VittifyTransitions {
     
-    // Splash & cold-start transition: cinematic zoom-through dissolution
+    // Splash & cold-start transition: crisp zoom-through dissolution
     val splashExitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         fadeOut(
             animationSpec = tween(
-                durationMillis = 400,
+                durationMillis = 240,
                 easing = FastOutSlowInEasing
             )
         ) + scaleOut(
-            targetScale = 1.08f,
+            targetScale = 1.035f,
             animationSpec = tween(
-                durationMillis = 400,
+                durationMillis = 240,
                 easing = FastOutSlowInEasing
             )
         )
@@ -41,13 +41,13 @@ object VittifyTransitions {
     val splashToNextEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
         fadeIn(
             animationSpec = tween(
-                durationMillis = 450,
+                durationMillis = 280,
                 easing = FastOutSlowInEasing
             )
         ) + scaleIn(
-            initialScale = 0.94f,
+            initialScale = 0.97f,
             animationSpec = spring(
-                stiffness = Spring.StiffnessLow,
+                stiffness = Spring.StiffnessMediumLow,
                 dampingRatio = Spring.DampingRatioNoBouncy
             )
         )
@@ -308,6 +308,12 @@ data class Transactions(
 )
 
 @Serializable data class Settings(val targetSettingId: String? = null)
+@Serializable data class AutoCaptureSettings(val targetOptionId: String? = null)
+@Serializable data class TransactionsAndCurrencySettings(val targetOptionId: String? = null)
+@Serializable data class BackupImportReports(val initialTab: Int = 0, val targetOptionId: String? = null)
+@Serializable data class SyncAndDevices(val initialTab: Int = 0, val targetOptionId: String? = null)
+@Serializable data class AboutAndDeveloper(val initialTab: Int = 0)
+@Serializable data class CategoriesAndTags(val initialSection: Int = 0, val initialTagTab: String = "PERSON", val personId: Long? = null)
 @Serializable data class Customization(val targetOptionId: String? = null)
 @Serializable data class AiSettings(val targetOptionId: String? = null)
 @Serializable data class CurrencySettings(val targetOptionId: String? = null)
@@ -426,6 +432,12 @@ val BOTTOM_NAV_ROUTES = setOf(
 // Setting routes where bottom navigation should also be visible when in normal navigation mode
 val SETTINGS_ROUTES = setOf(
     Settings::class.qualifiedName,
+    AutoCaptureSettings::class.qualifiedName,
+    TransactionsAndCurrencySettings::class.qualifiedName,
+    BackupImportReports::class.qualifiedName,
+    SyncAndDevices::class.qualifiedName,
+    AboutAndDeveloper::class.qualifiedName,
+    CategoriesAndTags::class.qualifiedName,
     Appearance::class.qualifiedName,
     Customization::class.qualifiedName,
     AiSettings::class.qualifiedName,
@@ -436,6 +448,7 @@ val SETTINGS_ROUTES = setOf(
     DataPrivacy::class.qualifiedName,
     DataSanitization::class.qualifiedName,
     CloudBackup::class.qualifiedName,
+    ImportWizard::class.qualifiedName,
     P2pDeviceSync::class.qualifiedName,
     CoupleTracker::class.qualifiedName,
     WebCompanion::class.qualifiedName,
@@ -448,6 +461,7 @@ val SETTINGS_ROUTES = setOf(
     Rules::class.qualifiedName,
     CreateRule::class.qualifiedName,
     Categories::class.qualifiedName,
+    PeopleAndTags::class.qualifiedName,
     ManageAccounts::class.qualifiedName,
     Budgets::class.qualifiedName,
     Faq::class.qualifiedName,

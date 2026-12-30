@@ -170,7 +170,7 @@ class P2pSyncViewModel @Inject constructor(
 
     fun createNewCluster() {
         viewModelScope.launch(Dispatchers.Default) {
-            val clusterId = "vittify-" + UUID.randomUUID().toString().take(8)
+            val clusterId = P2pPairingParser.generateReadableClusterId()
             val secretKey = cryptoEngine.deriveKey(clusterId)
             val keyBase64 = cryptoEngine.keyToBase64(secretKey)
 

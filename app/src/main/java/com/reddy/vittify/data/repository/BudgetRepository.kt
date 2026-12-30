@@ -408,6 +408,18 @@ class BudgetRepository @Inject constructor(
         )
     }
 
+    private fun matchesBudgetOwner(
+        recordOwnerId: String,
+        budgetOwnerId: String,
+        myDeviceId: String,
+        partnerDeviceId: String?
+    ): Boolean {
+        if (budgetOwnerId.isBlank()) return true
+        val budgetIsLocal = com.reddy.vittify.data.sync.model.isLocalOwnerRecord(budgetOwnerId, myDeviceId, partnerDeviceId)
+        val recordIsLocal = com.reddy.vittify.data.sync.model.isLocalOwnerRecord(recordOwnerId, myDeviceId, partnerDeviceId)
+        return if (budgetIsLocal) recordIsLocal else recordOwnerId == budgetOwnerId
+    }
+
     private suspend fun calculateBudgetSpendingInternal(
         budget: BudgetEntity,
         candidateTransactions: List<TransactionEntity>,
@@ -494,9 +506,31 @@ class BudgetRepository @Inject constructor(
                 .toSet()
         } else emptySet()
 
+        val prefs = p2pPreferences?.get()
+        val myDeviceId = prefs?.getDeviceId() ?: ""
+        val partnerDeviceId = prefs?.getPartnerUserId()
+        val accountOwnerMap = accountsById.mapValues { it.value.ownerId }
+        val unambiguousLast4Owner = accountsById.values
+            .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+            .filter { (_, owners) -> owners.size == 1 }
+            .mapValues { (_, owners) -> owners.first() }
+
         var transactions = candidateTransactions.filter { txn ->
-            (txn.dateTime.isAfter(startDate) || txn.dateTime.isEqual(startDate)) &&
+            val inRange = (txn.dateTime.isAfter(startDate) || txn.dateTime.isEqual(startDate)) &&
                 (txn.dateTime.isBefore(endDate) || txn.dateTime.isEqual(endDate))
+            if (!inRange) return@filter false
+            if (prefs == null) return@filter true
+            val resolvedOwner = com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                recordOwnerId = txn.ownerId,
+                accountId = txn.accountId ?: txn.fromAccountId,
+                accountLast4 = txn.fromAccount,
+                accountOwnerById = accountOwnerMap,
+                unambiguousLast4Owner = unambiguousLast4Owner,
+                fallbackOwnerId = myDeviceId
+            )
+            matchesBudgetOwner(resolvedOwner, budget.ownerId, myDeviceId, partnerDeviceId)
         }
 
         // Filter by budget type (only count CREDIT as spending on credit cards, not bank-account refunds)
@@ -558,18 +592,30 @@ class BudgetRepository @Inject constructor(
             }
         }
 
-        val reimbursedAmount = if (budget.netReimbursements && budget.budgetType == BudgetType.EXPENSE && allLedgerEntries.isNotEmpty()) {
+        val relevantLedgerEntries = if (budget.netReimbursements && budget.budgetType == BudgetType.EXPENSE && allLedgerEntries.isNotEmpty()) {
+            if (prefs != null) {
+                allLedgerEntries.filter { matchesBudgetOwner(it.ownerId, budget.ownerId, myDeviceId, partnerDeviceId) }
+            } else allLedgerEntries
+        } else emptyList()
+
+        val reimbursedAmount = if (relevantLedgerEntries.isNotEmpty()) {
             computeReimbursedAmount(
                 budget = budget,
                 filter = filter,
                 matchedTxIds = matchedTxIds,
                 matchedItemIds = matchedItemIds,
-                allLedgerEntries = allLedgerEntries,
+                allLedgerEntries = relevantLedgerEntries,
                 effectiveCurrency = effectiveCurrency
             )
         } else BigDecimal.ZERO
 
         val netSpending = (grossSpending - reimbursedAmount).coerceAtLeast(BigDecimal.ZERO)
+        if (reimbursedAmount > BigDecimal.ZERO && grossSpending > BigDecimal.ZERO) {
+            val netRatio = netSpending.divide(grossSpending, 8, java.math.RoundingMode.HALF_UP)
+            categorySpending.replaceAll { _, amt ->
+                amt.multiply(netRatio).setScale(2, java.math.RoundingMode.HALF_UP)
+            }
+        }
 
         return BudgetWithSpending(
             budget = convertedBudget,
@@ -655,8 +701,14 @@ class BudgetRepository @Inject constructor(
             return budgetAccountIds.contains(legacyKey)
         }
         val last4 = txn.fromAccount?.trim()?.ifBlank { null } ?: return false
+        val prefs = p2pPreferences?.get()
+        val myId = prefs?.getDeviceId() ?: ""
+        val partnerId = prefs?.getPartnerUserId()
         val matched = accountsById.values
-            .filter { it.accountLast4.equals(last4, ignoreCase = true) }
+            .filter { acc ->
+                acc.accountLast4.equals(last4, ignoreCase = true) &&
+                    (prefs == null || matchesBudgetOwner(acc.ownerId, txn.ownerId.ifBlank { myId }, myId, partnerId))
+            }
             .singleOrNull() ?: return false
         return budgetAccountIds.contains(matched.id) ||
             budgetAccountIds.contains("${matched.bankName}:${matched.accountLast4}")
@@ -671,7 +723,13 @@ class BudgetRepository @Inject constructor(
             return accountsById[explicitId]?.isCreditCard == true
         }
         val last4 = tx.fromAccount?.trim()?.takeIf { it.isNotEmpty() } ?: return false
-        val matches = accountsById.values.filter { it.accountLast4.equals(last4, ignoreCase = true) }
+        val prefs = p2pPreferences?.get()
+        val myId = prefs?.getDeviceId() ?: ""
+        val partnerId = prefs?.getPartnerUserId()
+        val matches = accountsById.values.filter { acc ->
+            acc.accountLast4.equals(last4, ignoreCase = true) &&
+                (prefs == null || matchesBudgetOwner(acc.ownerId, tx.ownerId.ifBlank { myId }, myId, partnerId))
+        }
         return matches.isNotEmpty() && matches.all { it.isCreditCard }
     }
 
@@ -824,8 +882,32 @@ class BudgetRepository @Inject constructor(
             val txTagIdsMap = meta.txTags.groupBy { it.transactionId }.mapValues { (_, list) -> list.map { it.tagId }.toSet() }
             val itemTagIdsMap = meta.itemTags.groupBy { it.transactionItemId }.mapValues { (_, list) -> list.map { it.tagId }.toSet() }
 
-            var filtered = transactions.filter {
-                !it.isDeleted && (transactionFilter == null || transactionFilter(it))
+            val prefs = p2pPreferences?.get()
+            val myId = prefs?.getDeviceId() ?: ""
+            val partnerId = prefs?.getPartnerUserId()
+            val accountOwnerMap = accountsMap.mapValues { it.value.ownerId }
+            val unambiguousLast4Owner = accountsMap.values
+                .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+                .groupBy { it.accountLast4 }
+                .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+                .filter { (_, owners) -> owners.size == 1 }
+                .mapValues { (_, owners) -> owners.first() }
+
+            var filtered = transactions.filter { tx ->
+                if (tx.isDeleted) return@filter false
+                if (transactionFilter != null && !transactionFilter(tx)) return@filter false
+                if (prefs != null) {
+                    val txOwner = com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                        recordOwnerId = tx.ownerId,
+                        accountId = tx.accountId ?: tx.fromAccountId,
+                        accountLast4 = tx.fromAccount,
+                        accountOwnerById = accountOwnerMap,
+                        unambiguousLast4Owner = unambiguousLast4Owner,
+                        fallbackOwnerId = myId
+                    )
+                    if (!matchesBudgetOwner(txOwner, budget.ownerId, myId, partnerId)) return@filter false
+                }
+                true
             }
             filtered = if (budget.budgetType == BudgetType.EXPENSE) {
                 filtered.filter { tx ->

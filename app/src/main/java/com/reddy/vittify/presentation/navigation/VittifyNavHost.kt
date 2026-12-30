@@ -29,6 +29,7 @@ fun VittifyNavHost(
     navController: NavHostController,
     modifier: Modifier = Modifier,
     startDestination: Any = Home,
+    isAppLocked: Boolean = false,
     onEditComplete: () -> Unit = {}
 ) {
     val stableStartDestination = remember { startDestination }
@@ -45,7 +46,12 @@ fun VittifyNavHost(
                     isCoupleTrackingEnabled = state.isCoupleTrackingEnabled,
                     activeViewMode = state.activeViewMode,
                     userName = state.userName,
-                    partnerName = state.partnerName
+                    partnerName = state.partnerName,
+                    userProfileImageUri = state.profileImageUri,
+                    userProfileBackgroundColor = state.profileBackgroundColor,
+                    partnerProfileImageUri = state.partnerProfileImageUri,
+                    partnerProfileBackgroundColor = state.partnerProfileBackgroundColor,
+                    isPartnerOnline = state.isPartnerOnline
                 )
             }
             .distinctUntilChanged()
@@ -75,7 +81,8 @@ fun VittifyNavHost(
         ) {
             onboardingAuthNavGraph(
                 navController = navController,
-                themeUiState = themeUiState
+                themeUiState = themeUiState,
+                isAppLocked = isAppLocked
             )
 
             coreTabsNavGraph(

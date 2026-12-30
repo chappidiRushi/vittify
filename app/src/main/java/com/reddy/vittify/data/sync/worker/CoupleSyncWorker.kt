@@ -48,7 +48,8 @@ class CoupleSyncWorker @AssistedInject constructor(
         private const val MAX_CONNECT_ATTEMPT_MILLIS = 5 * 60 * 1000L // 5 minutes
         private const val RETRY_INTERVAL_MILLIS = 15_000L // 15 seconds
         private const val MIN_SYNC_LINGER_MILLIS = 15_000L // 15 seconds grace period for bidirectional sync
-        private const val MAX_SYNC_WAIT_MILLIS = 45_000L // 45 seconds max sync wait
+        private const val SYNC_INACTIVITY_TIMEOUT_MILLIS = 45_000L // 45 seconds without progress
+        private const val MAX_ACTIVE_SYNC_WAIT_MILLIS = 5 * 60 * 1000L // 5 minutes ceiling for large batches
     }
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -135,16 +136,34 @@ class CoupleSyncWorker @AssistedInject constructor(
             Log.d(TAG, "Triggering data exchange with partner...")
             p2pSyncEngine.triggerManualSync()
 
-            // Allow time for bidirectional exchange and ACKs to settle
+            // Allow time for bidirectional exchange and ACKs to settle without cutting off large active batches
             val syncStartTime = System.currentTimeMillis()
-            while (System.currentTimeMillis() - syncStartTime < MAX_SYNC_WAIT_MILLIS && !isStopped) {
+            var lastProgressTime = syncStartTime
+            var lastSent = -1
+            var lastReceived = -1
+            while (System.currentTimeMillis() - syncStartTime < MAX_ACTIVE_SYNC_WAIT_MILLIS && !isStopped) {
                 delay(1000L)
-                val elapsed = System.currentTimeMillis() - syncStartTime
+                val now = System.currentTimeMillis()
+                val elapsed = now - syncStartTime
                 val isSyncing = p2pSyncEngine.isSyncingFlow.value
+                val progress = p2pSyncEngine.syncProgressFlow.value
+                if (progress.sentCount != lastSent || progress.receivedCount != lastReceived) {
+                    lastSent = progress.sentCount
+                    lastReceived = progress.receivedCount
+                    lastProgressTime = now
+                }
                 val pendingCount = syncChangeDao.getPendingChanges().size
 
                 if (elapsed >= MIN_SYNC_LINGER_MILLIS && !isSyncing && pendingCount == 0) {
                     Log.d(TAG, "Data exchange and ACKs complete between both devices.")
+                    break
+                }
+                if (!isSyncing && now - lastProgressTime >= SYNC_INACTIVITY_TIMEOUT_MILLIS) {
+                    Log.d(TAG, "Sync idle beyond inactivity timeout; finishing worker window.")
+                    break
+                }
+                if (now - lastProgressTime >= SYNC_INACTIVITY_TIMEOUT_MILLIS * 2) {
+                    Log.w(TAG, "Sync stalled without progress; exiting worker window.")
                     break
                 }
             }
@@ -156,11 +175,11 @@ class CoupleSyncWorker @AssistedInject constructor(
             Result.success()
         } finally {
             val isAppInForeground = (applicationContext as? VittifyApplication)?.isAppInForeground == true
-            if (!isAppInForeground) {
+            if (!isAppInForeground && !p2pSyncEngine.isSyncingFlow.value) {
                 Log.d(TAG, "App is in background; stopping sync engine to conserve battery until next window.")
                 p2pSyncEngine.stopSync()
             } else {
-                Log.d(TAG, "App is currently in foreground; preserving active sync session.")
+                Log.d(TAG, "Preserving active sync engine session.")
             }
 
             try {

@@ -49,7 +49,10 @@ data class P2pPacket(
     val totalRecords: Int? = null,
     val singleChange: SyncChangePayload? = null,
     val step: Int? = null,
-    val recordIds: List<Long>? = null
+    val recordIds: List<Long>? = null,
+    val profileAvatarPreset: String? = null,
+    val profileAvatarBase64: String? = null,
+    val profileBackgroundColor: Int? = null
 ) {
     companion object {
         const val TYPE_HANDSHAKE = "HANDSHAKE"
@@ -57,6 +60,7 @@ data class P2pPacket(
         const val TYPE_ACK = "ACK"
         const val TYPE_PING = "PING"
         const val TYPE_DEVICE_RENAME = "DEVICE_RENAME"
+        const val TYPE_PROFILE_UPDATE = "PROFILE_UPDATE"
         const val TYPE_SYNC_REQUEST = "SYNC_REQUEST"
         const val TYPE_WEBRTC_SIGNALING = "WEBRTC_SIGNALING"
 
@@ -80,7 +84,10 @@ data class HandshakePayload(
     val permissions: Map<String, Boolean> = emptyMap(),
     val partnerUserId: String? = null,
     val userName: String? = null,
-    val isScanner: Boolean = false
+    val isScanner: Boolean = false,
+    val profileAvatarPreset: String? = null,
+    val profileAvatarBase64: String? = null,
+    val profileBackgroundColor: Int? = null
 )
 
 

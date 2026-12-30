@@ -8,6 +8,9 @@ import android.util.Log
 import androidx.core.app.RemoteInput
 import com.reddy.vittify.data.database.VittifyDatabase
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.canDeleteOwnerRecord
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
 import dagger.hilt.android.AndroidEntryPoint
 import java.time.LocalDateTime
 import javax.inject.Inject
@@ -25,6 +28,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     @Inject
     lateinit var transactionRepository: TransactionRepository
+
+    @Inject
+    lateinit var p2pPreferences: P2pSyncPreferencesRepository
 
     companion object {
         private const val TAG = "NotificationActionReceiver"
@@ -95,6 +101,17 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 dismissNotification(context, notificationId)
                 return
             }
+            if (!canDeleteOwnerRecord(
+                    recordOwnerId = existing.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                    partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                )
+            ) {
+                Log.w(TAG, "Blocked delete for read-only partner transaction: $transactionId")
+                dismissNotification(context, notificationId)
+                return
+            }
 
             transactionRepository.deleteTransaction(existing, hardDelete = false)
             Log.d(TAG, "Deleted and reverted balance for transaction: $transactionId")
@@ -113,21 +130,26 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
     private suspend fun changeCategory(context: Context, transactionId: Long, newCategory: String, notificationId: Int) {
         try {
-            val database = VittifyDatabase.getInstance(context)
-            val transactionDao = database.transactionDao()
-
-            // Get the transaction
-            val transaction = transactionDao.getTransactionById(transactionId)
+            val transaction = transactionRepository.getTransactionById(transactionId)
             if (transaction != null) {
-                // Update with new category
+                if (!canEditOwnerRecord(
+                        recordOwnerId = transaction.ownerId,
+                        myDeviceId = p2pPreferences.getDeviceId(),
+                        partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                        partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+                    )
+                ) {
+                    Log.w(TAG, "Blocked category change for read-only partner transaction: $transactionId")
+                    dismissNotification(context, notificationId)
+                    return
+                }
                 val updated = transaction.copy(
                     category = newCategory,
-                    updatedAt = java.time.LocalDateTime.now()
+                    updatedAt = LocalDateTime.now()
                 )
-                transactionDao.updateTransaction(updated)
+                transactionRepository.updateTransaction(updated)
                 Log.d(TAG, "Updated transaction $transactionId category to: $newCategory")
 
-                // Dismiss the notification
                 dismissNotification(context, notificationId)
             } else {
                 Log.e(TAG, "Transaction not found: $transactionId")
@@ -140,12 +162,22 @@ class NotificationActionReceiver : BroadcastReceiver() {
     private suspend fun handleReplyCategory(context: Context, transactionId: Long, input: String, notificationId: Int) {
         try {
             val database = VittifyDatabase.getInstance(context)
-            val transactionDao = database.transactionDao()
             val categoryDao = database.categoryDao()
             val subcategoryDao = database.subcategoryDao()
 
-            val transaction = transactionDao.getTransactionById(transactionId)
+            val transaction = transactionRepository.getTransactionById(transactionId)
             if (transaction != null) {
+                if (!canEditOwnerRecord(
+                        recordOwnerId = transaction.ownerId,
+                        myDeviceId = p2pPreferences.getDeviceId(),
+                        partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                        partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+                    )
+                ) {
+                    Log.w(TAG, "Blocked reply category change for read-only partner transaction: $transactionId")
+                    dismissNotification(context, notificationId)
+                    return
+                }
                 var targetCat: String = input
                 var targetSubcat: String? = null
 
@@ -180,7 +212,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                     subcategory = targetSubcat ?: transaction.subcategory,
                     updatedAt = LocalDateTime.now()
                 )
-                transactionDao.updateTransaction(updated)
+                transactionRepository.updateTransaction(updated)
                 Log.d(TAG, "Updated transaction $transactionId category to: $targetCat, subcategory: $targetSubcat via inline reply")
                 dismissNotification(context, notificationId)
             } else {

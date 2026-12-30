@@ -154,12 +154,12 @@ class OptimizedSmsReaderWorker @AssistedInject constructor(
             val forceResync = inputData.getBoolean(INPUT_FORCE_RESYNC, false)
             Log.d(TAG, "Starting optimized SMS reading and parsing work... (forceResync: $forceResync)")
 
-            // If force resync, clear existing data first
+            // If force resync, clear existing local data first (preserve paired partner data)
             if (forceResync) {
-                Log.d(TAG, "Force resync: Clearing existing transactions and account balances...")
-                transactionRepository.deleteAllTransactions()
-                accountBalanceRepository.deleteAllBalances()
-                Log.d(TAG, "Force resync: Database cleared, starting fresh scan")
+                Log.d(TAG, "Force resync: Clearing existing local transactions and account balances...")
+                transactionRepository.deleteAllLocalTransactions()
+                accountBalanceRepository.deleteAllLocalBalances()
+                Log.d(TAG, "Force resync: Local database cleared, starting fresh scan")
             }
 
             val stats = ProcessingStats()

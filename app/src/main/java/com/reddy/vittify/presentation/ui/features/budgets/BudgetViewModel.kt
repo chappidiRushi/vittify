@@ -125,17 +125,40 @@ class BudgetViewModel @Inject constructor(
         coupleState: com.reddy.vittify.data.sync.model.CoupleViewState,
         myDeviceId: String
     ): ((com.reddy.vittify.data.database.entity.TransactionEntity) -> Boolean)? {
-        if (!coupleState.coupleEnabled || coupleState.viewMode == ViewMode.COMBINED) return null
-        val partnerId = coupleState.partnerDeviceId ?: return null
+        val partnerId = coupleState.partnerDeviceId
         val accountOwnerMap = accounts.associate { it.id to it.ownerId }
-        val accountLast4OwnerMap = accounts.filter { it.ownerId.isNotBlank() }.associate { it.accountLast4 to it.ownerId }
+        val unambiguousLast4Owner = accounts
+            .filter { it.accountLast4.isNotBlank() && it.ownerId.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapValues { (_, list) -> list.map { it.ownerId }.distinct() }
+            .filter { (_, owners) -> owners.size == 1 }
+            .mapValues { (_, owners) -> owners.first() }
+        if (!coupleState.coupleEnabled) {
+            return { tx ->
+                val owner = com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                    recordOwnerId = tx.ownerId,
+                    accountId = tx.accountId ?: tx.fromAccountId,
+                    accountLast4 = tx.fromAccount,
+                    accountOwnerById = accountOwnerMap,
+                    unambiguousLast4Owner = unambiguousLast4Owner,
+                    fallbackOwnerId = myDeviceId
+                )
+                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, myDeviceId, partnerId)
+            }
+        }
+        if (coupleState.viewMode == ViewMode.COMBINED) return null
         return { tx ->
-            val owner = tx.accountId?.let { accountOwnerMap[it] }?.takeIf { it.isNotBlank() }
-                ?: tx.fromAccount?.let { accountLast4OwnerMap[it] }?.takeIf { it.isNotBlank() }
-                ?: tx.ownerId
+            val owner = com.reddy.vittify.data.sync.model.resolveRecordOwnerId(
+                recordOwnerId = tx.ownerId,
+                accountId = tx.accountId ?: tx.fromAccountId,
+                accountLast4 = tx.fromAccount,
+                accountOwnerById = accountOwnerMap,
+                unambiguousLast4Owner = unambiguousLast4Owner,
+                fallbackOwnerId = myDeviceId
+            )
             when (coupleState.viewMode) {
-                ViewMode.PERSONAL -> owner == myDeviceId || owner.isBlank()
-                ViewMode.PARTNER -> owner == partnerId
+                ViewMode.PERSONAL -> com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, myDeviceId, partnerId)
+                ViewMode.PARTNER -> com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(owner, myDeviceId, partnerId)
                 ViewMode.COMBINED -> true
             }
         }
@@ -649,6 +672,16 @@ class BudgetViewModel @Inject constructor(
                     // Update existing budget
                     val existingBudget = budgetRepository.getBudgetById(state.budgetId)
                     if (existingBudget != null) {
+                        if (!com.reddy.vittify.data.sync.model.canEditOwnerRecord(
+                                recordOwnerId = existingBudget.ownerId,
+                                myDeviceId = p2pPreferences.getDeviceId(),
+                                partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                                partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+                            )
+                        ) {
+                            onError("Partner has disabled editing shared budgets")
+                            return@launch
+                        }
                         budgetRepository.updateBudget(
                             existingBudget.copy(
                                 name = name,
@@ -720,6 +753,17 @@ class BudgetViewModel @Inject constructor(
     fun deleteBudget(budgetId: Long, onSuccess: () -> Unit, onError: (String) -> Unit) {
         viewModelScope.launch {
             try {
+                val existingBudget = budgetRepository.getBudgetById(budgetId)
+                if (existingBudget != null && !com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+                        recordOwnerId = existingBudget.ownerId,
+                        myDeviceId = p2pPreferences.getDeviceId(),
+                        partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                        partnerAllowsDeleteData = p2pPreferences.isPartnerAllowsDeleteData()
+                    )
+                ) {
+                    onError("Partner has disabled deleting shared budgets")
+                    return@launch
+                }
                 budgetRepository.deleteBudget(budgetId)
                 onSuccess()
             } catch (e: Exception) {

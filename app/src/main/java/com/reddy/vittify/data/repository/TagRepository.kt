@@ -141,9 +141,22 @@ class TagRepository @Inject constructor(
         if (trimmed.isEmpty()) return null
         val normalized = TagEntity.normalize(trimmed)
         val ownerId = ownerIdOverride ?: (p2pPreferences?.get()?.getDeviceId() ?: "")
+        val partnerId = p2pPreferences?.get()?.getPartnerUserId()
         val existing = tagDao.findTagByNaturalKey(ownerId, type, normalized)
             ?: tagDao.findTagByNaturalKey("", type, normalized)
-            ?: tagDao.findAnyTagByNormalizedName(type, normalized)
+            ?: if (ownerIdOverride != null) {
+                tagDao.findAnyTagByNormalizedName(type, normalized)
+                    ?.takeIf { it.ownerId == ownerIdOverride }
+            } else {
+                tagDao.findAnyTagByNormalizedName(type, normalized)
+                    ?.takeIf {
+                        com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                            ownerId = it.ownerId,
+                            myDeviceId = ownerId,
+                            partnerDeviceId = partnerId
+                        )
+                    }
+            }
         if (existing != null) {
             if (existing.isArchived) {
                 val restored = existing.copy(isArchived = false, updatedAt = LocalDateTime.now())

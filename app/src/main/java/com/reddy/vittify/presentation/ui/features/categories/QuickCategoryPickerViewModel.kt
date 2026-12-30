@@ -14,6 +14,8 @@ import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +37,8 @@ class QuickCategoryPickerViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val transactionRepository: TransactionRepository,
     categoryRepository: CategoryRepository,
-    subcategoryRepository: SubcategoryRepository
+    subcategoryRepository: SubcategoryRepository,
+    private val p2pPreferences: P2pSyncPreferencesRepository? = null
 ) : ViewModel() {
 
     companion object {
@@ -99,6 +102,23 @@ class QuickCategoryPickerViewModel @Inject constructor(
         viewModelScope.launch {
             val currentTx = _transaction.value ?: transactionRepository.getTransactionById(transactionId)
             if (currentTx != null) {
+                val allowed = p2pPreferences == null || canEditOwnerRecord(
+                    recordOwnerId = currentTx.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId(),
+                    partnerAllowsEditData = p2pPreferences.isPartnerAllowsEditData()
+                )
+                if (!allowed) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            context.applicationContext,
+                            "Partner has disabled editing shared transactions",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    _isCompleted.value = true
+                    return@launch
+                }
                 val updated = currentTx.copy(
                     category = category.name,
                     subcategory = subcategory?.name ?: currentTx.subcategory,

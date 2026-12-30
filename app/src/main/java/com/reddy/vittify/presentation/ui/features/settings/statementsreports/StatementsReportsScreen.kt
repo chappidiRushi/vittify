@@ -252,7 +252,7 @@ fun StatementsReportsScreen(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ExportReportTab(
+internal fun ExportReportTab(
     reportUiState: PdfReportUiState,
     onToggleAccount: (String) -> Unit,
     onSelectAllAccounts: () -> Unit,

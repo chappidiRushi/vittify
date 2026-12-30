@@ -158,12 +158,24 @@ object TransactionDeduplication {
         incoming: TransactionEntity,
         incomingRawMerchant: String,
         candidates: List<TransactionEntity>,
-        matchedSubscription: SubscriptionEntity? = null
+        matchedSubscription: SubscriptionEntity? = null,
+        partnerDeviceId: String? = null
     ): TransactionEntity? {
         return candidates
             .asSequence()
             .filter { candidate ->
-                !candidate.isDeleted &&
+                val compatibleOwner = when {
+                    com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(
+                        candidate.ownerId,
+                        incoming.ownerId,
+                        partnerDeviceId
+                    ) -> false
+                    incoming.ownerId.isNotBlank() && candidate.ownerId.isNotBlank() ->
+                        candidate.ownerId == incoming.ownerId
+                    else -> true
+                }
+                compatibleOwner &&
+                    !candidate.isDeleted &&
                     !candidate.isDuplicateDismissed &&
                     candidate.smsBody.isNullOrBlank() &&
                     candidate.transactionType == incoming.transactionType &&

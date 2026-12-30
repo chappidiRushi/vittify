@@ -4,9 +4,13 @@ import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -61,6 +65,7 @@ fun AboutScreen(
     onNavigateToPrivacyPolicy: () -> Unit,
     onNavigateToTermsOfService: () -> Unit,
     onNavigateToCredits: () -> Unit,
+    showTopBar: Boolean = true,
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     updateViewModel: UpdateViewModel = hiltViewModel()
 ) {
@@ -71,10 +76,7 @@ fun AboutScreen(
     val databaseVersion by settingsViewModel.databaseVersion.collectAsStateWithLifecycle()
     val updateUiState by updateViewModel.uiState.collectAsStateWithLifecycle()
 
-    AboutScaffold(
-        title = stringResource(R.string.about),
-        onNavigateBack = onNavigateBack
-    ) {
+    val listContent: LazyListScope.() -> Unit = {
         item(key = "app_identity") {
             Column(
                 modifier = Modifier
@@ -265,6 +267,26 @@ fun AboutScreen(
                     .padding(top = spacing.compact)
             )
         }
+    }
+
+    if (showTopBar) {
+        AboutScaffold(
+            title = stringResource(R.string.about),
+            onNavigateBack = onNavigateBack,
+            content = listContent
+        )
+    } else {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = spacing.standard,
+                end = spacing.standard,
+                top = spacing.compact,
+                bottom = spacing.hero
+            ),
+            verticalArrangement = Arrangement.spacedBy(spacing.compact),
+            content = listContent
+        )
     }
 }
 

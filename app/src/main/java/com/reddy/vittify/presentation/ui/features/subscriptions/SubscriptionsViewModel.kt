@@ -25,10 +25,12 @@ import javax.inject.Inject
 import com.reddy.vittify.data.repository.CurrencyRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
 import com.reddy.vittify.data.sync.model.coupleViewState
 import com.reddy.vittify.data.sync.model.filterByViewMode
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
 @HiltViewModel
@@ -70,8 +72,9 @@ class SubscriptionsViewModel @Inject constructor(
                 subscriptionRepository.getActiveSubscriptions(),
                 currencyRepository.effectiveBaseCurrencyCode,
                 p2pPreferences.coupleViewState,
+                p2pPreferences.partnerAllowsEditDataFlow,
                 currencyConversionService.rateChangeTrigger
-            ) { subscriptions, targetCurrency, coupleState, _ ->
+            ) { subscriptions, targetCurrency, coupleState, canEditPartner, _ ->
                 val myDeviceId = p2pPreferences.getDeviceId()
                 val filteredSubscriptions = subscriptions.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
 
@@ -115,38 +118,65 @@ class SubscriptionsViewModel @Inject constructor(
                         isCoupleTrackingEnabled = coupleState.coupleEnabled,
                         activeViewMode = coupleState.viewMode,
                         partnerName = coupleState.partnerName,
+                        partnerDeviceId = coupleState.partnerDeviceId,
                         myDeviceId = myDeviceId,
+                        canEditPartnerData = canEditPartner,
                         isLoading = false
                     )
                 }
             }.collectLatest { }
         }
     }
+
+    fun clearError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
     
     fun hideSubscription(subscriptionId: Long) {
         viewModelScope.launch {
+            val target = subscriptionRepository.getSubscriptionById(subscriptionId)
+                ?: _uiState.value.activeSubscriptions.find { it.id == subscriptionId }
+            val myId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+            if (target != null && !canEditOwnerRecord(target.ownerId, myId, partnerId, canEditPartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                return@launch
+            }
             subscriptionRepository.hideSubscription(subscriptionId)
-            _uiState.value = _uiState.value.copy(
-                lastHiddenSubscription = _uiState.value.activeSubscriptions.find { it.id == subscriptionId }
-            )
+            _uiState.update { it.copy(lastHiddenSubscription = target) }
         }
     }
     
     fun undoHide() {
         _uiState.value.lastHiddenSubscription?.let { subscription ->
             viewModelScope.launch {
+                val myId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+                if (!canEditOwnerRecord(subscription.ownerId, myId, partnerId, canEditPartner)) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                    return@launch
+                }
                 subscriptionRepository.unhideSubscription(subscription.id)
-                _uiState.value = _uiState.value.copy(lastHiddenSubscription = null)
+                _uiState.update { it.copy(lastHiddenSubscription = null) }
             }
         }
     }
 
     fun selectSubscription(subscription: SubscriptionEntity?) {
-        _uiState.value = _uiState.value.copy(selectedSubscription = subscription)
+        _uiState.update { it.copy(selectedSubscription = subscription) }
     }
 
     fun markAsPaid(subscription: SubscriptionEntity) {
         viewModelScope.launch {
+            val myId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+            if (!canEditOwnerRecord(subscription.ownerId, myId, partnerId, canEditPartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                return@launch
+            }
             val today = java.time.LocalDate.now()
             val nextDate = SubscriptionUtils.calculateNextPaymentDate(subscription.nextPaymentDate ?: today, subscription.billingCycle)
             subscriptionRepository.updatePaymentStatus(subscription.id, nextDate, today)
