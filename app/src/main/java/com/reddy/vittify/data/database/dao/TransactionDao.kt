@@ -171,6 +171,9 @@ interface TransactionDao {
     suspend fun deleteTransactionById(transactionId: Long)
 
     @Query("DELETE FROM transactions") suspend fun deleteAllTransactions()
+
+    @Query("DELETE FROM transactions WHERE (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun deleteAllTransactionsForOwner(myDeviceId: String, partnerDeviceId: String): Int
     
     @Query("DELETE FROM transactions WHERE is_sample = 1")
     suspend fun deleteSampleTransactions()
@@ -178,9 +181,21 @@ interface TransactionDao {
     @Query("UPDATE transactions SET category = :newCategory WHERE merchant_name = :merchantName")
     suspend fun updateCategoryForMerchant(merchantName: String, newCategory: String)
 
+    @Query("UPDATE transactions SET category = :newCategory, updated_at = :updatedAt WHERE merchant_name = :merchantName AND (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun updateCategoryForMerchantForOwner(merchantName: String, newCategory: String, myDeviceId: String, partnerDeviceId: String, updatedAt: LocalDateTime = LocalDateTime.now())
+
+    @Query("SELECT * FROM transactions WHERE merchant_name = :merchantName AND (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun getTransactionsByMerchantForOwner(merchantName: String, myDeviceId: String, partnerDeviceId: String): List<TransactionEntity>
+
     /** Updates category and subcategory for all non-deleted transactions whose merchant name CONTAINS the keyword */
     @Query("UPDATE transactions SET category = :newCategory, subcategory = :newSubcategory WHERE is_deleted = 0 AND merchant_name LIKE '%' || :merchantName || '%'")
     suspend fun updateCategoryAndSubcategoryForMerchantContains(merchantName: String, newCategory: String, newSubcategory: String?)
+
+    @Query("UPDATE transactions SET category = :newCategory, subcategory = :newSubcategory, updated_at = :updatedAt WHERE is_deleted = 0 AND merchant_name LIKE '%' || :merchantName || '%' AND (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun updateCategoryAndSubcategoryForMerchantContainsForOwner(merchantName: String, newCategory: String, newSubcategory: String?, myDeviceId: String, partnerDeviceId: String, updatedAt: LocalDateTime = LocalDateTime.now())
+
+    @Query("SELECT * FROM transactions WHERE is_deleted = 0 AND merchant_name LIKE '%' || :merchantName || '%' AND (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun getTransactionsByMerchantContainsForOwner(merchantName: String, myDeviceId: String, partnerDeviceId: String): List<TransactionEntity>
 
     @Query(
             "SELECT COUNT(*) FROM transactions WHERE merchant_name = :merchantName AND id != :excludeId"
@@ -218,6 +233,9 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE sms_body = :smsBody LIMIT 1")
     suspend fun getTransactionBySmsBody(smsBody: String): TransactionEntity?
 
+    @Query("SELECT * FROM transactions WHERE sms_body = :smsBody")
+    suspend fun getTransactionsBySmsBody(smsBody: String): List<TransactionEntity>
+
     @Query("UPDATE transactions SET is_deleted = 1, updated_at = :updatedAt WHERE id IN (:transactionIds)")
     suspend fun softDeleteTransactions(transactionIds: List<Long>, updatedAt: LocalDateTime = LocalDateTime.now())
 
@@ -240,8 +258,14 @@ interface TransactionDao {
     @Query("DELETE FROM transactions WHERE is_deleted = 1")
     suspend fun deleteAllArchivedTransactions(): Int
 
+    @Query("DELETE FROM transactions WHERE is_deleted = 1 AND (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun deleteAllArchivedTransactionsForOwner(myDeviceId: String, partnerDeviceId: String): Int
+
     @Query("DELETE FROM transactions WHERE is_deleted = 1 AND updated_at < :cutoffDate")
     suspend fun deleteArchivedTransactionsOlderThan(cutoffDate: LocalDateTime): Int
+
+    @Query("DELETE FROM transactions WHERE is_deleted = 1 AND updated_at < :cutoffDate AND (owner_id = '' OR owner_id = :myDeviceId OR (:partnerDeviceId != '' AND owner_id != :partnerDeviceId))")
+    suspend fun deleteArchivedTransactionsOlderThanForOwner(cutoffDate: LocalDateTime, myDeviceId: String, partnerDeviceId: String): Int
 
     @Query("SELECT * FROM transactions WHERE uuid = :uuid LIMIT 1")
     suspend fun getTransactionByUuid(uuid: String): TransactionEntity?
@@ -489,14 +513,26 @@ interface TransactionDao {
     @Query("UPDATE transactions SET account_id = NULL, from_account_id = NULL, to_account_id = NULL WHERE account_id = :accountId OR from_account_id = :accountId OR to_account_id = :accountId")
     suspend fun unlinkTransactionsForAccount(accountId: String): Int
 
-    @Query("UPDATE transactions SET merchant_name = :merchantName WHERE id = :transactionId")
-    suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int
+    @Query("UPDATE transactions SET merchant_name = :merchantName, updated_at = :updatedAt WHERE id = :transactionId")
+    suspend fun updateMerchantName(transactionId: Long, merchantName: String, updatedAt: LocalDateTime = LocalDateTime.now()): Int
 
-    @Query("UPDATE transactions SET is_duplicate_dismissed = :isDismissed WHERE id = :transactionId")
-    suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean = true): Int
+    @Query("UPDATE transactions SET is_duplicate_dismissed = :isDismissed, updated_at = :updatedAt WHERE id = :transactionId")
+    suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean = true, updatedAt: LocalDateTime = LocalDateTime.now()): Int
 
-    @Query("UPDATE transactions SET is_duplicate_dismissed = :isDismissed WHERE id IN (:transactionIds)")
-    suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean = true): Int
+    @Query("UPDATE transactions SET is_duplicate_dismissed = :isDismissed, updated_at = :updatedAt WHERE id IN (:transactionIds)")
+    suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean = true, updatedAt: LocalDateTime = LocalDateTime.now()): Int
+
+    @Query(
+        """
+        SELECT subscription_id FROM transactions
+        WHERE is_deleted = 0
+          AND subscription_id IS NOT NULL
+          AND LOWER(merchant_name) = LOWER(:merchantName)
+        ORDER BY date_time DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long?
 }
 
 

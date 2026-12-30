@@ -9,6 +9,8 @@ import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.mapper.toEntityType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CardRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
 import com.reddy.vittify.domain.service.TransactionBalanceService
 import com.reddy.vittify.utils.PiiRedactor
 import java.time.Instant
@@ -21,7 +23,8 @@ import javax.inject.Singleton
 class BalanceUpdateProcessor @Inject constructor(
     private val cardRepository: CardRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val transactionBalanceService: TransactionBalanceService
+    private val transactionBalanceService: TransactionBalanceService,
+    private val p2pPreferences: P2pSyncPreferencesRepository? = null
 ) {
     companion object {
         private const val TAG = "BalanceUpdateProcessor"
@@ -42,6 +45,12 @@ class BalanceUpdateProcessor @Inject constructor(
             Log.d(TAG, "No existing account associated with transaction; skipping balance update and card/account creation.")
             return
         }
+        val myId = p2pPreferences?.getDeviceId() ?: ""
+        val partnerId = p2pPreferences?.getPartnerUserId()
+        if (p2pPreferences != null && !isLocalOwnerRecord(account.ownerId, myId, partnerId)) {
+            Log.d(TAG, "Skipping balance update on partner-owned account ${account.id}")
+            return
+        }
 
         // Detect whether a rule changed the account from what the parser originally extracted.
         val ruleChangedAccount = !accountBalanceRepository.matchesParsedAccount(
@@ -53,8 +62,8 @@ class BalanceUpdateProcessor @Inject constructor(
         val isFromCard = parsedTransaction.isFromCard && !ruleChangedAccount
 
         val targetAccountLast4: String? = if (isFromCard) {
-            val card = parsedTransaction.bankName?.let { cardRepository.getCard(it, effectiveAccountLast4) }
-                ?: cardRepository.findCard(effectiveAccountLast4)
+            val card = parsedTransaction.bankName?.let { cardRepository.getCardForLocalOwner(it, effectiveAccountLast4) }
+                ?: cardRepository.findCardForLocalOwner(effectiveAccountLast4)
 
             if (card == null) {
                 Log.d(TAG, "Card not found for ${parsedTransaction.bankName}/$effectiveAccountLast4; skipping card balance update.")
@@ -78,7 +87,7 @@ class BalanceUpdateProcessor @Inject constructor(
                 account
             } else {
                 parsedTransaction.bankName?.let {
-                    accountBalanceRepository.getLatestBalance(it, targetAccountLast4)
+                    accountBalanceRepository.getLatestBalanceForLocalOwner(it, targetAccountLast4)
                 }
             }
 
@@ -101,6 +110,13 @@ class BalanceUpdateProcessor @Inject constructor(
                     if (ruleChangedAccount) " (rule-assigned account)" else "")
             }
         }
+    }
+
+    suspend fun updateMergedTransaction(
+        original: TransactionEntity,
+        merged: TransactionEntity
+    ) {
+        transactionBalanceService.updateTransaction(original, merged)
     }
 
     private fun sanitizeSmsSource(parsedTransaction: ParsedTransaction): String {

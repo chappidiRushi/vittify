@@ -5,9 +5,12 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -15,7 +18,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.ClipOp
@@ -239,6 +244,50 @@ fun Modifier.settingOptionHighlight(
             width = if (isHighlighted) borderWidth else VittifyTheme.spacing.none,
             color = borderColor,
             shape = shape
+        )
+}
+
+/**
+ * Reusable tactile click modifier combining spring press-scale compression,
+ * bounded indication ripple, and semantic haptic click/selection feedback.
+ */
+@Composable
+fun Modifier.vittifyClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = VittifyTheme.motion.pressScale,
+    hapticSelection: Boolean = false,
+    showIndication: Boolean = true,
+    role: Role? = null,
+    onClickLabel: String? = null,
+    onClick: () -> Unit
+): Modifier {
+    val motion = VittifyTheme.motion
+    val haptic = rememberAppHapticFeedback()
+    val interactionSource = remember { MutableInteractionSource() }
+    val indication = if (showIndication) LocalIndication.current else null
+
+    return this
+        .then(
+            if (enabled) {
+                Modifier.vittifyPressScale(
+                    interactionSource = interactionSource,
+                    pressedScale = pressedScale,
+                    reducedMotion = motion.reducedMotion
+                )
+            } else {
+                Modifier
+            }
+        )
+        .clickable(
+            interactionSource = interactionSource,
+            indication = indication,
+            enabled = enabled,
+            onClickLabel = onClickLabel,
+            role = role,
+            onClick = {
+                if (hapticSelection) haptic.selection() else haptic.click()
+                onClick()
+            }
         )
 }
 

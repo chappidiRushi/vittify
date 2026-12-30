@@ -51,6 +51,8 @@ class P2pSyncPreferencesRepository @Inject constructor(
         private const val KEY_ACTIVE_VIEW_MODE = "couple_active_view_mode"
         private const val KEY_HOURLY_SYNC_ENABLED = "couple_hourly_sync_enabled"
         private const val KEY_IS_SCANNER_DEVICE = "p2p_is_scanner_device"
+        private const val KEY_PARTNER_AVATAR_URI = "couple_partner_avatar_uri"
+        private const val KEY_PARTNER_AVATAR_BG_COLOR = "couple_partner_avatar_bg_color"
     }
 
     private val prefs: SharedPreferences by lazy {
@@ -101,6 +103,15 @@ class P2pSyncPreferencesRepository @Inject constructor(
 
     private val _partnerNameFlow = MutableStateFlow(getPartnerName())
     val partnerNameFlow: StateFlow<String?> = _partnerNameFlow.asStateFlow()
+
+    private val _partnerProfileImageUriFlow = MutableStateFlow(getPartnerProfileImageUri())
+    val partnerProfileImageUriFlow: StateFlow<String?> = _partnerProfileImageUriFlow.asStateFlow()
+
+    private val _partnerProfileBackgroundColorFlow = MutableStateFlow(getPartnerProfileBackgroundColor())
+    val partnerProfileBackgroundColorFlow: StateFlow<Int?> = _partnerProfileBackgroundColorFlow.asStateFlow()
+
+    private val _partnerOnlineFlow = MutableStateFlow(false)
+    val partnerOnlineFlow: StateFlow<Boolean> = _partnerOnlineFlow.asStateFlow()
 
     private val _shareMyDataFlow = MutableStateFlow(isShareMyDataWithPartner())
     val shareMyDataFlow: StateFlow<Boolean> = _shareMyDataFlow.asStateFlow()
@@ -153,7 +164,6 @@ class P2pSyncPreferencesRepository @Inject constructor(
     }
 
     fun setDeviceName(name: String) {
-        prefs.edit().putString(KEY_DEVICE_NAME, name.trim()).apply()
         val trimmed = name.trim()
         prefs.edit().putString(KEY_DEVICE_NAME, trimmed).apply()
         _deviceNameFlow.value = trimmed
@@ -197,12 +207,39 @@ class P2pSyncPreferencesRepository @Inject constructor(
     }
 
     fun savePairingConfig(clusterId: String, secretKeyBase64: String) {
-        prefs.edit()
-            .putString(KEY_CLUSTER_ID, clusterId.trim())
+        val trimmedCluster = clusterId.trim()
+        val existingCluster = getClusterId()
+        val clusterChanged = !existingCluster.isNullOrBlank() && existingCluster != trimmedCluster
+        val editor = prefs.edit()
+            .putString(KEY_CLUSTER_ID, trimmedCluster)
             .putString(KEY_SECRET_KEY, secretKeyBase64.trim())
             .putBoolean(KEY_SYNC_ENABLED, true)
-            .apply()
-        _clusterIdFlow.value = clusterId.trim()
+        if (clusterChanged) {
+            editor
+                .remove(KEY_PARTNER_USER_ID)
+                .remove(KEY_PARTNER_NAME)
+                .remove(KEY_PAIRED_DEVICES)
+                .remove(KEY_LAST_SYNC_TIME)
+                .remove(KEY_LAST_CONNECTED_TIME)
+                .remove(KEY_INITIAL_DATA_SEEDED)
+                .remove(KEY_PARTNER_ALLOWS_SHARE_DATA)
+                .remove(KEY_PARTNER_ALLOWS_EDIT_DATA)
+                .remove(KEY_PARTNER_ALLOWS_DELETE_DATA)
+                .remove(KEY_PARTNER_ALLOWS_SEE_BALANCES)
+        }
+        editor.apply()
+        if (clusterChanged) {
+            _partnerUserIdFlow.value = null
+            _partnerNameFlow.value = null
+            _pairedDevicesFlow.value = emptyList()
+            _lastSyncTimestampFlow.value = 0L
+            _lastConnectedTimestampFlow.value = 0L
+            _partnerAllowsShareDataFlow.value = true
+            _partnerAllowsEditDataFlow.value = true
+            _partnerAllowsDeleteDataFlow.value = true
+            _partnerAllowsSeeBalancesFlow.value = true
+        }
+        _clusterIdFlow.value = trimmedCluster
         _syncEnabledFlow.value = true
     }
 
@@ -264,7 +301,6 @@ class P2pSyncPreferencesRepository @Inject constructor(
         val current = getPairedDevices().toMutableList()
         val index = current.indexOfFirst { it.deviceId == device.deviceId }
         if (index >= 0) {
-            current[index] = device.copy(lastSeen = System.currentTimeMillis())
             val existing = current[index]
             current[index] = device.copy(
                 customNickname = existing.customNickname,
@@ -322,6 +358,36 @@ class P2pSyncPreferencesRepository @Inject constructor(
         _partnerNameFlow.value = name
     }
 
+    fun getPartnerProfileImageUri(): String? = prefs.getString(KEY_PARTNER_AVATAR_URI, null)
+
+    fun setPartnerProfileImageUri(uri: String?) {
+        prefs.edit().putString(KEY_PARTNER_AVATAR_URI, uri).apply()
+        _partnerProfileImageUriFlow.value = uri
+    }
+
+    fun getPartnerProfileBackgroundColor(): Int? {
+        return if (prefs.contains(KEY_PARTNER_AVATAR_BG_COLOR)) {
+            prefs.getInt(KEY_PARTNER_AVATAR_BG_COLOR, 0)
+        } else {
+            null
+        }
+    }
+
+    fun setPartnerProfileBackgroundColor(color: Int?) {
+        val editor = prefs.edit()
+        if (color != null) {
+            editor.putInt(KEY_PARTNER_AVATAR_BG_COLOR, color)
+        } else {
+            editor.remove(KEY_PARTNER_AVATAR_BG_COLOR)
+        }
+        editor.apply()
+        _partnerProfileBackgroundColorFlow.value = color
+    }
+
+    fun setPartnerOnline(online: Boolean) {
+        _partnerOnlineFlow.value = online
+    }
+
     fun isShareMyDataWithPartner(): Boolean = prefs.getBoolean(KEY_SHARE_MY_DATA, true)
     fun setShareMyDataWithPartner(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SHARE_MY_DATA, enabled).apply()
@@ -350,6 +416,11 @@ class P2pSyncPreferencesRepository @Inject constructor(
     fun isPartnerAllowsEditData(): Boolean = prefs.getBoolean(KEY_PARTNER_ALLOWS_EDIT_DATA, true)
     fun isPartnerAllowsDeleteData(): Boolean = prefs.getBoolean(KEY_PARTNER_ALLOWS_DELETE_DATA, true)
     fun isPartnerAllowsSeeBalances(): Boolean = prefs.getBoolean(KEY_PARTNER_ALLOWS_SEE_BALANCES, true)
+
+    fun getPartnerDeviceId(): String? = getPartnerUserId()
+    fun partnerAllowsEditData(): Boolean = isPartnerAllowsEditData()
+    fun partnerAllowsDeleteData(): Boolean = isPartnerAllowsDeleteData()
+    fun partnerAllowsSeeBalances(): Boolean = isPartnerAllowsSeeBalances()
 
     fun setPartnerPermissions(
         shareData: Boolean,
@@ -400,6 +471,8 @@ class P2pSyncPreferencesRepository @Inject constructor(
         prefs.edit()
             .remove(KEY_PARTNER_USER_ID)
             .remove(KEY_PARTNER_NAME)
+            .remove(KEY_PARTNER_AVATAR_URI)
+            .remove(KEY_PARTNER_AVATAR_BG_COLOR)
             .remove(KEY_PARTNER_ALLOWS_SHARE_DATA)
             .remove(KEY_PARTNER_ALLOWS_EDIT_DATA)
             .remove(KEY_PARTNER_ALLOWS_DELETE_DATA)
@@ -412,6 +485,13 @@ class P2pSyncPreferencesRepository @Inject constructor(
             .apply()
         _partnerUserIdFlow.value = null
         _partnerNameFlow.value = null
+        _partnerProfileImageUriFlow.value = null
+        _partnerProfileBackgroundColorFlow.value = null
+        _partnerOnlineFlow.value = false
+        _partnerAllowsShareDataFlow.value = true
+        _partnerAllowsEditDataFlow.value = true
+        _partnerAllowsDeleteDataFlow.value = true
+        _partnerAllowsSeeBalancesFlow.value = true
         _activeViewModeFlow.value = ViewMode.PERSONAL
         _hourlySyncEnabledFlow.value = false
         _coupleTrackingEnabledFlow.value = false

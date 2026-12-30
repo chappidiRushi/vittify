@@ -72,7 +72,8 @@ data class BudgetCardUiModel(
     val remaining: MoneyDisplay,
     val progress: Float,
     val isExceeded: Boolean,
-    val accentColor: Color? = null
+    val accentColor: Color? = null,
+    val isSavings: Boolean = false
 )
 
 /**
@@ -385,10 +386,20 @@ fun VittifyBudgetCard(
                 horizontalArrangement = Arrangement.spacedBy(spacing.micro),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val statusLabel = when {
+                    model.isSavings && model.isExceeded -> "Goal reached"
+                    model.isExceeded -> "Over limit"
+                    else -> "${(model.progress * 100).toInt()}%"
+                }
+                val statusAccent = when {
+                    model.isSavings && model.isExceeded -> colors.income
+                    model.isExceeded -> colors.expense
+                    else -> model.accentColor
+                }
                 VittifyChip(
-                    label = if (model.isExceeded) "Over limit" else "${(model.progress * 100).toInt()}%",
+                    label = statusLabel,
                     variant = VittifyChipVariant.StatusTag,
-                    accentColor = if (model.isExceeded) colors.expense else model.accentColor
+                    accentColor = statusAccent
                 )
                 if (onHistoryClick != null) {
                     VittifyIconButton(
@@ -404,7 +415,11 @@ fun VittifyBudgetCard(
 
         Spacer(modifier = Modifier.height(spacing.compact))
 
-        VittifyProgressBar(progress = model.progress)
+        VittifyProgressBar(
+            progress = model.progress,
+            useThresholdColors = !model.isSavings,
+            fillColorOverride = if (model.isSavings) colors.income else null
+        )
 
         Spacer(modifier = Modifier.height(spacing.compact))
 
@@ -415,21 +430,44 @@ fun VittifyBudgetCard(
         ) {
             Column {
                 Text(
-                    text = "Spent",
+                    text = if (model.isSavings) "Saved" else "Spent",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                VittifyMoneyText(
-                    money = model.spent,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    showDirection = false,
-                    isMasked = isMasked
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(spacing.micro),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    VittifyMoneyText(
+                        money = model.spent,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        showDirection = false,
+                        isMasked = isMasked
+                    )
+                    Text(
+                        text = if (isMasked) "of ••••" else "of ${model.limit.formattedFull}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Column(horizontalAlignment = Alignment.End) {
+                val trailingLabel = when {
+                    model.isSavings && model.isExceeded -> "Above goal by"
+                    model.isSavings -> "To go"
+                    model.isExceeded -> "Exceeded by"
+                    else -> "Remaining"
+                }
+                val trailingColor = when {
+                    model.isSavings -> colors.income
+                    model.isExceeded -> colors.expense
+                    else -> colors.income
+                }
                 Text(
-                    text = if (model.isExceeded) "Exceeded by" else "Remaining",
+                    text = trailingLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -439,7 +477,7 @@ fun VittifyBudgetCard(
                     fontWeight = FontWeight.Bold,
                     showDirection = false,
                     isMasked = isMasked,
-                    colorOverride = if (model.isExceeded) colors.expense else colors.income
+                    colorOverride = trailingColor
                 )
             }
         }

@@ -4,8 +4,10 @@ import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.repository.BudgetWithSpending
 import com.reddy.vittify.data.repository.CategoryLimitWithSpending
 import com.reddy.vittify.data.database.entity.BudgetPeriod
+import com.reddy.vittify.data.database.entity.BudgetScopeMode
 import com.reddy.vittify.data.database.entity.BudgetTrackType
 import com.reddy.vittify.data.database.entity.BudgetType
+import com.reddy.vittify.data.database.entity.TagEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import java.math.BigDecimal
 import java.time.LocalDateTime
@@ -20,6 +22,7 @@ data class BudgetUiState(
     val categoryLimitsWithSpending: List<CategoryLimitWithSpending> = emptyList(),
     val selectedBudgetTransactions: List<TransactionEntity> = emptyList(),
     val allAccounts: List<AccountBalanceEntity> = emptyList(),
+    val allTags: List<TagEntity> = emptyList(),
     val convertedAmounts: Map<Long, BigDecimal> = emptyMap(),
     val splitTransactionIds: Set<Long> = emptySet(),
     val baseCurrency: String = "INR",
@@ -44,9 +47,17 @@ data class EditBudgetState(
     val accountIds: List<String> = emptyList(),
     val color: String = "#4CAF50",
     val currency: String = "INR",
-    val categoryLimits: List<EditCategoryLimit> = emptyList()
+    val categoryLimits: List<EditCategoryLimit> = emptyList(),
+    val currentSpending: BigDecimal = BigDecimal.ZERO,
+    val missingRatePair: Pair<String, String>? = null,
+    val scopeMode: BudgetScopeMode = BudgetScopeMode.ALL,
+    val netReimbursements: Boolean = false,
+    val scopeCategories: List<String> = emptyList(),
+    val scopeEventTagIds: Set<Long> = emptySet(),
+    val scopePersonTagIds: Set<Long> = emptySet()
 ) {
     val isNewBudget: Boolean get() = budgetId == null
+    val hasInvalidDateRange: Boolean get() = endDate.toLocalDate().isBefore(startDate.toLocalDate())
     
     fun getDefaultName(): String {
         return when (periodType) {

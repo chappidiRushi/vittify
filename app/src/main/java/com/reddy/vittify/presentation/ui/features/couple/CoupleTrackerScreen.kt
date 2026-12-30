@@ -22,16 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
@@ -42,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,15 +49,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.reddy.vittify.R
 import com.reddy.vittify.data.sync.engine.SyncProgressPhase
 import com.reddy.vittify.data.sync.engine.SyncProgressState
-import com.reddy.vittify.data.sync.transport.ConnectionState
-import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyButtonState
@@ -77,6 +77,7 @@ import com.reddy.vittify.presentation.ui.components.financial.VittifyCategoryBad
 import com.reddy.vittify.presentation.ui.components.financial.VittifyIconSpec
 import com.reddy.vittify.presentation.ui.components.financial.VittifyListItem
 import com.reddy.vittify.presentation.ui.components.financial.VittifyPreferenceSwitch
+import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyHorizontalDivider
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyPlatter
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
@@ -86,44 +87,77 @@ import com.reddy.vittify.presentation.ui.components.foundation.VittifyTopBarMode
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyConfirmDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenu
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyDropdownMenuList
+import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
+import com.reddy.vittify.presentation.ui.features.sync.DeviceNameRow
+import com.reddy.vittify.presentation.ui.features.sync.DeviceRenameDialog
+import com.reddy.vittify.presentation.ui.features.sync.InlineQrPairingCard
+import com.reddy.vittify.presentation.ui.features.sync.NearbyDevicesCard
 import com.reddy.vittify.presentation.ui.features.sync.P2pConnectionStatusBadge
-import com.reddy.vittify.presentation.ui.features.sync.P2pPairCodeDialog
-import com.reddy.vittify.presentation.ui.features.sync.P2pPermissionBanner
-import com.reddy.vittify.presentation.ui.features.sync.P2pQrCodeDialog
 import com.reddy.vittify.presentation.ui.features.sync.P2pStatRow
-import com.reddy.vittify.presentation.ui.features.sync.formatNextUtcHourWindow
+import com.reddy.vittify.presentation.ui.features.sync.PairApprovalDialog
+import com.reddy.vittify.presentation.ui.features.sync.formatNextHourlySyncLocalTime
 import com.reddy.vittify.presentation.ui.features.sync.formatP2pTimestamp
 import com.reddy.vittify.presentation.ui.features.sync.hasAllP2pPermissions
 import com.reddy.vittify.presentation.ui.features.sync.requiredP2pPermissions
+import com.reddy.vittify.presentation.ui.theme.tokens.ListItemPosition
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CoupleTrackerScreen(
     onNavigateBack: () -> Unit,
+    showTopBar: Boolean = true,
     viewModel: CoupleTrackerViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     var permissionsGranted by remember { mutableStateOf(hasAllP2pPermissions(context)) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
         permissionsGranted = results.values.all { it }
-        if (permissionsGranted) {
+        viewModel.updatePairingScreenState(isVisible = true, hasPermissions = permissionsGranted)
+        if (permissionsGranted && !uiState.isCoupleTrackingEnabled) {
             viewModel.toggleCoupleTracking(true)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, permissionsGranted, uiState.isCoupleTrackingEnabled, uiState.isPaired) {
+        viewModel.updatePairingScreenState(isVisible = true, hasPermissions = permissionsGranted)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    permissionsGranted = hasAllP2pPermissions(context)
+                    viewModel.updatePairingScreenState(isVisible = true, hasPermissions = permissionsGranted)
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    viewModel.updatePairingScreenState(isVisible = false, hasPermissions = permissionsGranted)
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.updatePairingScreenState(isVisible = false, hasPermissions = permissionsGranted)
         }
     }
 
     LaunchedEffect(uiState.statusMessage) {
         uiState.statusMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+            snackbarHostState.showSnackbar(msg.asString(context))
             viewModel.clearStatusMessage()
         }
     }
@@ -132,23 +166,11 @@ fun CoupleTrackerScreen(
     val sizes = VittifyTheme.sizes
     val shapes = VittifyTheme.shapes
     val semanticColors = VittifyTheme.colors
-    val isPaired = !uiState.partnerUserId.isNullOrBlank() || !uiState.partnerName.isNullOrBlank()
+    val partnerFallback = stringResource(R.string.partner_default_name)
+    val effectivePartnerName = uiState.partnerName?.takeIf { it.isNotBlank() } ?: partnerFallback
+    val unpairActionText = stringResource(R.string.partner_unpair_action)
 
-    VittifyScreenScaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        scrollBehavior = scrollBehavior,
-        topBar = {
-            VittifyTopAppBar(
-                mode = VittifyTopBarMode.Standard(
-                    title = "Partner Sync",
-                    showBackButton = true,
-                    onBackClick = onNavigateBack
-                ),
-                scrollBehavior = scrollBehavior
-            )
-        },
-        snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
+    val bodyList: @Composable (PaddingValues) -> Unit = { innerPadding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -157,18 +179,23 @@ fun CoupleTrackerScreen(
                 start = spacing.standard,
                 end = spacing.standard,
                 top = spacing.tight,
-                bottom = sizes.bottomBarHeight + spacing.standard
+                bottom = spacing.hero
             ),
             verticalArrangement = Arrangement.spacedBy(spacing.standard)
         ) {
             item(key = "couple_master_toggle") {
+                val subtitle = when {
+                    !uiState.isCoupleTrackingEnabled ->
+                        stringResource(R.string.partner_master_toggle_off_subtitle)
+                    uiState.isPaired ->
+                        stringResource(R.string.partner_master_toggle_paired_subtitle, effectivePartnerName)
+                    else ->
+                        stringResource(R.string.partner_master_toggle_waiting_subtitle)
+                }
+
                 VittifyPreferenceSwitch(
-                    title = "Partner Sync",
-                    subtitle = if (uiState.isCoupleTrackingEnabled) {
-                        "Direct P2P sync enabled"
-                    } else {
-                        "Track shared finances with your partner"
-                    },
+                    title = stringResource(R.string.partner_master_toggle_title),
+                    subtitle = subtitle,
                     checked = uiState.isCoupleTrackingEnabled,
                     onCheckedChange = { enable ->
                         if (enable && uiState.isLocalP2pEnabled && !permissionsGranted) {
@@ -178,24 +205,103 @@ fun CoupleTrackerScreen(
                     },
                     iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Favorite),
                     badgeTone = VittifyBadgeTone.PINK,
-                    isHighlighted = uiState.isCoupleTrackingEnabled,
+                    isHighlighted = false,
                     position = ListItemPosition.Single
                 )
             }
 
-            if (uiState.isCoupleTrackingEnabled && uiState.isLocalP2pEnabled && !permissionsGranted) {
-                item(key = "couple_permission_banner") {
-                    P2pPermissionBanner(
-                        title = "Permissions Required for Local Sync",
-                        message = "Grant Bluetooth and Nearby Wi-Fi Device permissions to connect directly with your partner nearby.",
-                        actionLabel = "Grant Permissions",
-                        onGrantClick = { permissionLauncher.launch(requiredP2pPermissions().toTypedArray()) }
+            if (!uiState.isCoupleTrackingEnabled) {
+                item(key = "couple_off_intro") {
+                    VittifyPlatter(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = shapes.hero,
+                        containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = spacing.tight),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight)
+                        ) {
+                            VittifyCategoryBadge(
+                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Favorite),
+                                tone = VittifyBadgeTone.PINK,
+                                badgeShape = VittifyBadgeShape.Squircle,
+                                badgeSize = sizes.categoryBadge,
+                                iconSize = sizes.iconMd
+                            )
+                            Text(
+                                text = stringResource(R.string.partner_off_card_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = stringResource(R.string.partner_off_card_body),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            } else if (!uiState.isPaired) {
+                item(key = "couple_device_name") {
+                    DeviceNameRow(
+                        deviceName = uiState.myDeviceName,
+                        onEditClick = viewModel::openDeviceRenameDialog
                     )
                 }
-            }
 
-            if (uiState.isCoupleTrackingEnabled) {
-                if (uiState.syncProgress.isVisible) {
+                item(key = "couple_nearby_devices") {
+                    NearbyDevicesCard(
+                        nearbyDevices = uiState.nearbyDevices,
+                        outgoingPairState = uiState.outgoingPairState,
+                        isDiscoveryActive = uiState.isPairingDiscoveryActive,
+                        hasPermissions = permissionsGranted,
+                        onRequestPermissions = {
+                            permissionLauncher.launch(requiredP2pPermissions().toTypedArray())
+                        },
+                        onTapDevice = { device ->
+                            viewModel.requestNearbyPairing(device.endpointId)
+                        },
+                        onCancelOutgoing = viewModel::cancelOutgoingPair,
+                        onDismissError = viewModel::clearOutgoingPairError
+                    )
+                }
+
+                item(key = "couple_qr_header") {
+                    VittifySectionHeader(title = stringResource(R.string.partner_or_pair_qr_header))
+                }
+
+                item(key = "couple_inline_qr") {
+                    val codeCopiedText = stringResource(R.string.code_copied_toast)
+                    InlineQrPairingCard(
+                        clusterId = uiState.clusterId,
+                        qrBitmap = uiState.qrBitmap,
+                        isGeneratingQr = uiState.isGeneratingQr,
+                        pairingInput = uiState.pairingCodeInput,
+                        pairingError = uiState.pairingCodeError?.asString(),
+                        onPairingInputChange = viewModel::updatePairingCodeInput,
+                        onApplyPairingCode = viewModel::applyPairingInput,
+                        onScanPartnerQrCamera = { viewModel.scanQrCode(context) },
+                        onCopyCode = { code ->
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("Pairing Code", code))
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar(codeCopiedText)
+                            }
+                        }
+                    )
+                }
+            } else {
+                val isSyncActive = uiState.isSyncing ||
+                    uiState.syncProgress.phase == SyncProgressPhase.CONNECTING ||
+                    uiState.syncProgress.phase == SyncProgressPhase.PREPARING ||
+                    uiState.syncProgress.phase == SyncProgressPhase.SENDING ||
+                    uiState.syncProgress.phase == SyncProgressPhase.RECEIVING
+                if (isSyncActive) {
                     item(key = "couple_sync_progress_pill") {
                         VittifyPlatter(
                             modifier = Modifier.fillMaxWidth(),
@@ -211,7 +317,9 @@ fun CoupleTrackerScreen(
                                 VittifyLoadingIndicator(modifier = Modifier.size(sizes.iconLg))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = uiState.syncProgress.statusMessage.ifBlank { "Syncing with partner..." },
+                                        text = uiState.syncProgress.statusMessage.ifBlank {
+                                            stringResource(R.string.partner_sync_progress_default)
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -230,7 +338,7 @@ fun CoupleTrackerScreen(
                                 }
                                 if (uiState.syncProgress.phase != SyncProgressPhase.COMPLETED) {
                                     VittifyButton(
-                                        text = "Cancel",
+                                        text = stringResource(R.string.cancel),
                                         variant = VittifyButtonVariant.Destructive,
                                         size = VittifyButtonSize.Compact,
                                         onClick = viewModel::cancelSync
@@ -242,14 +350,14 @@ fun CoupleTrackerScreen(
                 }
 
                 item(key = "couple_status_card") {
-                    val lastConnectedStr = remember(uiState.lastConnectedTimestamp) {
-                        formatP2pTimestamp(uiState.lastConnectedTimestamp, includeYear = true)
+                    val neverLabel = stringResource(R.string.partner_never)
+                    val lastSyncStr = remember(uiState.lastSyncTimestamp, neverLabel) {
+                        formatP2pTimestamp(
+                            timestampMillis = uiState.lastSyncTimestamp,
+                            includeYear = true,
+                            fallback = neverLabel
+                        )
                     }
-                    val lastSyncStr = remember(uiState.lastSyncTimestamp) {
-                        formatP2pTimestamp(uiState.lastSyncTimestamp, includeYear = true)
-                    }
-                    val isAnyConnected = uiState.localConnectionState is ConnectionState.Connected ||
-                        uiState.remoteConnectionState is ConnectionState.Connected
 
                     VittifyPlatter(
                         modifier = Modifier.fillMaxWidth(),
@@ -260,36 +368,53 @@ fun CoupleTrackerScreen(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Column(
+                                Row(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(spacing.hairline)
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.compact)
                                 ) {
-                                    Text(
-                                        text = if (isPaired) {
-                                            uiState.partnerName ?: "Partner Linked"
-                                        } else {
-                                            "Ready to Pair"
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                    VittifyProfileAvatar(
+                                        profileImageUri = uiState.partnerProfileImageUri,
+                                        backgroundColor = uiState.partnerProfileBackgroundColor,
+                                        size = sizes.avatarMd,
+                                        defaultAvatarRes = R.drawable.avatar_2
                                     )
-                                    P2pConnectionStatusBadge(
-                                        isEnabled = uiState.isLocalP2pEnabled,
-                                        connectionState = uiState.localConnectionState,
-                                        prefix = "Local"
-                                    )
+                                    Column(
+                                        verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                                    ) {
+                                        Text(
+                                            text = effectivePartnerName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        P2pConnectionStatusBadge(
+                                            isEnabled = uiState.isLocalP2pEnabled,
+                                            connectionState = uiState.localConnectionState,
+                                            prefix = null,
+                                            calmOfflineLabel = stringResource(R.string.partner_status_not_nearby)
+                                        )
+                                    }
                                 }
 
-                                if (isPaired) {
-                                    VittifyIconButton(
-                                        icon = Icons.Rounded.LinkOff,
-                                        contentDescription = "Unpair",
-                                        variant = VittifyIconButtonVariant.Tonal,
-                                        tintOverride = MaterialTheme.colorScheme.error,
-                                        onClick = viewModel::showUnpairDialog
+                                if (uiState.pendingChangesCount > 0) {
+                                    VittifyChip(
+                                        label = stringResource(
+                                            R.string.partner_changes_waiting,
+                                            uiState.pendingChangesCount
+                                        ),
+                                        variant = VittifyChipVariant.StatusTag,
+                                        accentColor = semanticColors.warning,
+                                        compact = true
+                                    )
+                                } else {
+                                    VittifyChip(
+                                        label = stringResource(R.string.partner_all_synced),
+                                        variant = VittifyChipVariant.StatusTag,
+                                        accentColor = semanticColors.success,
+                                        compact = true
                                     )
                                 }
                             }
@@ -297,193 +422,59 @@ fun CoupleTrackerScreen(
                             VittifyHorizontalDivider()
 
                             Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
-                                P2pStatRow(label = "Last connected", value = lastConnectedStr)
-                                P2pStatRow(label = "Last synced", value = lastSyncStr)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Changes to sync",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (uiState.pendingChangesCount > 0) {
-                                        VittifyChip(
-                                            label = "${uiState.pendingChangesCount} pending",
-                                            variant = VittifyChipVariant.StatusTag,
-                                            accentColor = semanticColors.warning,
-                                            compact = true
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "All synced",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontWeight = FontWeight.Medium,
-                                            color = semanticColors.success
-                                        )
-                                    }
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-                            ) {
-                                if (!isAnyConnected) {
-                                    VittifyButton(
-                                        text = "Try Again",
-                                        variant = VittifyButtonVariant.Tonal,
-                                        size = VittifyButtonSize.Medium,
-                                        leadingIcon = Icons.Rounded.Refresh,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = viewModel::retryConnection
-                                    )
-                                }
-
-                                VittifyButton(
-                                    text = if (uiState.isSyncing) "Syncing..." else "Sync Now",
-                                    variant = VittifyButtonVariant.Primary,
-                                    size = VittifyButtonSize.Medium,
-                                    state = if (uiState.isSyncing) VittifyButtonState.Loading else VittifyButtonState.Default,
-                                    leadingIcon = Icons.Rounded.Sync,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        viewModel.showSyncProgressModal()
-                                        if (!uiState.isSyncing) {
-                                            viewModel.triggerSync()
-                                        }
-                                    }
+                                P2pStatRow(
+                                    label = stringResource(R.string.partner_last_synced_label),
+                                    value = lastSyncStr
+                                )
+                                P2pStatRow(
+                                    label = stringResource(R.string.partner_your_device_label),
+                                    value = uiState.myDeviceName
                                 )
                             }
+
+                            VittifyButton(
+                                text = stringResource(
+                                    if (uiState.isSyncing) R.string.partner_syncing else R.string.partner_sync_now
+                                ),
+                                variant = VittifyButtonVariant.Primary,
+                                size = VittifyButtonSize.Medium,
+                                state = if (uiState.isSyncing) VittifyButtonState.Loading else VittifyButtonState.Default,
+                                leadingIcon = Icons.Rounded.Sync,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    viewModel.showSyncProgressModal()
+                                    if (!uiState.isSyncing) {
+                                        viewModel.triggerSync()
+                                    }
+                                }
+                            )
                         }
                     }
                 }
 
-                if (!isPaired) {
-                    item(key = "couple_pair_section_header") {
-                        VittifySectionHeader(title = "Pair with Partner")
-                    }
-
-                    item(key = "couple_pair_options") {
-                        VittifyPlatter(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = shapes.hero,
-                            containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer)
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(spacing.compact)) {
-                                Text(
-                                    text = "Link devices directly to share transactions in real time without cloud storage.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                uiState.clusterId?.let { cluster ->
-                                    VittifyListItem(
-                                        position = ListItemPosition.Single,
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        leading = {
-                                            VittifyCategoryBadge(
-                                                iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Key),
-                                                tone = VittifyBadgeTone.BLUE,
-                                                badgeShape = VittifyBadgeShape.Squircle,
-                                                badgeSize = sizes.categoryBadge,
-                                                iconSize = sizes.iconMd
-                                            )
-                                        },
-                                        headline = {
-                                            Text(
-                                                text = cluster,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        },
-                                        supporting = {
-                                            Text(
-                                                text = "Your Pairing Code",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        },
-                                        trailing = {
-                                            VittifyIconButton(
-                                                icon = Icons.Rounded.ContentCopy,
-                                                contentDescription = "Copy pairing code",
-                                                variant = VittifyIconButtonVariant.Tonal,
-                                                onClick = {
-                                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Pairing Code", cluster))
-                                                    coroutineScope.launch {
-                                                        snackbarHostState.showSnackbar("Code copied to clipboard")
-                                                    }
-                                                }
-                                            )
-                                        }
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-                                ) {
-                                    VittifyButton(
-                                        text = "Show QR",
-                                        variant = VittifyButtonVariant.Tonal,
-                                        size = VittifyButtonSize.Medium,
-                                        leadingIcon = Icons.Rounded.QrCode2,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (!permissionsGranted) {
-                                                permissionLauncher.launch(requiredP2pPermissions().toTypedArray())
-                                            }
-                                            viewModel.showQrCodeDialog()
-                                        }
-                                    )
-                                    VittifyButton(
-                                        text = "Scan QR",
-                                        variant = VittifyButtonVariant.Tonal,
-                                        size = VittifyButtonSize.Medium,
-                                        leadingIcon = Icons.Rounded.QrCodeScanner,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = {
-                                            if (!permissionsGranted) {
-                                                permissionLauncher.launch(requiredP2pPermissions().toTypedArray())
-                                            }
-                                            viewModel.scanQrCode(context)
-                                        }
-                                    )
-                                }
-
-                                VittifyButton(
-                                    text = "Enter Partner's Code",
-                                    variant = VittifyButtonVariant.Primary,
-                                    size = VittifyButtonSize.Large,
-                                    leadingIcon = Icons.Rounded.Key,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = viewModel::showPairCodeDialog
-                                )
-                            }
-                        }
-                    }
+                item(key = "couple_device_name_paired") {
+                    DeviceNameRow(
+                        deviceName = uiState.myDeviceName,
+                        onEditClick = viewModel::openDeviceRenameDialog
+                    )
                 }
 
                 item(key = "couple_background_sync_header") {
-                    VittifySectionHeader(title = "Background Sync")
+                    VittifySectionHeader(title = stringResource(R.string.partner_autosync_section))
                 }
 
                 item(key = "couple_background_sync_switch") {
-                    val (utcStr, localStr) = remember(uiState.isHourlySyncEnabled) {
-                        formatNextUtcHourWindow()
+                    val localNextTime = remember(uiState.isHourlySyncEnabled) {
+                        formatNextHourlySyncLocalTime()
                     }
                     val subtitleText = if (uiState.isHourlySyncEnabled) {
-                        "Next window at $utcStr ($localStr local). Both devices attempt connection for 5 minutes."
+                        stringResource(R.string.partner_hourly_sync_on_subtitle, localNextTime)
                     } else {
-                        "Sync with partner every hour even when the app is closed. Both devices align to UTC hour and try for 5 minutes."
+                        stringResource(R.string.partner_hourly_sync_off_subtitle)
                     }
 
                     VittifyPreferenceSwitch(
-                        title = "Hourly Background Sync (UTC)",
+                        title = stringResource(R.string.partner_hourly_sync_title),
                         subtitle = subtitleText,
                         checked = uiState.isHourlySyncEnabled,
                         onCheckedChange = viewModel::toggleHourlySync,
@@ -494,14 +485,14 @@ fun CoupleTrackerScreen(
                 }
 
                 item(key = "couple_my_privacy_header") {
-                    VittifySectionHeader(title = "My Sharing & Privacy")
+                    VittifySectionHeader(title = stringResource(R.string.partner_what_you_share_section))
                 }
 
                 item(key = "couple_my_privacy_group") {
                     Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
                         VittifyPreferenceSwitch(
-                            title = "Share my data with partner",
-                            subtitle = "Allow partner to receive transactions and budgets",
+                            title = stringResource(R.string.partner_share_entries_title),
+                            subtitle = stringResource(R.string.partner_share_entries_subtitle),
                             checked = uiState.shareMyData,
                             onCheckedChange = viewModel::setShareMyData,
                             iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Share),
@@ -509,8 +500,8 @@ fun CoupleTrackerScreen(
                             position = ListItemPosition.Top
                         )
                         VittifyPreferenceSwitch(
-                            title = "Partner can edit my data",
-                            subtitle = "Allow partner to edit transactions you created",
+                            title = stringResource(R.string.partner_allow_edit_title),
+                            subtitle = stringResource(R.string.partner_allow_edit_subtitle),
                             checked = uiState.partnerCanEditMyData,
                             onCheckedChange = viewModel::setPartnerCanEditMyData,
                             iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Edit),
@@ -518,8 +509,8 @@ fun CoupleTrackerScreen(
                             position = ListItemPosition.Middle
                         )
                         VittifyPreferenceSwitch(
-                            title = "Partner can delete my data",
-                            subtitle = "Allow partner to delete transactions you created",
+                            title = stringResource(R.string.partner_allow_delete_title),
+                            subtitle = stringResource(R.string.partner_allow_delete_subtitle),
                             checked = uiState.partnerCanDeleteMyData,
                             onCheckedChange = viewModel::setPartnerCanDeleteMyData,
                             iconSpec = VittifyIconSpec.Vector(Icons.Rounded.DeleteSweep),
@@ -527,8 +518,8 @@ fun CoupleTrackerScreen(
                             position = ListItemPosition.Middle
                         )
                         VittifyPreferenceSwitch(
-                            title = "Partner can see my bank balances",
-                            subtitle = "Share real-time account balances and card limits",
+                            title = stringResource(R.string.partner_show_balances_title),
+                            subtitle = stringResource(R.string.partner_show_balances_subtitle),
                             checked = uiState.partnerCanSeeMyBalances,
                             onCheckedChange = viewModel::setPartnerCanSeeMyBalances,
                             iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Visibility),
@@ -539,88 +530,135 @@ fun CoupleTrackerScreen(
                 }
 
                 item(key = "couple_partner_perms_header") {
-                    VittifySectionHeader(title = "Partner's Permissions")
+                    VittifySectionHeader(
+                        title = stringResource(R.string.partner_what_partner_shares_section, effectivePartnerName)
+                    )
                 }
 
                 item(key = "couple_partner_perms_content") {
-                    if (isPaired) {
-                        Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
-                            PartnerPermissionStatusRow(
-                                title = "Partner shares data",
-                                allowed = uiState.partnerAllowsShareData,
-                                position = ListItemPosition.Top
-                            )
-                            PartnerPermissionStatusRow(
-                                title = "You can edit partner's data",
-                                allowed = uiState.partnerAllowsEditData,
-                                position = ListItemPosition.Middle
-                            )
-                            PartnerPermissionStatusRow(
-                                title = "You can delete partner's data",
-                                allowed = uiState.partnerAllowsDeleteData,
-                                position = ListItemPosition.Middle
-                            )
-                            PartnerPermissionStatusRow(
-                                title = "You can see partner's balances",
-                                allowed = uiState.partnerAllowsSeeBalances,
-                                position = ListItemPosition.Bottom
-                            )
-                        }
-                    } else {
-                        VittifyPlatter(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = shapes.hero
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = spacing.tight),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Partner permissions will be visible here once paired.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
+                        PartnerPermissionStatusRow(
+                            title = stringResource(R.string.partner_share_entries_title),
+                            allowed = uiState.partnerAllowsShareData,
+                            allowedLabel = stringResource(R.string.partner_perm_shared),
+                            position = ListItemPosition.Top
+                        )
+                        PartnerPermissionStatusRow(
+                            title = stringResource(R.string.partner_perm_edit_theirs),
+                            allowed = uiState.partnerAllowsEditData,
+                            allowedLabel = stringResource(R.string.partner_perm_allowed),
+                            position = ListItemPosition.Middle
+                        )
+                        PartnerPermissionStatusRow(
+                            title = stringResource(R.string.partner_perm_delete_theirs),
+                            allowed = uiState.partnerAllowsDeleteData,
+                            allowedLabel = stringResource(R.string.partner_perm_allowed),
+                            position = ListItemPosition.Middle
+                        )
+                        PartnerPermissionStatusRow(
+                            title = stringResource(R.string.partner_show_balances_title),
+                            allowed = uiState.partnerAllowsSeeBalances,
+                            allowedLabel = stringResource(R.string.partner_perm_shared),
+                            position = ListItemPosition.Bottom
+                        )
                     }
+                }
+
+                item(key = "couple_unpair_action_bottom") {
+                    VittifyButton(
+                        text = stringResource(R.string.partner_unpair_action),
+                        variant = VittifyButtonVariant.Destructive,
+                        size = VittifyButtonSize.Large,
+                        leadingIcon = Icons.Rounded.LinkOff,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = viewModel::showUnpairDialog
+                    )
                 }
             }
         }
     }
 
-    if (uiState.showQrDialog) {
-        P2pQrCodeDialog(
-            title = "Pair with Partner",
-            subtitle = "Have your partner scan this QR code from Partner Sync",
-            helperHint = "On Partner's device, tap Scan QR or enter the code below.",
-            qrBitmap = uiState.qrBitmap,
-            clusterId = uiState.clusterId,
-            codePrefix = "Code",
-            onDismiss = viewModel::dismissQrCodeDialog
+    if (showTopBar) {
+        VittifyScreenScaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            scrollBehavior = scrollBehavior,
+            topBar = {
+                VittifyTopAppBar(
+                    mode = VittifyTopBarMode.Standard(
+                        title = stringResource(R.string.couple_tracker),
+                        showBackButton = true,
+                        onBackClick = onNavigateBack,
+                        actions = if (uiState.isPaired) {
+                            {
+                                Box {
+                                    VittifyIconButton(
+                                        icon = Icons.Rounded.MoreVert,
+                                        contentDescription = stringResource(R.string.partner_more_options_cd),
+                                        variant = VittifyIconButtonVariant.Tonal,
+                                        onClick = { showOverflowMenu = true }
+                                    )
+                                    VittifyDropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        VittifyDropdownMenuList(
+                                            actions = persistentListOf(
+                                                VittifyMenuAction(
+                                                    text = unpairActionText,
+                                                    icon = Icons.Rounded.LinkOff,
+                                                    isDestructive = true,
+                                                    onClick = viewModel::showUnpairDialog
+                                                )
+                                            ),
+                                            onDismiss = { showOverflowMenu = false }
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                    ),
+                    scrollBehavior = scrollBehavior
+                )
+            },
+            snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
+            bodyList(innerPadding)
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            bodyList(PaddingValues())
+            VittifySnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+
+    if (uiState.showDeviceRenameDialog) {
+        DeviceRenameDialog(
+            name = uiState.deviceNameInput,
+            onNameChange = viewModel::updateDeviceNameInput,
+            onSave = viewModel::saveDeviceName,
+            onDismiss = viewModel::dismissDeviceRenameDialog
         )
     }
 
-    if (uiState.showPairCodeDialog) {
-        P2pPairCodeDialog(
-            title = "Enter Partner's Code",
-            prompt = "Enter the pairing code displayed on your partner's screen:",
-            placeholder = "e.g. vittify-a8f3b2",
-            confirmLabel = "Pair",
-            code = uiState.pairingCodeInput,
-            onCodeChange = viewModel::updatePairingCodeInput,
-            onConfirm = { viewModel.applyPairingInput(uiState.pairingCodeInput) },
-            onDismiss = viewModel::dismissPairCodeDialog
+    uiState.incomingPairRequest?.let { request ->
+        PairApprovalDialog(
+            request = request,
+            onAccept = { viewModel.acceptIncomingPair(request.endpointId) },
+            onDecline = { viewModel.rejectIncomingPair(request.endpointId) }
         )
     }
 
     if (uiState.showUnpairDialog) {
         VittifyConfirmDialog(
-            title = "Unpair Partner?",
-            message = "Syncing between your devices will stop. Partner data will be removed from this device and your view will return to your personal profile.",
-            confirmLabel = "Unpair",
+            title = stringResource(R.string.partner_unpair_dialog_title, effectivePartnerName),
+            message = stringResource(R.string.partner_unpair_dialog_message, effectivePartnerName),
+            confirmLabel = stringResource(R.string.partner_unpair_confirm),
+            dismissLabel = stringResource(R.string.partner_unpair_keep),
             tone = VittifyDialogTone.Destructive,
             icon = Icons.Rounded.LinkOff,
             onConfirm = viewModel::confirmUnpair,
@@ -641,6 +679,7 @@ fun CoupleTrackerScreen(
 private fun PartnerPermissionStatusRow(
     title: String,
     allowed: Boolean,
+    allowedLabel: String,
     position: ListItemPosition
 ) {
     val sizes = VittifyTheme.sizes
@@ -668,9 +707,9 @@ private fun PartnerPermissionStatusRow(
         },
         trailing = {
             VittifyChip(
-                label = if (allowed) "Allowed" else "Restricted",
+                label = if (allowed) allowedLabel else stringResource(R.string.partner_perm_off),
                 variant = VittifyChipVariant.StatusTag,
-                accentColor = if (allowed) semanticColors.success else MaterialTheme.colorScheme.error,
+                accentColor = if (allowed) semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                 compact = true
             )
         }
@@ -689,13 +728,13 @@ private fun SyncProgressModal(
     val semanticColors = VittifyTheme.colors
 
     val title = when (progressState.phase) {
-        SyncProgressPhase.IDLE -> "Syncing"
-        SyncProgressPhase.CONNECTING -> "Connecting"
-        SyncProgressPhase.PREPARING -> "Preparing Data"
-        SyncProgressPhase.SENDING -> "Sending to Partner"
-        SyncProgressPhase.RECEIVING -> "Receiving from Partner"
-        SyncProgressPhase.COMPLETED -> "Sync Complete"
-        SyncProgressPhase.ERROR -> "Sync Interrupted"
+        SyncProgressPhase.IDLE -> stringResource(R.string.partner_sync_phase_idle)
+        SyncProgressPhase.CONNECTING -> stringResource(R.string.partner_sync_phase_connecting)
+        SyncProgressPhase.PREPARING -> stringResource(R.string.partner_sync_phase_preparing)
+        SyncProgressPhase.SENDING -> stringResource(R.string.partner_sync_phase_sending)
+        SyncProgressPhase.RECEIVING -> stringResource(R.string.partner_sync_phase_receiving)
+        SyncProgressPhase.COMPLETED -> stringResource(R.string.partner_sync_phase_completed)
+        SyncProgressPhase.ERROR -> stringResource(R.string.partner_sync_phase_error)
     }
 
     val dialogTone = when (progressState.phase) {
@@ -704,16 +743,16 @@ private fun SyncProgressModal(
     }
 
     val confirmLabel = when (progressState.phase) {
-        SyncProgressPhase.COMPLETED -> "Done"
-        SyncProgressPhase.ERROR -> "Dismiss"
-        else -> "Minimize"
+        SyncProgressPhase.COMPLETED -> stringResource(R.string.done)
+        SyncProgressPhase.ERROR -> stringResource(R.string.partner_sync_dismiss)
+        else -> stringResource(R.string.partner_sync_minimize)
     }
 
     val dismissLabel = if (
         progressState.phase != SyncProgressPhase.COMPLETED &&
         progressState.phase != SyncProgressPhase.ERROR
     ) {
-        "Cancel Sync"
+        stringResource(R.string.cancel)
     } else {
         ""
     }
@@ -796,16 +835,16 @@ private fun SyncProgressModal(
                         horizontalArrangement = Arrangement.SpaceAround
                     ) {
                         Text(
-                            text = "Sent: ${progressState.sentCount}",
+                            text = stringResource(R.string.partner_sync_sent_count, progressState.sentCount),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Received: ${progressState.receivedCount}",
+                            text = stringResource(R.string.partner_sync_received_count, progressState.receivedCount),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = semanticColors.success
                         )
                     }
                 }

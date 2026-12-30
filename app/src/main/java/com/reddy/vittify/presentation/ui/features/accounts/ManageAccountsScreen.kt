@@ -410,18 +410,38 @@ fun ManageAccountsScreen(
     accountForActions?.let { target ->
         val isHidden = manageAccountsViewModel.isAccountHidden(target.bankName, target.accountLast4, target.id)
         val isPrimary = manageAccountsViewModel.isMainAccount(target)
+        val isPartner = com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(
+            target.ownerId,
+            uiState.myDeviceId,
+            uiState.partnerDeviceId
+        )
+        val canEditTarget = com.reddy.vittify.data.sync.model.canEditOwnerRecord(
+            target.ownerId,
+            uiState.myDeviceId,
+            uiState.partnerDeviceId,
+            uiState.canEditPartnerData
+        )
+        val canDeleteTarget = com.reddy.vittify.data.sync.model.canDeleteOwnerRecord(
+            target.ownerId,
+            uiState.myDeviceId,
+            uiState.partnerDeviceId,
+            uiState.canDeletePartnerData
+        )
         AccountActionsBottomSheet(
             account = target,
             isHidden = isHidden,
             isPrimary = isPrimary,
+            isPartnerAccount = isPartner,
+            canEdit = canEditTarget,
+            canDelete = canDeleteTarget,
             onDismiss = { accountForActions = null },
-            onSettleBill = if (target.isCreditCard) { { cardToSettle = target } } else null,
+            onSettleBill = if (target.isCreditCard && !isPartner) { { cardToSettle = target } } else null,
             onUpdateBalance = { balanceUpdateTarget = target },
             onEditAccount = { accountToEdit = target },
             onMergeAccount = { accountForMerge = target },
             onViewHistory = {
                 historyAccount = target.bankName to target.accountLast4
-                manageAccountsViewModel.loadBalanceHistory(target.bankName, target.accountLast4)
+                manageAccountsViewModel.loadBalanceHistory(target.bankName, target.accountLast4, target.ownerId)
             },
             onAuditBalance = { onNavigateToAccountAudit(target.bankName, target.accountLast4, target.id) },
             onToggleVisibility = { manageAccountsViewModel.toggleAccountVisibility(target.bankName, target.accountLast4, target.id) },
@@ -445,13 +465,15 @@ fun ManageAccountsScreen(
                             target.bankName,
                             target.accountLast4,
                             newBalance,
-                            target.creditLimit ?: BigDecimal.ZERO
+                            target.creditLimit ?: BigDecimal.ZERO,
+                            accountId = target.id
                         )
                     } else {
                         manageAccountsViewModel.updateAccountBalance(
                             target.bankName,
                             target.accountLast4,
-                            newBalance
+                            newBalance,
+                            accountId = target.id
                         )
                     }
                 }
@@ -461,7 +483,15 @@ fun ManageAccountsScreen(
     }
 
     cardToSettle?.let { card ->
-        val sourceAccounts = remember(uiState.accounts) { uiState.accounts.filter { !it.isCreditCard } }
+        val sourceAccounts = remember(uiState.accounts, uiState.myDeviceId, uiState.partnerDeviceId) {
+            uiState.accounts.filter {
+                !it.isCreditCard && !com.reddy.vittify.data.sync.model.isPartnerOwnerRecord(
+                    it.ownerId,
+                    uiState.myDeviceId,
+                    uiState.partnerDeviceId
+                )
+            }
+        }
         VittifyModalBottomSheet(
             onDismissRequest = { cardToSettle = null },
             title = "Settle Credit Card Bill"
@@ -507,7 +537,7 @@ fun ManageAccountsScreen(
             dismissLabel = stringResource(R.string.cancel),
             tone = VittifyDialogTone.Destructive,
             onConfirm = {
-                manageAccountsViewModel.deleteAccount(target.bankName, target.accountLast4)
+                manageAccountsViewModel.deleteAccount(target.bankName, target.accountLast4, accountId = target.id)
                 accountToDelete = null
             },
             onDismiss = { accountToDelete = null }
@@ -555,7 +585,8 @@ fun ManageAccountsScreen(
                         newIconName = iconName,
                         newColorHex = color,
                         newCurrency = currency,
-                        newCustomId = customId
+                        newCustomId = customId,
+                        accountId = editing.id
                     )
                     accountToEdit = null
                 }
@@ -898,6 +929,9 @@ private fun AccountActionsBottomSheet(
     account: AccountBalanceEntity,
     isHidden: Boolean,
     isPrimary: Boolean,
+    isPartnerAccount: Boolean = false,
+    canEdit: Boolean = true,
+    canDelete: Boolean = true,
     onDismiss: () -> Unit,
     onSettleBill: (() -> Unit)?,
     onUpdateBalance: () -> Unit,
@@ -914,11 +948,14 @@ private fun AccountActionsBottomSheet(
         account.id,
         isHidden,
         isPrimary,
+        isPartnerAccount,
+        canEdit,
+        canDelete,
         onSettleBill != null,
         deleteLabel
     ) {
         buildList {
-            if (onSettleBill != null) {
+            if (onSettleBill != null && canEdit) {
                 add(
                     VittifyMenuAction(
                         text = "Settle Bill",
@@ -928,30 +965,34 @@ private fun AccountActionsBottomSheet(
                     )
                 )
             }
-            add(
-                VittifyMenuAction(
-                    text = "Update Balance",
-                    icon = Icons.Rounded.AccountBalanceWallet,
-                    trailingIcon = Icons.Rounded.ChevronRight,
-                    onClick = onUpdateBalance
+            if (canEdit) {
+                add(
+                    VittifyMenuAction(
+                        text = "Update Balance",
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        trailingIcon = Icons.Rounded.ChevronRight,
+                        onClick = onUpdateBalance
+                    )
                 )
-            )
-            add(
-                VittifyMenuAction(
-                    text = "Edit Details",
-                    icon = Icons.Rounded.Edit,
-                    trailingIcon = Icons.Rounded.ChevronRight,
-                    onClick = onEditAccount
+                add(
+                    VittifyMenuAction(
+                        text = "Edit Details",
+                        icon = Icons.Rounded.Edit,
+                        trailingIcon = Icons.Rounded.ChevronRight,
+                        onClick = onEditAccount
+                    )
                 )
-            )
-            add(
-                VittifyMenuAction(
-                    text = "Merge Account",
-                    icon = Icons.AutoMirrored.Rounded.CallMerge,
-                    trailingIcon = Icons.Rounded.ChevronRight,
-                    onClick = onMergeAccount
-                )
-            )
+                if (!isPartnerAccount) {
+                    add(
+                        VittifyMenuAction(
+                            text = "Merge Account",
+                            icon = Icons.AutoMirrored.Rounded.CallMerge,
+                            trailingIcon = Icons.Rounded.ChevronRight,
+                            onClick = onMergeAccount
+                        )
+                    )
+                }
+            }
             add(
                 VittifyMenuAction(
                     text = "History",
@@ -976,7 +1017,7 @@ private fun AccountActionsBottomSheet(
                     onClick = onToggleVisibility
                 )
             )
-            if (!isPrimary) {
+            if (!isPrimary && !isPartnerAccount) {
                 add(
                     VittifyMenuAction(
                         text = "Set as Primary",
@@ -986,15 +1027,17 @@ private fun AccountActionsBottomSheet(
                     )
                 )
             }
-            add(
-                VittifyMenuAction(
-                    text = deleteLabel,
-                    icon = Icons.Rounded.DeleteOutline,
-                    trailingIcon = Icons.Rounded.ChevronRight,
-                    isDestructive = true,
-                    onClick = onDeleteAccount
+            if (canDelete) {
+                add(
+                    VittifyMenuAction(
+                        text = deleteLabel,
+                        icon = Icons.Rounded.DeleteOutline,
+                        trailingIcon = Icons.Rounded.ChevronRight,
+                        isDestructive = true,
+                        onClick = onDeleteAccount
+                    )
                 )
-            )
+            }
         }.toImmutableList()
     }
 

@@ -52,6 +52,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.reddy.vittify.R
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
+import com.reddy.vittify.data.database.entity.TagEntity
+import com.reddy.vittify.data.database.entity.TagType
 import com.reddy.vittify.domain.model.rule.ActionType
 import com.reddy.vittify.domain.model.rule.ConditionOperator
 import com.reddy.vittify.domain.model.rule.LogicalOperator
@@ -122,6 +124,7 @@ fun CreateRuleScreen(
     val categories by rulesViewModel.categories.collectAsStateWithLifecycle()
     val allSubcategories by rulesViewModel.allSubcategories.collectAsStateWithLifecycle()
     val accounts by rulesViewModel.accounts.collectAsStateWithLifecycle()
+    val allTags by rulesViewModel.allTags.collectAsStateWithLifecycle()
 
     var ruleName by remember { mutableStateOf(existingRule?.name ?: "") }
     var description by remember { mutableStateOf(existingRule?.description ?: "") }
@@ -339,6 +342,7 @@ fun CreateRuleScreen(
                     actionField = actionField,
                     actionValue = actionValue,
                     accounts = accounts,
+                    allTags = allTags,
                     onActionTypeChange = { nextType ->
                         actionType = nextType
                         if (nextType == ActionType.BLOCK) actionValue = ""
@@ -346,6 +350,14 @@ fun CreateRuleScreen(
                     onActionFieldChange = { nextField ->
                         actionField = nextField
                         actionValue = ""
+                        actionType = when {
+                            actionType == ActionType.BLOCK -> ActionType.BLOCK
+                            nextField == TransactionField.TAG || nextField == TransactionField.PERSON -> {
+                                if (actionType == ActionType.REMOVE_TAG) ActionType.REMOVE_TAG else ActionType.ADD_TAG
+                            }
+                            actionType == ActionType.ADD_TAG || actionType == ActionType.REMOVE_TAG -> ActionType.SET
+                            else -> actionType
+                        }
                     },
                     onActionValueChange = { actionValue = it },
                     onOpenCategorySheet = { showCategorySheet = true }
@@ -505,6 +517,11 @@ private fun LiveRuleSentenceCard(
     val thenSummary = remember(actionType, actionField, actionValue, accounts) {
         if (actionType == ActionType.BLOCK) {
             "ignore and block the SMS"
+        } else if (actionType == ActionType.ADD_TAG || actionType == ActionType.REMOVE_TAG) {
+            val verb = if (actionType == ActionType.ADD_TAG) "add" else "remove"
+            val fieldLabel = actionField.humanLabel().lowercase()
+            val valText = if (actionValue.isBlank()) "…" else "\"$actionValue\""
+            "$verb $fieldLabel $valText"
         } else {
             val verb = when (actionType) {
                 ActionType.APPEND -> "append to"
@@ -907,6 +924,7 @@ private fun ActionSection(
     actionField: TransactionField,
     actionValue: String,
     accounts: ImmutableList<AccountBalanceEntity>,
+    allTags: ImmutableList<TagEntity>,
     onActionTypeChange: (ActionType) -> Unit,
     onActionFieldChange: (TransactionField) -> Unit,
     onActionValueChange: (String) -> Unit,
@@ -932,12 +950,21 @@ private fun ActionSection(
         )
     }
 
+    val tagModes = remember {
+        listOf(
+            ActionType.ADD_TAG to "Add",
+            ActionType.REMOVE_TAG to "Remove"
+        )
+    }
+
     val actionFieldOptions = listOf(
         TransactionField.CATEGORY to stringResource(R.string.action_set_category),
         TransactionField.SUBCATEGORY to stringResource(R.string.action_set_subcategory),
         TransactionField.MERCHANT to stringResource(R.string.action_set_merchant),
         TransactionField.TYPE to stringResource(R.string.action_set_type),
-        TransactionField.ACCOUNT to stringResource(R.string.account)
+        TransactionField.ACCOUNT to stringResource(R.string.account),
+        TransactionField.TAG to "Tag / Event",
+        TransactionField.PERSON to "Person"
     )
 
     VittifyPlatter {
@@ -1015,7 +1042,56 @@ private fun ActionSection(
                         }
                     }
 
+                    if (actionField == TransactionField.TAG || actionField == TransactionField.PERSON) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalArrangement = Arrangement.spacedBy(spacing.tight)
+                        ) {
+                            tagModes.forEach { (type, label) ->
+                                VittifyChip(
+                                    label = label,
+                                    selected = actionType == type,
+                                    variant = VittifyChipVariant.Filter,
+                                    compact = true,
+                                    onClick = { onActionTypeChange(type) }
+                                )
+                            }
+                        }
+                    }
+
                     when (actionField) {
+                        TransactionField.TAG, TransactionField.PERSON -> {
+                            val targetType = if (actionField == TransactionField.PERSON) TagType.PERSON else TagType.TAG
+                            val suggestions = remember(allTags, targetType) {
+                                allTags.filter { it.type == targetType && !it.isArchived }
+                            }
+                            if (suggestions.isNotEmpty()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                                    verticalArrangement = Arrangement.spacedBy(spacing.tight),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    suggestions.forEach { tag ->
+                                        VittifyChip(
+                                            label = tag.name,
+                                            selected = actionValue.equals(tag.name, ignoreCase = true),
+                                            variant = VittifyChipVariant.Filter,
+                                            compact = true,
+                                            onClick = { onActionValueChange(tag.name) }
+                                        )
+                                    }
+                                }
+                            }
+                            VittifyTextField(
+                                value = actionValue,
+                                onValueChange = onActionValueChange,
+                                label = if (targetType == TagType.PERSON) "Person name" else "Tag name",
+                                placeholder = if (targetType == TagType.PERSON) "e.g., Mom" else "e.g., Trips",
+                                isRequired = true,
+                                singleLine = true
+                            )
+                        }
+
                         TransactionField.CATEGORY -> {
                             VittifyPickerField(
                                 label = stringResource(R.string.field_category),
@@ -1140,6 +1216,8 @@ private fun TransactionField.humanLabel(): String = when (this) {
     TransactionField.BANK_NAME -> "Bank"
     TransactionField.ACCOUNT -> "Account"
     TransactionField.NARRATION -> "Narration"
+    TransactionField.TAG -> "Tag"
+    TransactionField.PERSON -> "Person"
 }
 
 private fun ConditionOperator.humanLabel(field: TransactionField): String = when (this) {

@@ -68,6 +68,7 @@ fun TransactionEntity.sanitize(): TransactionEntity {
         balanceAfter = balanceAfter,
         uuid = uuid ?: "",
         isRecurring = isRecurring,
+        subscriptionId = subscriptionId,
         isDeleted = isDeleted,
         createdAt = createdAt ?: LocalDateTime.now(),
         updatedAt = updatedAt ?: LocalDateTime.now(),
@@ -93,6 +94,7 @@ fun CardEntity.sanitize(): CardEntity {
         cardLast4 = cardLast4 ?: "",
         cardType = cardType ?: CardType.DEBIT,
         bankName = bankName ?: "",
+        accountId = accountId,
         accountLast4 = accountLast4,
         nickname = nickname,
         isActive = isActive,
@@ -148,7 +150,54 @@ fun BudgetEntity.sanitize(): BudgetEntity {
         accountIds = accountIds ?: emptyList(),
         color = color ?: "#4CAF50",
         isSample = isSample,
-        ownerId = ownerId ?: ""
+        ownerId = ownerId ?: "",
+        scopeMode = scopeMode ?: BudgetScopeMode.ALL,
+        netReimbursements = netReimbursements
+    )
+}
+
+fun TagEntity.sanitize(): TagEntity {
+    val cleanName = (name ?: "").trim()
+    val cleanType = type ?: TagType.TAG
+    return TagEntity(
+        id = id,
+        name = cleanName,
+        normalizedName = (normalizedName ?: "").ifBlank { TagEntity.normalize(cleanName) },
+        type = cleanType,
+        color = color ?: "#4CAF50",
+        iconName = iconName ?: "",
+        isArchived = isArchived,
+        ownerId = ownerId ?: "",
+        createdAt = createdAt ?: LocalDateTime.now(),
+        updatedAt = updatedAt ?: LocalDateTime.now()
+    )
+}
+
+fun BudgetScopeCategoryEntity.sanitize(): BudgetScopeCategoryEntity {
+    return BudgetScopeCategoryEntity(
+        id = id,
+        budgetId = budgetId,
+        categoryName = (categoryName ?: "").trim(),
+        subcategoryName = (subcategoryName ?: "").trim()
+    )
+}
+
+fun PersonLedgerEntryEntity.sanitize(): PersonLedgerEntryEntity {
+    return PersonLedgerEntryEntity(
+        id = id,
+        uuid = (uuid ?: "").ifBlank { java.util.UUID.randomUUID().toString() },
+        personTagId = personTagId,
+        transactionId = transactionId,
+        transactionItemId = transactionItemId,
+        direction = direction ?: LedgerDirection.LENT,
+        amount = (amount ?: BigDecimal.ZERO).abs(),
+        currency = currency ?: "INR",
+        settledEntryId = settledEntryId,
+        note = note,
+        dateTime = dateTime ?: LocalDateTime.now(),
+        ownerId = ownerId ?: "",
+        createdAt = createdAt ?: LocalDateTime.now(),
+        updatedAt = updatedAt ?: LocalDateTime.now()
     )
 }
 

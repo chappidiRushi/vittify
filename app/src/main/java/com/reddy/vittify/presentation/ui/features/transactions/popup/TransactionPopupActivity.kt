@@ -194,9 +194,14 @@ private fun TransactionPopupScreen(
     val availableAccounts by viewModel.availableAccounts.collectAsStateWithLifecycle()
     val selectedAccount by viewModel.selectedAccount.collectAsStateWithLifecycle()
     val targetAccount by viewModel.targetAccount.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
+    val peopleOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON } }
+    val eventTagOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG } }
 
     var activeSubSheet by remember { mutableStateOf<PopupSubSheet?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
+    var showPeopleSheet by remember { mutableStateOf(false) }
+    var showTagsSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.shouldClose) {
         if (uiState.shouldClose) {
@@ -422,6 +427,29 @@ private fun TransactionPopupScreen(
                     )
                 )
 
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+                    allTags = peopleOptions,
+                    selectedIds = uiState.selectedPeopleIds,
+                    compact = true,
+                    onClick = { showPeopleSheet = true }
+                )
+
+                com.reddy.vittify.presentation.ui.features.tags.TagFieldPickerRow(
+                    type = com.reddy.vittify.data.database.entity.TagType.TAG,
+                    allTags = eventTagOptions,
+                    selectedIds = uiState.selectedEventTagIds,
+                    compact = true,
+                    onClick = { showTagsSheet = true }
+                )
+
+                if (uiState.selectedPeopleIds.isNotEmpty()) {
+                    com.reddy.vittify.presentation.ui.features.tags.DebtTrackingModePicker(
+                        selectedMode = uiState.debtTrackingMode,
+                        onModeChange = viewModel::updateDebtTrackingMode
+                    )
+                }
+
                 val smsBody = original.smsBody?.takeIf { it.isNotBlank() }
                 if (smsBody != null) {
                     RawSmsPreviewSection(
@@ -464,6 +492,32 @@ private fun TransactionPopupScreen(
             activeSubSheet = null
         }
     )
+
+    if (showPeopleSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            options = peopleOptions,
+            selectedIds = uiState.selectedPeopleIds,
+            onApply = viewModel::updatePeople,
+            onQuickCreate = { name, cb ->
+                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.PERSON, cb)
+            },
+            onDismiss = { showPeopleSheet = false }
+        )
+    }
+
+    if (showTagsSheet) {
+        com.reddy.vittify.presentation.ui.features.tags.TagMultiSelectBottomSheet(
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            options = eventTagOptions,
+            selectedIds = uiState.selectedEventTagIds,
+            onApply = viewModel::updateEventTags,
+            onQuickCreate = { name, cb ->
+                viewModel.quickCreateTag(name, com.reddy.vittify.data.database.entity.TagType.TAG, cb)
+            },
+            onDismiss = { showTagsSheet = false }
+        )
+    }
 
     if (showDiscardDialog) {
         VittifyDialog(

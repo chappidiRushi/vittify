@@ -1,6 +1,7 @@
 package com.reddy.vittify.presentation.ui.features.categories
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -91,6 +93,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun CategoriesScreen(
     onNavigateBack: () -> Unit,
+    showTopBar: Boolean = true,
     categoriesViewModel: CategoriesViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -136,29 +139,7 @@ fun CategoriesScreen(
         }
     }
 
-    VittifyScreenScaffold(
-        scrollBehavior = scrollBehavior,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        topBar = {
-            VittifyTopAppBar(
-                scrollBehavior = scrollBehavior,
-                mode = VittifyTopBarMode.CollapsingLarge(
-                    title = stringResource(R.string.categories),
-                    onBackClick = onNavigateBack
-                )
-            )
-        },
-        floatingActionButton = {
-            VittifyFab(
-                onClick = { categoriesViewModel.showAddDialog(selectedTab) },
-                icon = Icons.Rounded.Add,
-                label = stringResource(R.string.add_category),
-                contentDescription = stringResource(R.string.add_category),
-                expanded = fabExpanded
-            )
-        },
-        snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) }
-    ) { innerPadding ->
+    val bodyContent: @Composable (PaddingValues) -> Unit = { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -263,6 +244,53 @@ fun CategoriesScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showTopBar) {
+        VittifyScreenScaffold(
+            scrollBehavior = scrollBehavior,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            topBar = {
+                VittifyTopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    mode = VittifyTopBarMode.CollapsingLarge(
+                        title = stringResource(R.string.categories),
+                        onBackClick = onNavigateBack
+                    )
+                )
+            },
+            floatingActionButton = {
+                VittifyFab(
+                    onClick = { categoriesViewModel.showAddDialog(selectedTab) },
+                    icon = Icons.Rounded.Add,
+                    label = stringResource(R.string.add_category),
+                    contentDescription = stringResource(R.string.add_category),
+                    expanded = fabExpanded
+                )
+            },
+            snackbarHost = { VittifySnackbarHost(hostState = snackbarHostState) }
+        ) { innerPadding ->
+            bodyContent(innerPadding)
+        }
+    } else {
+        Box(modifier = Modifier.fillMaxSize()) {
+            bodyContent(PaddingValues())
+            VittifyFab(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(spacing.standard),
+                onClick = { categoriesViewModel.showAddDialog(selectedTab) },
+                icon = Icons.Rounded.Add,
+                label = stringResource(R.string.add_category),
+                contentDescription = stringResource(R.string.add_category),
+                expanded = fabExpanded
+            )
+            VittifySnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 

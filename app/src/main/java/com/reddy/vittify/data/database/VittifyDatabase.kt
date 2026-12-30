@@ -23,6 +23,8 @@ import com.reddy.vittify.data.database.dao.RuleDao
 import com.reddy.vittify.data.database.dao.SubcategoryDao
 import com.reddy.vittify.data.database.dao.SubscriptionDao
 import com.reddy.vittify.data.database.dao.BudgetDao
+import com.reddy.vittify.data.database.dao.PersonLedgerDao
+import com.reddy.vittify.data.database.dao.TagDao
 import com.reddy.vittify.data.database.dao.TransactionDao
 import com.reddy.vittify.data.database.dao.TransactionItemDao
 import com.reddy.vittify.data.database.dao.UnrecognizedSmsDao
@@ -33,18 +35,24 @@ import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.BankNotificationEntity
 import com.reddy.vittify.data.database.entity.BudgetCategoryLimitEntity
 import com.reddy.vittify.data.database.entity.BudgetEntity
+import com.reddy.vittify.data.database.entity.BudgetScopeCategoryEntity
+import com.reddy.vittify.data.database.entity.BudgetTagEntity
 import com.reddy.vittify.data.database.entity.CardEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 
 
 import com.reddy.vittify.data.database.entity.ExchangeRateEntity
 import com.reddy.vittify.data.database.entity.MerchantMappingEntity
+import com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity
 import com.reddy.vittify.data.database.entity.RuleApplicationEntity
 import com.reddy.vittify.data.database.entity.RuleEntity
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
+import com.reddy.vittify.data.database.entity.TagEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionItemEntity
+import com.reddy.vittify.data.database.entity.TransactionItemTagEntity
+import com.reddy.vittify.data.database.entity.TransactionTagEntity
 import com.reddy.vittify.data.database.entity.UnrecognizedSmsEntity
 import com.reddy.vittify.data.database.entity.WebhookCursorEntity
 import com.reddy.vittify.data.database.entity.WebhookLogEntity
@@ -83,9 +91,15 @@ import com.reddy.vittify.data.sync.dao.SyncChangeDao
             WebhookCursorEntity::class,
             BankNotificationEntity::class,
             TransactionItemEntity::class,
-            SyncChangeEntity::class
+            SyncChangeEntity::class,
+            TagEntity::class,
+            TransactionTagEntity::class,
+            TransactionItemTagEntity::class,
+            BudgetTagEntity::class,
+            BudgetScopeCategoryEntity::class,
+            PersonLedgerEntryEntity::class
         ],
-    version = 66,
+    version = 69,
     exportSchema = true,
     autoMigrations =
         [
@@ -111,7 +125,8 @@ import com.reddy.vittify.data.sync.dao.SyncChangeDao
             AutoMigration(from = 46, to = 47, spec = Migration46To47::class),
             AutoMigration(from = 47, to = 48),
             AutoMigration(from = 56, to = 57),
-            AutoMigration(from = 57, to = 58, spec = Migration57To58::class)
+            AutoMigration(from = 57, to = 58, spec = Migration57To58::class),
+            AutoMigration(from = 68, to = 69)
         ]
 )
 @TypeConverters(Converters::class)
@@ -134,6 +149,8 @@ abstract class VittifyDatabase : RoomDatabase() {
     abstract fun webhookCursorDao(): WebhookCursorDao
     abstract fun bankNotificationDao(): BankNotificationDao
     abstract fun syncChangeDao(): SyncChangeDao
+    abstract fun tagDao(): TagDao
+    abstract fun personLedgerDao(): PersonLedgerDao
 
     companion object {
         const val DATABASE_NAME = "vittify_database"
@@ -174,7 +191,10 @@ abstract class VittifyDatabase : RoomDatabase() {
             MIGRATION_61_62,
             MIGRATION_62_63,
             MIGRATION_63_64,
-            MIGRATION_64_65
+            MIGRATION_64_65,
+            MIGRATION_65_66,
+            MIGRATION_66_67,
+            MIGRATION_67_68
         )
                             .build()
                     INSTANCE = instance
@@ -1766,6 +1786,131 @@ val MIGRATION_65_66 = object : Migration(65, 66) {
             )
             WHERE `account_last4` IS NOT NULL AND `account_last4` != ''
             """.trimIndent()
+        )
+    }
+}
+
+val MIGRATION_66_67 = object : Migration(66, 67) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `budgets` ADD COLUMN `scope_mode` TEXT NOT NULL DEFAULT 'ALL'")
+        db.execSQL("ALTER TABLE `budgets` ADD COLUMN `net_reimbursements` INTEGER NOT NULL DEFAULT 0")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `tags` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `normalized_name` TEXT NOT NULL,
+                `type` TEXT NOT NULL DEFAULT 'TAG',
+                `color` TEXT NOT NULL DEFAULT '#4CAF50',
+                `icon_name` TEXT NOT NULL DEFAULT '',
+                `is_archived` INTEGER NOT NULL DEFAULT 0,
+                `owner_id` TEXT NOT NULL DEFAULT '',
+                `created_at` TEXT NOT NULL,
+                `updated_at` TEXT NOT NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_tags_owner_id_type_normalized_name` ON `tags` (`owner_id`, `type`, `normalized_name`)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `transaction_tags` (
+                `transaction_id` INTEGER NOT NULL,
+                `tag_id` INTEGER NOT NULL,
+                PRIMARY KEY(`transaction_id`, `tag_id`),
+                FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transaction_tags_tag_id` ON `transaction_tags` (`tag_id`)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `transaction_item_tags` (
+                `transaction_item_id` INTEGER NOT NULL,
+                `tag_id` INTEGER NOT NULL,
+                PRIMARY KEY(`transaction_item_id`, `tag_id`),
+                FOREIGN KEY(`transaction_item_id`) REFERENCES `transaction_items`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_transaction_item_tags_tag_id` ON `transaction_item_tags` (`tag_id`)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `budget_tags` (
+                `budget_id` INTEGER NOT NULL,
+                `tag_id` INTEGER NOT NULL,
+                PRIMARY KEY(`budget_id`, `tag_id`),
+                FOREIGN KEY(`budget_id`) REFERENCES `budgets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_budget_tags_tag_id` ON `budget_tags` (`tag_id`)")
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `budget_scope_categories` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `budget_id` INTEGER NOT NULL,
+                `category_name` TEXT NOT NULL,
+                `subcategory_name` TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY(`budget_id`) REFERENCES `budgets`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_budget_scope_categories_budget_id` ON `budget_scope_categories` (`budget_id`)"
+        )
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_budget_scope_categories_budget_id_category_name_subcategory_name` ON `budget_scope_categories` (`budget_id`, `category_name`, `subcategory_name`)"
+        )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `person_ledger_entries` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `uuid` TEXT NOT NULL DEFAULT '',
+                `person_tag_id` INTEGER NOT NULL,
+                `transaction_id` INTEGER,
+                `transaction_item_id` INTEGER,
+                `direction` TEXT NOT NULL DEFAULT 'LENT',
+                `amount` TEXT NOT NULL,
+                `currency` TEXT NOT NULL DEFAULT 'INR',
+                `settled_entry_id` INTEGER,
+                `note` TEXT,
+                `date_time` TEXT NOT NULL,
+                `owner_id` TEXT NOT NULL DEFAULT '',
+                `created_at` TEXT NOT NULL,
+                `updated_at` TEXT NOT NULL,
+                FOREIGN KEY(`person_tag_id`) REFERENCES `tags`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL,
+                FOREIGN KEY(`transaction_item_id`) REFERENCES `transaction_items`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_person_ledger_entries_uuid` ON `person_ledger_entries` (`uuid`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_ledger_entries_person_tag_id` ON `person_ledger_entries` (`person_tag_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_ledger_entries_transaction_id` ON `person_ledger_entries` (`transaction_id`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_ledger_entries_transaction_item_id` ON `person_ledger_entries` (`transaction_item_id`)")
+    }
+}
+
+val MIGRATION_67_68 = object : Migration(67, 68) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP INDEX IF EXISTS `index_cards_bank_name_card_last4`")
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_cards_owner_id_bank_name_card_last4` ON `cards` (`owner_id`, `bank_name`, `card_last4`)"
+        )
+        db.execSQL("DROP INDEX IF EXISTS `index_account_balances_bank_name_account_last4`")
+        db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_account_balances_owner_id_bank_name_account_last4` ON `account_balances` (`owner_id`, `bank_name`, `account_last4`)"
         )
     }
 }

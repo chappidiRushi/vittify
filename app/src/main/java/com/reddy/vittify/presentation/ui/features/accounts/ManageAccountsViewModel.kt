@@ -31,6 +31,10 @@ import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
 import com.reddy.vittify.data.sync.ViewMode
 import com.reddy.vittify.data.sync.model.filterByViewMode
 import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.canDeleteOwnerRecord
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
 
 data class ManageAccountsUiState(
     val accounts: List<AccountBalanceEntity> = emptyList(),
@@ -48,7 +52,11 @@ data class ManageAccountsUiState(
     val isCoupleTrackingEnabled: Boolean = false,
     val activeViewMode: ViewMode = ViewMode.PERSONAL,
     val partnerName: String? = null,
+    val partnerDeviceId: String? = null,
     val myDeviceId: String = "",
+    val canSeePartnerBalances: Boolean = true,
+    val canEditPartnerData: Boolean = false,
+    val canDeletePartnerData: Boolean = false,
     val isDeletingAccount: Boolean = false
 )
 
@@ -95,9 +103,10 @@ constructor(
 
     private fun initializeDefaultWallet() {
         viewModelScope.launch {
-            val wallet = accountBalanceRepository.getLatestBalance("Cash", "wallet")
+            val wallet = accountBalanceRepository.getLatestBalanceForLocalOwner("Cash", "wallet")
             if (wallet == null) {
                 val baseCurrency = userPreferencesRepository.userPreferences.first().baseCurrency
+                val myDeviceId = p2pPreferences.getDeviceId()
                 accountBalanceRepository.insertBalance(
                     AccountBalanceEntity(
                         bankName = "Cash",
@@ -108,7 +117,8 @@ constructor(
                         iconResId = R.drawable.type_finance_dollar_banknote,
                         iconName = "type_finance_dollar_banknote",
                         color = "#4CAF50",
-                        currency = baseCurrency
+                        currency = baseCurrency,
+                        ownerId = myDeviceId
                     )
                 )
             }
@@ -123,17 +133,29 @@ constructor(
         viewModelScope.launch {
             combine(
                 accountBalanceRepository.getAllLatestBalances(),
-                p2pPreferences.coupleViewState
-            ) { accounts, coupleState ->
+                p2pPreferences.coupleViewState,
+                p2pPreferences.partnerAllowsSeeBalancesFlow,
+                p2pPreferences.partnerAllowsEditDataFlow,
+                p2pPreferences.partnerAllowsDeleteDataFlow
+            ) { accounts, coupleState, partnerAllowsSeeBalances, partnerAllowsEditData, partnerAllowsDeleteData ->
                 val myDeviceId = p2pPreferences.getDeviceId()
-                val filteredAccounts = accounts.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
+                val viewFiltered = accounts.filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
+                val filteredAccounts = if (partnerAllowsSeeBalances) {
+                    viewFiltered
+                } else {
+                    viewFiltered.filterNot { isPartnerOwnerRecord(it.ownerId, myDeviceId, coupleState.partnerDeviceId) }
+                }
                 _uiState.update { currentState ->
                     val newState = currentState.copy(
                         accounts = filteredAccounts,
                         isCoupleTrackingEnabled = coupleState.coupleEnabled,
                         activeViewMode = coupleState.viewMode,
                         partnerName = coupleState.partnerName,
-                        myDeviceId = myDeviceId
+                        partnerDeviceId = coupleState.partnerDeviceId,
+                        myDeviceId = myDeviceId,
+                        canSeePartnerBalances = partnerAllowsSeeBalances,
+                        canEditPartnerData = partnerAllowsEditData,
+                        canDeletePartnerData = partnerAllowsDeleteData
                     )
                     computeDiagnostics(newState)
                 }
@@ -183,19 +205,20 @@ constructor(
     }
 
     private fun computeDiagnostics(state: ManageAccountsUiState): ManageAccountsUiState {
-        val accounts = state.accounts
+        val myDeviceId = state.myDeviceId.ifBlank { p2pPreferences.getDeviceId() }
+        val partnerId = state.partnerDeviceId
+        val localAccounts = state.accounts.filter { isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
         val hidden = state.hiddenAccounts
 
-        // 1. Detect duplicate accounts by bank + last4 (excluding wallets),
-        // so two different banks sharing the same last 4 digits are not flagged as duplicates.
-        val duplicates = accounts
+        // 1. Detect duplicate accounts within local owner by bank + last4 (excluding wallets),
+        // so partner's matching bank/last4 or two different banks are never flagged as duplicates.
+        val duplicates = localAccounts
             .filter { !it.isWallet && !it.accountLast4.equals("wallet", ignoreCase = true) }
             .groupBy { "${it.bankName.trim().lowercase()}|${it.accountLast4.trim().lowercase()}" }
             .filter { (key, list) -> key.isNotBlank() && list.size > 1 }
 
-        // 2. Detect bad / malformed accounts
-        // 2. Detect bad / malformed accounts (excluding wallets)
-        val badAccounts = accounts.filter { account ->
+        // 2. Detect bad / malformed local accounts (excluding wallets)
+        val badAccounts = localAccounts.filter { account ->
             if (account.isWallet || account.accountLast4.equals("wallet", ignoreCase = true)) {
                 return@filter false
             }
@@ -209,8 +232,8 @@ constructor(
         val duplicateCount = duplicates.values.sumOf { it.size }
         val badCount = badAccounts.size
         val hiddenCount = hidden.size
-        val orphanedCount = state.orphanedCards.size
-        val totalIssues = duplicateCount + badCount + hiddenCount + orphanedCount
+        val localOrphanedCount = state.orphanedCards.count { isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
+        val totalIssues = duplicateCount + badCount + hiddenCount + localOrphanedCount
 
         val updatedState = state.copy(
             duplicateAccountGroups = duplicates,
@@ -244,13 +267,21 @@ constructor(
 
     fun setAsMainAccount(bankName: String, accountLast4: String, accountId: String? = null) {
         viewModelScope.launch {
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
             val account = if (!accountId.isNullOrBlank()) {
                 _uiState.value.accounts.find { it.id == accountId }
                     ?: accountBalanceRepository.getAccountById(accountId)
             } else {
                 _uiState.value.accounts.find {
-                    it.bankName == bankName && it.accountLast4 == accountLast4
-                }
+                    it.bankName == bankName && it.accountLast4 == accountLast4 && isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)
+                } ?: accountBalanceRepository.getLatestBalanceForLocalOwner(bankName, accountLast4)
+            }
+            if (account != null && isPartnerOwnerRecord(account.ownerId, myDeviceId, partnerId)) {
+                _uiState.update { it.copy(errorMessage = "Cannot set a partner account as your primary account") }
+                delay(3000)
+                _uiState.update { it.copy(errorMessage = null) }
+                return@launch
             }
             val key = account?.id ?: "${bankName}_${accountLast4}"
             sharedPrefs.edit { putString("main_account", key) }
@@ -260,7 +291,7 @@ constructor(
                 
                 // Also update the in-built Cash wallet to match the main account's currency,
                 // converting its balance when a rate exists so value is never inflated.
-                val cashWallet = accountBalanceRepository.getLatestBalance("Cash", "wallet")
+                val cashWallet = accountBalanceRepository.getLatestBalanceForLocalOwner("Cash", "wallet")
                 if (cashWallet != null && !cashWallet.currency.equals(account.currency, ignoreCase = true)) {
                     val convertedBalance = if (cashWallet.balance.compareTo(BigDecimal.ZERO) == 0) {
                         BigDecimal.ZERO
@@ -302,8 +333,9 @@ constructor(
         customId: String? = null
     ) {
         viewModelScope.launch {
-            // Check for duplicates by bank+last4 only so different banks can share the same last 4 digits
-            val existingAccount = accountBalanceRepository.getLatestBalance(bankName, accountLast4)
+            val myDeviceId = p2pPreferences.getDeviceId()
+            // Check for duplicates within local owner by bank+last4 only so different banks or partner accounts can share last4
+            val existingAccount = accountBalanceRepository.getLatestBalanceForLocalOwner(bankName, accountLast4)
 
             if (existingAccount != null) {
                 _uiState.update {
@@ -328,7 +360,8 @@ constructor(
                     iconName = iconName,
                     currency = currency,
                     color = colorHex,
-                    customId = customId
+                    customId = customId,
+                    ownerId = myDeviceId
                 )
             )
 
@@ -338,9 +371,40 @@ constructor(
         }
     }
 
-    fun updateAccountBalance(bankName: String, accountLast4: String, newBalance: BigDecimal) {
+    private suspend fun resolveTargetAccount(
+        accountId: String?,
+        bankName: String,
+        accountLast4: String
+    ): AccountBalanceEntity? {
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerDeviceId()
+        if (!accountId.isNullOrBlank()) {
+            return _uiState.value.accounts.find { it.id == accountId }
+                ?: accountBalanceRepository.getAccountById(accountId)
+        }
+        val matches = _uiState.value.accounts.filter {
+            it.bankName.equals(bankName, ignoreCase = true) && it.accountLast4 == accountLast4
+        }
+        return matches.firstOrNull { isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
+            ?: matches.firstOrNull()
+            ?: accountBalanceRepository.getLatestBalanceForLocalOwner(bankName, accountLast4)
+            ?: accountBalanceRepository.getLatestBalance(bankName, accountLast4)
+    }
+
+    fun updateAccountBalance(bankName: String, accountLast4: String, newBalance: BigDecimal, accountId: String? = null) {
         viewModelScope.launch {
-            val latestBalance = accountBalanceRepository.getLatestBalance(bankName, accountLast4) ?: return@launch
+            val latestBalance = resolveTargetAccount(accountId, bankName, accountLast4) ?: return@launch
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+            if (!canEditOwnerRecord(latestBalance.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                return@launch
+            }
+            if (isPartnerOwnerRecord(latestBalance.ownerId, myDeviceId, partnerId)) {
+                accountBalanceRepository.updateBalanceById(latestBalance.id, newBalance)
+                return@launch
+            }
             val currentBalance = latestBalance.balance
             val delta = newBalance - currentBalance
 
@@ -354,9 +418,10 @@ constructor(
                 category = "Balance Correction",
                 type = type,
                 date = LocalDateTime.now(),
-                bankName = bankName,
-                accountLast4 = accountLast4,
+                bankName = latestBalance.bankName,
+                accountLast4 = latestBalance.accountLast4,
                 currency = latestBalance.currency,
+                sourceAccountId = latestBalance.id,
                 createSubscription = false
             )
         }
@@ -366,10 +431,31 @@ constructor(
             bankName: String,
             accountLast4: String,
             newBalance: BigDecimal,
-            newLimit: BigDecimal
+            newLimit: BigDecimal,
+            accountId: String? = null
     ) {
         viewModelScope.launch {
-            val latestBalance = accountBalanceRepository.getLatestBalance(bankName, accountLast4)
+            val latestBalance = resolveTargetAccount(accountId, bankName, accountLast4)
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            if (latestBalance != null) {
+                val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+                if (!canEditOwnerRecord(latestBalance.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                    return@launch
+                }
+                if (isPartnerOwnerRecord(latestBalance.ownerId, myDeviceId, partnerId)) {
+                    accountBalanceRepository.insertBalance(
+                        latestBalance.copy(
+                            balance = newBalance,
+                            creditLimit = newLimit,
+                            timestamp = LocalDateTime.now(),
+                            updatedAt = LocalDateTime.now()
+                        )
+                    )
+                    return@launch
+                }
+            }
             val currentBalance = latestBalance?.balance ?: BigDecimal.ZERO
             val delta = newBalance - currentBalance
 
@@ -385,9 +471,10 @@ constructor(
                     category = "Balance Correction",
                     type = type,
                     date = LocalDateTime.now(),
-                    bankName = bankName,
-                    accountLast4 = accountLast4,
+                    bankName = latestBalance?.bankName ?: bankName,
+                    accountLast4 = latestBalance?.accountLast4 ?: accountLast4,
                     currency = latestBalance?.currency ?: "INR",
+                    sourceAccountId = latestBalance?.id,
                     createSubscription = false,
                     isCreditCardAccount = true
                 )
@@ -395,15 +482,20 @@ constructor(
             
             // If credit limit changed, we still need to update the balance record for the limit
             if (newLimit.compareTo(latestBalance?.creditLimit ?: BigDecimal.ZERO) != 0 || latestBalance?.creditLimit == null) {
-                val currentLatest = accountBalanceRepository.getLatestBalance(bankName, accountLast4)
+                val currentLatest = if (!latestBalance?.id.isNullOrBlank()) {
+                    accountBalanceRepository.getAccountById(latestBalance!!.id)
+                } else {
+                    accountBalanceRepository.getLatestBalanceForLocalOwner(bankName, accountLast4)
+                }
                 accountBalanceRepository.insertBalance(
                     (currentLatest ?: AccountBalanceEntity(
                         bankName = bankName,
                         accountLast4 = accountLast4,
                         balance = newBalance,
                         timestamp = LocalDateTime.now(),
-                        isCreditCard = true
-                    )).copy(creditLimit = newLimit, timestamp = LocalDateTime.now())
+                        isCreditCard = true,
+                        ownerId = myDeviceId
+                    )).copy(creditLimit = newLimit, timestamp = LocalDateTime.now(), updatedAt = LocalDateTime.now())
                 )
             }
         }
@@ -453,22 +545,39 @@ constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
-    fun loadBalanceHistory(bankName: String, accountLast4: String) {
+    fun loadBalanceHistory(bankName: String, accountLast4: String, ownerIdFilter: String? = null) {
         viewModelScope.launch {
-            val history =
-                    accountBalanceRepository.getBalanceHistoryForAccount(bankName, accountLast4)
+            val history = accountBalanceRepository.getBalanceHistoryForAccount(bankName, accountLast4)
+                .let { rows ->
+                    if (!ownerIdFilter.isNullOrBlank()) {
+                        val myDeviceId = p2pPreferences.getDeviceId()
+                        val partnerId = p2pPreferences.getPartnerDeviceId()
+                        val filterIsPartner = isPartnerOwnerRecord(ownerIdFilter, myDeviceId, partnerId)
+                        rows.filter { isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId) == filterIsPartner }
+                    } else {
+                        rows
+                    }
+                }
             _uiState.update { it.copy(balanceHistory = history) }
         }
     }
 
     fun deleteBalanceRecord(id: String, bankName: String, accountLast4: String) {
         viewModelScope.launch {
-            // Check if this is the only record
-            val count = accountBalanceRepository.getBalanceCountForAccount(bankName, accountLast4)
-            if (count > 1) {
+            val target = accountBalanceRepository.getAccountById(id) ?: return@launch
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canDeletePartner = p2pPreferences.partnerAllowsDeleteDataFlow.first()
+            if (!canDeleteOwnerRecord(target.ownerId, myDeviceId, partnerId, canDeletePartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner deletion is disabled") }
+                return@launch
+            }
+            val filterIsPartner = isPartnerOwnerRecord(target.ownerId, myDeviceId, partnerId)
+            val ownerRows = accountBalanceRepository.getBalanceHistoryForAccount(bankName, accountLast4)
+                .filter { isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId) == filterIsPartner }
+            if (ownerRows.size > 1) {
                 accountBalanceRepository.deleteBalanceById(id)
-                // Reload history and accounts
-                loadBalanceHistory(bankName, accountLast4)
+                loadBalanceHistory(bankName, accountLast4, target.ownerId)
                 loadAccounts()
             }
         }
@@ -481,9 +590,17 @@ constructor(
             accountLast4: String
     ) {
         viewModelScope.launch {
+            val target = accountBalanceRepository.getAccountById(id) ?: return@launch
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+            if (!canEditOwnerRecord(target.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                return@launch
+            }
             accountBalanceRepository.updateBalanceById(id, newBalance)
             // Reload history and accounts
-            loadBalanceHistory(bankName, accountLast4)
+            loadBalanceHistory(bankName, accountLast4, target.ownerId)
             loadAccounts()
         }
     }
@@ -501,25 +618,46 @@ constructor(
                 )
 
                 // Get card info first to know if there's a balance to copy
-                val card = cardRepository.getCardById(cardId)
-                val hasBalance = card?.lastBalance != null
-                val resolvedAccountId = accountId?.ifBlank { null }
-                    ?: card?.let { accountBalanceRepository.getLatestBalance(it.bankName, accountLast4)?.id }
+                val card = cardRepository.getCardById(cardId) ?: return@launch
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+                if (!canEditOwnerRecord(card.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                    return@launch
+                }
+                val hasBalance = card.lastBalance != null
+                val cardIsPartner = isPartnerOwnerRecord(card.ownerId, myDeviceId, partnerId)
+                val targetAccount = if (!accountId.isNullOrBlank()) {
+                    accountBalanceRepository.getAccountById(accountId)
+                } else if (cardIsPartner) {
+                    _uiState.value.accounts.firstOrNull {
+                        it.bankName.equals(card.bankName, ignoreCase = true) &&
+                            it.accountLast4 == accountLast4 &&
+                            isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId)
+                    }
+                } else {
+                    accountBalanceRepository.getLatestBalanceForLocalOwner(card.bankName, accountLast4)
+                }
+                if (targetAccount != null && isPartnerOwnerRecord(targetAccount.ownerId, myDeviceId, partnerId) != cardIsPartner) {
+                    _uiState.update { it.copy(errorMessage = "Cannot link a card to an account with a different owner") }
+                    return@launch
+                }
+                val resolvedAccountId = targetAccount?.id ?: accountId?.ifBlank { null }
 
                 // Link the card to the account using ID (and keep last4 for legacy compatibility)
                 cardRepository.linkCardToAccount(cardId, resolvedAccountId, accountLast4)
 
-                // If card had a balance, copy it to the account
-                if (card != null && hasBalance) {
+                // If card had a balance, copy it to the matching owner's account
+                if (hasBalance && targetAccount != null) {
                     try {
-                        val insertedId =
-                                accountBalanceRepository.insertBalanceUpdate(
-                                        bankName = card.bankName,
-                                        accountLast4 = accountLast4,
-                                        balance = card.lastBalance!!,
-                                        timestamp = card.lastBalanceDate ?: LocalDateTime.now(),
-                                        smsSource = card.lastBalanceSource
-                                )
+                        val insertedId = accountBalanceRepository.insertBalance(
+                            targetAccount.copy(
+                                balance = card.lastBalance!!,
+                                timestamp = card.lastBalanceDate ?: LocalDateTime.now(),
+                                updatedAt = LocalDateTime.now()
+                            )
+                        )
                         Log.d(
                                 "ManageAccountsViewModel",
                                 "Balance copied to account. Insert ID: $insertedId"
@@ -563,6 +701,14 @@ constructor(
 
     fun unlinkCard(cardId: Long) {
         viewModelScope.launch {
+            val card = cardRepository.getCardById(cardId) ?: return@launch
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+            if (!canEditOwnerRecord(card.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                return@launch
+            }
             cardRepository.unlinkCard(cardId)
             loadCards()
         }
@@ -571,6 +717,14 @@ constructor(
     fun deleteCard(cardId: Long) {
         viewModelScope.launch {
             try {
+                val card = cardRepository.getCardById(cardId) ?: return@launch
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val canDeletePartner = p2pPreferences.partnerAllowsDeleteDataFlow.first()
+                if (!canDeleteOwnerRecord(card.ownerId, myDeviceId, partnerId, canDeletePartner)) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner deletion is disabled") }
+                    return@launch
+                }
                 Log.d("ManageAccountsViewModel", "Deleting card with ID: $cardId")
                 cardRepository.deleteCard(cardId)
                 _uiState.update { it.copy(successMessage = "Card deleted successfully") }
@@ -589,39 +743,68 @@ constructor(
 
     fun setCardActive(cardId: Long, isActive: Boolean) {
         viewModelScope.launch {
+            val card = cardRepository.getCardById(cardId) ?: return@launch
+            val myDeviceId = p2pPreferences.getDeviceId()
+            val partnerId = p2pPreferences.getPartnerDeviceId()
+            val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+            if (!canEditOwnerRecord(card.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                return@launch
+            }
             cardRepository.setCardActive(cardId, isActive)
             loadCards()
         }
     }
 
-    fun deleteAccount(bankName: String, accountLast4: String) {
+    fun deleteAccount(bankName: String, accountLast4: String, accountId: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isDeletingAccount = true) }
             try {
-                // Unlink any cards linked to this account by ID (or legacy bankName + accountLast4)
+                val targetAccount = resolveTargetAccount(accountId, bankName, accountLast4)
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val canDeletePartner = p2pPreferences.partnerAllowsDeleteDataFlow.first()
+                if (targetAccount != null && !canDeleteOwnerRecord(targetAccount.ownerId, myDeviceId, partnerId, canDeletePartner)) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner deletion is disabled") }
+                    return@launch
+                }
+                val targetIsPartner = targetAccount != null && isPartnerOwnerRecord(targetAccount.ownerId, myDeviceId, partnerId)
+                // Scope history/IDs strictly to the target account's owner so shared bank+last4 across owners is untouched
                 val history = accountBalanceRepository.getBalanceHistoryForAccount(bankName, accountLast4)
-                val accountIds = history.map { it.id }.toSet()
+                    .filter { isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId) == targetIsPartner }
+                val accountIds = (history.map { it.id } + listOfNotNull(targetAccount?.id)).toSet()
                 val cardsById = accountIds.flatMap { id -> _uiState.value.linkedCards[id].orEmpty() }
-                val legacyCards = _uiState.value.linkedCards[accountLast4].orEmpty()
-                    .filter { it.accountId.isNullOrBlank() && it.bankName.equals(bankName, ignoreCase = true) }
+                val legacyCards = if (targetIsPartner) {
+                    emptyList()
+                } else {
+                    _uiState.value.linkedCards[accountLast4].orEmpty()
+                        .filter { it.accountId.isNullOrBlank() && it.bankName.equals(bankName, ignoreCase = true) && isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
+                }
                 (cardsById + legacyCards).distinctBy { it.id }.forEach { card -> cardRepository.unlinkCard(card.id) }
 
-                // Clean up transactions: convert transfers and delete account transactions
+                // Clean up transactions first while account balance records still exist for owner lookup
                 transactionRepository.handleAccountDeletion(bankName, accountLast4, accountIds.toList())
 
-                // Delete all balance records for this account
-                val deletedCount = accountBalanceRepository.deleteAccount(bankName, accountLast4)
+                // Delete balance records for this owner's account
+                val deletedCount = if (targetIsPartner) {
+                    accountIds.forEach { accId ->
+                        accountBalanceRepository.deleteAccountById(accId)
+                    }
+                    accountIds.size
+                } else {
+                    accountBalanceRepository.deleteAccount(bankName, accountLast4)
+                }
 
                 // Remove from hidden accounts if present (both ID and legacy key)
                 val key = "${bankName}_${accountLast4}"
                 val hidden = _uiState.value.hiddenAccounts.toMutableSet()
-                hidden.remove(key)
+                if (!targetIsPartner) hidden.remove(key)
                 accountIds.forEach { hidden.remove(it) }
                 sharedPrefs.edit().putStringSet("hidden_accounts", hidden).apply()
 
                 // Remove from main account if present (both ID and legacy key)
                 val currentMain = _uiState.value.mainAccountKey
-                val clearMain = currentMain == key || (currentMain != null && currentMain in accountIds)
+                val clearMain = (!targetIsPartner && currentMain == key) || (currentMain != null && currentMain in accountIds)
                 if (clearMain) {
                     sharedPrefs.edit().remove("main_account").apply()
                 }
@@ -660,34 +843,54 @@ constructor(
             newIconName: String,
             newColorHex: String,
             newCurrency: String = "INR",
-            newCustomId: String? = null
+            newCustomId: String? = null,
+            accountId: String? = null
     ) {
         viewModelScope.launch {
             try {
-                // Update custom ID first (affects all history)
-                accountBalanceRepository.updateAccountCustomId(oldBankName, accountLast4, newCustomId)
+                val targetAccount = resolveTargetAccount(accountId, oldBankName, accountLast4)
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val canEditPartner = p2pPreferences.partnerAllowsEditDataFlow.first()
+                if (targetAccount != null && !canEditOwnerRecord(targetAccount.ownerId, myDeviceId, partnerId, canEditPartner)) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                    return@launch
+                }
+                val targetIsPartner = targetAccount != null && isPartnerOwnerRecord(targetAccount.ownerId, myDeviceId, partnerId)
 
-                val latestBalance = accountBalanceRepository.getLatestBalance(oldBankName, accountLast4)
-                val currentBalance = latestBalance?.balance ?: BigDecimal.ZERO
-                val oldCurrency = latestBalance?.currency ?: newCurrency
-                val oldIsCreditCard = latestBalance?.isCreditCard ?: isCreditCard
-
-                // Check rename collision before mutating bank name
+                // Check rename collision within the same owner before mutating bank name
                 if (newBankName != oldBankName) {
-                    val existingTarget = accountBalanceRepository.getLatestBalance(newBankName, accountLast4)
-                    if (existingTarget != null && existingTarget.id != latestBalance?.id) {
+                    val existingTarget = if (targetIsPartner) {
+                        _uiState.value.accounts.firstOrNull {
+                            it.bankName.equals(newBankName, ignoreCase = true) &&
+                                it.accountLast4 == accountLast4 &&
+                                isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId)
+                        }
+                    } else {
+                        accountBalanceRepository.getLatestBalanceForLocalOwner(newBankName, accountLast4)
+                    }
+                    if (existingTarget != null && existingTarget.id != targetAccount?.id) {
                         _uiState.update {
                             it.copy(errorMessage = "An account with $newBankName (••$accountLast4) already exists")
                         }
                         return@launch
                     }
+                }
 
-                    accountBalanceRepository.updateAccountBankName(
-                        oldBankName,
-                        accountLast4,
-                        newBankName
-                    )
+                // Update custom ID and bank name for local owner or specific partner account ID
+                if (!targetIsPartner) {
+                    accountBalanceRepository.updateAccountCustomId(oldBankName, accountLast4, newCustomId)
+                    if (newBankName != oldBankName) {
+                        accountBalanceRepository.updateAccountBankName(oldBankName, accountLast4, newBankName)
+                    }
+                }
 
+                val latestBalance = targetAccount ?: accountBalanceRepository.getLatestBalanceForLocalOwner(oldBankName, accountLast4)
+                val currentBalance = latestBalance?.balance ?: BigDecimal.ZERO
+                val oldCurrency = latestBalance?.currency ?: newCurrency
+                val oldIsCreditCard = latestBalance?.isCreditCard ?: isCreditCard
+
+                if (newBankName != oldBankName && !targetIsPartner) {
                     // Update hidden accounts preference if bank name changed
                     val oldKey = "${oldBankName}_${accountLast4}"
                     val newKey = "${newBankName}_${accountLast4}"
@@ -709,29 +912,37 @@ constructor(
                 // Update account metadata (currency, isCreditCard, icon, limit, etc.) first
                 // so any balance correction transaction reads the updated account flags.
                 val currencyChanged = !oldCurrency.equals(newCurrency, ignoreCase = true)
-                val currentLatest = accountBalanceRepository.getLatestBalance(newBankName, accountLast4)
-                accountBalanceRepository.insertBalance(
-                    (currentLatest ?: AccountBalanceEntity(
-                        bankName = newBankName,
-                        accountLast4 = accountLast4,
-                        balance = if (currencyChanged) newBalance else currentBalance,
-                        timestamp = LocalDateTime.now()
-                    )).copy(
-                        balance = if (currencyChanged) newBalance else currentBalance,
-                        creditLimit = newCreditLimit,
-                        isCreditCard = isCreditCard,
-                        isWallet = isWallet,
-                        iconResId = newIconResId,
-                        iconName = newIconName,
-                        color = newColorHex,
-                        currency = newCurrency,
-                        timestamp = LocalDateTime.now()
-                    )
+                val currentLatest = if (targetAccount != null) {
+                    accountBalanceRepository.getAccountById(targetAccount.id) ?: targetAccount
+                } else {
+                    accountBalanceRepository.getLatestBalanceForLocalOwner(newBankName, accountLast4)
+                }
+                val updatedAccount = (currentLatest ?: AccountBalanceEntity(
+                    bankName = newBankName,
+                    accountLast4 = accountLast4,
+                    balance = if (currencyChanged || targetIsPartner) newBalance else currentBalance,
+                    timestamp = LocalDateTime.now(),
+                    ownerId = myDeviceId
+                )).copy(
+                    bankName = newBankName,
+                    balance = if (currencyChanged || targetIsPartner) newBalance else currentBalance,
+                    creditLimit = newCreditLimit,
+                    isCreditCard = isCreditCard,
+                    isWallet = isWallet,
+                    iconResId = newIconResId,
+                    iconName = newIconName,
+                    color = newColorHex,
+                    currency = newCurrency,
+                    customId = newCustomId,
+                    timestamp = LocalDateTime.now(),
+                    updatedAt = LocalDateTime.now()
                 )
+                accountBalanceRepository.insertBalance(updatedAccount)
 
                 if (currencyChanged || oldIsCreditCard != isCreditCard) {
-                    val accId = currentLatest?.id
+                    val accId = updatedAccount.id
                     val accountTxns = transactionRepository.getTransactionsForAccount(accId, newBankName, accountLast4)
+                        .filter { isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId) == targetIsPartner }
                     val initTxns = accountTxns.filter { it.transactionType == DBTransactionType.INITIAL_BALANCE }
                     if (currencyChanged) {
                         // Align existing INITIAL_BALANCE to new currency so ledger audit stays consistent
@@ -772,7 +983,7 @@ constructor(
                                 )
                             )
                         }
-                    } else if (oldIsCreditCard != isCreditCard) {
+                    } else if (!targetIsPartner && oldIsCreditCard != isCreditCard) {
                         initTxns.forEach { initTx ->
                             transactionRepository.updateTransaction(
                                 initTx.copy(
@@ -797,12 +1008,13 @@ constructor(
                                 bankName = newBankName,
                                 accountLast4 = accountLast4,
                                 currency = newCurrency,
+                                sourceAccountId = accId,
                                 createSubscription = false,
                                 isCreditCardAccount = isCreditCard
                             )
                         }
                     }
-                } else {
+                } else if (!targetIsPartner) {
                     // Same currency and account type: create correction transaction if balance changed
                     val delta = newBalance - currentBalance
                     if (delta.compareTo(BigDecimal.ZERO) != 0) {
@@ -821,6 +1033,7 @@ constructor(
                             bankName = newBankName,
                             accountLast4 = accountLast4,
                             currency = newCurrency,
+                            sourceAccountId = updatedAccount.id,
                             createSubscription = false,
                             isCreditCardAccount = isCreditCard
                         )
@@ -841,17 +1054,15 @@ constructor(
         targetAccount: AccountBalanceEntity,
         sourceAccounts: List<AccountBalanceEntity>
     ): BigDecimal {
-        val currentTargetBalance = accountBalanceRepository.getLatestBalance(
-            targetAccount.bankName,
-            targetAccount.accountLast4
-        )?.balance ?: targetAccount.balance
+        val currentTargetBalance = accountBalanceRepository.getAccountById(targetAccount.id)?.balance
+            ?: targetAccount.balance
         val targetSignedBalance = if (targetAccount.isCreditCard) {
             currentTargetBalance.negate()
         } else {
             currentTargetBalance
         }
         val mergedSourcesSigned = sourceAccounts.fold(BigDecimal.ZERO) { acc, src ->
-            val latestSrc = accountBalanceRepository.getLatestBalance(src.bankName, src.accountLast4) ?: src
+            val latestSrc = accountBalanceRepository.getAccountById(src.id) ?: src
             val converted = if (!latestSrc.currency.equals(targetAccount.currency, ignoreCase = true)) {
                 currencyConversionService.convertAmount(
                     amount = latestSrc.balance,
@@ -872,18 +1083,31 @@ constructor(
     ) {
         viewModelScope.launch {
             try {
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val targetIsPartner = isPartnerOwnerRecord(targetAccount.ownerId, myDeviceId, partnerId)
+                if (targetIsPartner || sourceAccounts.any { isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId) }) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Only your own accounts can be merged together"
+                        )
+                    }
+                    return@launch
+                }
+
                 _uiState.update { it.copy(isLoading = true) }
 
                 // Adjust signs on INITIAL_BALANCE and CREDIT transactions when merging across CC boundary
                 // BEFORE reassigning account IDs so Balance Audit stays consistent with the merged balance.
                 sourceAccounts.forEach { source ->
-                    val latestSrc = accountBalanceRepository.getLatestBalance(source.bankName, source.accountLast4) ?: source
+                    val latestSrc = accountBalanceRepository.getAccountById(source.id) ?: source
                     if (latestSrc.isCreditCard != targetAccount.isCreditCard) {
                         val srcTxns = transactionRepository.getTransactionsForAccount(
                             accountId = latestSrc.id,
                             bankName = latestSrc.bankName,
                             accountLast4 = latestSrc.accountLast4
-                        )
+                        ).filter { isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
                         srcTxns.forEach { tx ->
                             val isPrimary = com.reddy.vittify.domain.model.BalanceCalculator.matchesPrimaryAccount(latestSrc, tx)
                             if (!isPrimary) return@forEach
@@ -950,14 +1174,11 @@ constructor(
                     accountBalanceRepository.updateBalanceById(targetAccount.id, combinedBalance)
                 }
 
-                // Delete source accounts
+                // Delete source accounts strictly by ID so partner accounts sharing bank/last4 are never removed
                 sourceAccounts.forEach { source ->
-                    // Unlink cards by account ID (and legacy bankName + accountLast4)
                     val linkedCards = getLinkedCardsForAccount(source)
                     linkedCards.forEach { card -> cardRepository.unlinkCard(card.id) }
-
-                    // Delete account balances
-                    accountBalanceRepository.deleteAccount(source.bankName, source.accountLast4)
+                    accountBalanceRepository.deleteAccountById(source.id)
                 }
 
                 // Reload data
@@ -987,6 +1208,16 @@ constructor(
     ) {
         viewModelScope.launch {
             try {
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                if (isPartnerOwnerRecord(creditCard.ownerId, myDeviceId, partnerId) ||
+                    isPartnerOwnerRecord(fromAccount.ownerId, myDeviceId, partnerId)
+                ) {
+                    _uiState.update {
+                        it.copy(errorMessage = "Only your own accounts can be used for credit card settlement")
+                    }
+                    return@launch
+                }
                 val targetAmount = if (!fromAccount.currency.equals(creditCard.currency, ignoreCase = true)) {
                     val converted = currencyConversionService.convertAmountOrNull(
                         amount = amount,

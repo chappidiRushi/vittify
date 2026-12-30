@@ -3,6 +3,8 @@ package com.reddy.vittify.data.repository
 import com.reddy.vittify.data.database.dao.SubscriptionDao
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.SubscriptionState
+import com.reddy.vittify.data.manager.TransactionDeduplication
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.parser.core.bank.HDFCBankParser
 import com.reddy.parser.core.bank.IndianBankParser
 import com.reddy.parser.core.bank.SBIBankParser
@@ -10,10 +12,12 @@ import com.reddy.parser.core.bank.FederalBankParser
 import com.reddy.parser.core.MandateInfo
 import com.reddy.vittify.presentation.common.icons.CategoryMapping
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import android.util.Log
@@ -34,6 +38,9 @@ class SubscriptionRepository @Inject constructor(
     
     fun getActiveSubscriptions(): Flow<List<SubscriptionEntity>> = 
         subscriptionDao.getActiveSubscriptions()
+
+    suspend fun getActiveSubscriptionsList(): List<SubscriptionEntity> =
+        subscriptionDao.getActiveSubscriptionsList()
     
     fun getUpcomingSubscriptions(daysAhead: Int = 7): Flow<List<SubscriptionEntity>> {
         val futureDate = LocalDate.now().plusDays(daysAhead.toLong())
@@ -58,8 +65,23 @@ class SubscriptionRepository @Inject constructor(
         syncChangeTracker?.get()?.trackSubscription(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
     }
     
-    suspend fun updateSubscriptionState(id: Long, state: SubscriptionState) = 
+    private fun isLocalOwner(ownerId: String): Boolean {
+        val prefs = p2pPreferences?.get() ?: return ownerId.isBlank()
+        return com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+            ownerId = ownerId,
+            myDeviceId = prefs.getDeviceId(),
+            partnerDeviceId = prefs.getPartnerUserId()
+        )
+    }
+
+    suspend fun updateSubscriptionState(id: Long, state: SubscriptionState) {
         subscriptionDao.updateSubscriptionState(id, state)
+        val updated = subscriptionDao.getSubscriptionById(id)?.copy(updatedAt = LocalDateTime.now())
+        if (updated != null) {
+            subscriptionDao.updateSubscription(updated)
+            syncChangeTracker?.get()?.trackSubscription(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
+    }
     
     suspend fun hideSubscription(id: Long) {
         Log.d(TAG, "Hiding subscription with ID: $id")
@@ -69,14 +91,25 @@ class SubscriptionRepository @Inject constructor(
     suspend fun unhideSubscription(id: Long) = 
         updateSubscriptionState(id, SubscriptionState.ACTIVE)
     
-    suspend fun deleteSubscription(id: Long) = 
+    suspend fun deleteSubscription(id: Long) {
+        val existing = subscriptionDao.getSubscriptionById(id)
         subscriptionDao.deleteSubscriptionById(id)
+        if (existing != null) {
+            syncChangeTracker?.get()?.trackSubscription(existing, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        }
+    }
 
     suspend fun deleteSampleSubscriptions() =
         subscriptionDao.deleteSampleSubscriptions()
 
     suspend fun deleteAllSubscriptions() =
         subscriptionDao.deleteAllSubscriptions()
+
+    suspend fun deleteAllLocalSubscriptions(): Int {
+        val localSubs = subscriptionDao.getAllSubscriptions().first().filter { isLocalOwner(it.ownerId) }
+        localSubs.forEach { subscriptionDao.deleteSubscription(it) }
+        return localSubs.size
+    }
     
     /**
      * Creates or updates a subscription from HDFC E-Mandate info
@@ -88,41 +121,84 @@ class SubscriptionRepository @Inject constructor(
     ): Long = createOrUpdateFromMandate(eMandateInfo, bankName, smsBody)
     
     /**
-     * Checks if a transaction matches any active subscription
+     * Resolves an active subscription for a transaction using explicit ID, prior merchant link,
+     * exact merchant name, or normalized merchant overlap within amount tolerance.
      */
     suspend fun matchTransactionToSubscription(
         merchantName: String,
-        amount: BigDecimal
+        amount: BigDecimal,
+        explicitSubscriptionId: Long? = null,
+        knownMerchantSubscriptionId: Long? = null,
+        targetOwnerId: String? = null
     ): SubscriptionEntity? {
-        val activeSubscription = subscriptionDao.getActiveSubscriptionByMerchant(merchantName)
-        
-        // Check if amounts match (with some tolerance for small variations)
-        return if (activeSubscription != null && 
-                   areAmountsEqual(activeSubscription.amount, amount)) {
-            activeSubscription
-        } else {
-            null
+        fun matchesOwner(sub: SubscriptionEntity): Boolean {
+            val prefs = p2pPreferences?.get() ?: return true
+            val myId = prefs.getDeviceId()
+            val partnerId = prefs.getPartnerUserId()
+            return if (targetOwnerId.isNullOrBlank()) {
+                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(sub.ownerId, myId, partnerId)
+            } else {
+                val targetIsLocal = com.reddy.vittify.data.sync.model.isLocalOwnerRecord(targetOwnerId, myId, partnerId)
+                val subIsLocal = com.reddy.vittify.data.sync.model.isLocalOwnerRecord(sub.ownerId, myId, partnerId)
+                if (targetIsLocal) subIsLocal else sub.ownerId == targetOwnerId
+            }
+        }
+
+        if (explicitSubscriptionId != null) {
+            val explicit = subscriptionDao.getSubscriptionById(explicitSubscriptionId)
+            if (explicit != null && explicit.state == SubscriptionState.ACTIVE && matchesOwner(explicit)) {
+                return explicit
+            }
+        }
+
+        if (knownMerchantSubscriptionId != null) {
+            val known = subscriptionDao.getSubscriptionById(knownMerchantSubscriptionId)
+            if (known != null && known.state == SubscriptionState.ACTIVE &&
+                matchesOwner(known) &&
+                TransactionDeduplication.areAmountsWithinTolerance(known.amount, amount)
+            ) {
+                return known
+            }
+        }
+
+        val activeList = subscriptionDao.getActiveSubscriptionsList().filter(::matchesOwner)
+        if (activeList.isEmpty()) return null
+
+        val trimmedMerchant = merchantName.trim()
+        val exactMatch = activeList.firstOrNull { sub ->
+            sub.merchantName.equals(trimmedMerchant, ignoreCase = true) &&
+                TransactionDeduplication.areAmountsWithinTolerance(sub.amount, amount)
+        }
+        if (exactMatch != null) return exactMatch
+
+        return activeList.firstOrNull { sub ->
+            TransactionDeduplication.areAmountsWithinTolerance(sub.amount, amount) &&
+                TransactionDeduplication.hasMerchantOverlap(trimmedMerchant, sub.merchantName)
         }
     }
-    
+
     /**
-     * Updates the next payment date after a subscription charge
+     * Records a charge against a subscription and advances [SubscriptionEntity.nextPaymentDate]
+     * only when [chargeDate] is genuinely in a newer billing cycle (preventing backward shifts
+     * on historical SMS and double-advancing when manual + SMS settle for the same cycle).
      */
     suspend fun updateNextPaymentDateAfterCharge(
         subscriptionId: Long,
         chargeDate: LocalDate = LocalDate.now()
     ) {
-        // Assume monthly subscription, add 30 days
-        val nextDate = chargeDate.plusDays(30)
-        subscriptionDao.updateNextPaymentDate(subscriptionId, nextDate)
-    }
-    
-    
-    private fun areAmountsEqual(amount1: BigDecimal, amount2: BigDecimal): Boolean {
-        // Allow for small variations (up to 5%)
-        val tolerance = amount1.multiply(BigDecimal("0.05"))
-        val diff = amount1.subtract(amount2).abs()
-        return diff <= tolerance
+        val subscription = subscriptionDao.getSubscriptionById(subscriptionId) ?: return
+        val lastPaid = subscription.lastPaidDate
+        if (lastPaid != null) {
+            if (!chargeDate.isAfter(lastPaid)) {
+                return
+            }
+            val gapDays = ChronoUnit.DAYS.between(lastPaid, chargeDate)
+            if (gapDays < SubscriptionUtils.minSettlementGapDays(subscription.billingCycle)) {
+                return
+            }
+        }
+        val nextDate = SubscriptionUtils.calculateNextPaymentDate(chargeDate, subscription.billingCycle)
+        updatePaymentStatus(subscriptionId, nextDate, chargeDate)
     }
     
     /**
@@ -171,15 +247,16 @@ class SubscriptionRepository @Inject constructor(
             }
         } ?: LocalDate.now().plusDays(30)
 
-        // For banks that provide UMN (HDFC, SBI, Federal), use it as primary identifier
-        val existing = if (mandateInfo.umn != null) {
-            subscriptionDao.getSubscriptionByUmn(mandateInfo.umn!!)
+        val myOwnerId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val allSubs = subscriptionDao.getAllSubscriptions().first()
+        val localSubs = allSubs.filter { isLocalOwner(it.ownerId) }
+        val umnValue = mandateInfo.umn
+        val existing = if (umnValue != null) {
+            localSubs.firstOrNull { it.umn == umnValue }
         } else {
-            // For other banks or when no UMN, use merchant and amount matching
-            subscriptionDao.getSubscriptionByMerchantAndAmount(
-                mandateInfo.merchant,
-                mandateInfo.amount
-            )
+            localSubs.firstOrNull {
+                it.merchantName == mandateInfo.merchant && it.amount.compareTo(mandateInfo.amount) == 0
+            }
         }
 
         Log.d(TAG, "Unified Mandate lookup - Bank: $bankName, Merchant: ${mandateInfo.merchant}, " +
@@ -187,7 +264,7 @@ class SubscriptionRepository @Inject constructor(
                   "Next Date: $nextPaymentDate, Existing: ${existing?.let { "ID=${it.id}, State=${it.state}, " +
                   "StoredDate=${it.nextPaymentDate}" } ?: "NOT FOUND"}")
 
-        val subscription = if (existing != null) {
+        return if (existing != null) {
             // Check if this is a hidden subscription that should be reactivated
             // Only reactivate if the new payment date is LATER than the stored date
             val shouldReactivate = existing.state == SubscriptionState.HIDDEN &&
@@ -212,20 +289,23 @@ class SubscriptionRepository @Inject constructor(
                 Log.i(TAG, "REACTIVATING subscription ${existing.id} - ${existing.merchantName} " +
                           "(old date: ${existing.nextPaymentDate}, new date: $nextPaymentDate)")
             }
-            existing.copy(
+            val updated = existing.copy(
                 amount = mandateInfo.amount,
                 nextPaymentDate = nextPaymentDate,
                 merchantName = mandateInfo.merchant,
                 umn = mandateInfo.umn ?: existing.umn, // Update UMN if provided
                 state = if (shouldReactivate) SubscriptionState.ACTIVE else existing.state,
                 smsBody = smsBody ?: existing.smsBody, // Update SMS body if provided
-                updatedAt = java.time.LocalDateTime.now()
+                ownerId = existing.ownerId.ifBlank { myOwnerId },
+                updatedAt = LocalDateTime.now()
             )
+            updateSubscription(updated)
+            updated.id
         } else {
             // Create new subscription
             Log.d(TAG, "Creating NEW subscription - Bank: $bankName, Merchant: ${mandateInfo.merchant}, " +
                       "Amount: ${mandateInfo.amount}, Date: $nextPaymentDate")
-            SubscriptionEntity(
+            val created = SubscriptionEntity(
                 merchantName = mandateInfo.merchant,
                 amount = mandateInfo.amount,
                 nextPaymentDate = nextPaymentDate,
@@ -233,15 +313,21 @@ class SubscriptionRepository @Inject constructor(
                 bankName = bankName,
                 umn = mandateInfo.umn,
                 category = determineCategory(mandateInfo.merchant),
-                smsBody = smsBody
+                smsBody = smsBody,
+                ownerId = myOwnerId
             )
+            insertSubscription(created)
         }
-
-        return subscriptionDao.insertSubscription(subscription)
     }
 
-    suspend fun updatePaymentStatus(id: Long, nextPaymentDate: LocalDate, lastPaidDate: LocalDate?) =
+    suspend fun updatePaymentStatus(id: Long, nextPaymentDate: LocalDate, lastPaidDate: LocalDate?) {
         subscriptionDao.updatePaymentStatus(id, nextPaymentDate, lastPaidDate)
+        val updated = subscriptionDao.getSubscriptionById(id)?.copy(updatedAt = LocalDateTime.now())
+        if (updated != null) {
+            subscriptionDao.updateSubscription(updated)
+            syncChangeTracker?.get()?.trackSubscription(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
+    }
 
     private fun determineCategory(merchantName: String): String {
         // Use unified category mapping

@@ -23,11 +23,23 @@ import com.reddy.vittify.data.repository.BudgetRepository
 import com.reddy.vittify.data.repository.BudgetWithSpending
 import com.reddy.vittify.data.repository.CardRepository
 import com.reddy.vittify.data.repository.CategoryRepository
+import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.CoupleViewState
+import com.reddy.vittify.data.sync.model.canDeleteOwnerRecord
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
+import com.reddy.vittify.data.sync.model.resolveRecordOwnerId
 import com.reddy.vittify.domain.service.TransactionBalanceService
 import com.reddy.vittify.domain.usecase.AddTransactionUseCase
+import com.reddy.vittify.utils.SubscriptionUtils
 import com.reddy.vittify.webcompanion.contract.BulkUpdateTransactionsRequest
 import com.reddy.vittify.webcompanion.contract.CompanionAccountDto
 import com.reddy.vittify.webcompanion.contract.CompanionBootstrapSettingsDto
@@ -85,10 +97,94 @@ class AppWebCompanionGateway @Inject constructor(
     private val subcategoryRepository: SubcategoryRepository,
     private val budgetRepository: BudgetRepository,
     private val subscriptionRepository: SubscriptionRepository,
+    private val personLedgerRepository: PersonLedgerRepository,
     private val nlpTransactionParser: NlpTransactionParser,
     private val userPreferencesRepository: UserPreferencesRepository,
+    private val currencyRepository: CurrencyRepository,
     private val currencyConversionService: CurrencyConversionService,
+    private val p2pPreferences: P2pSyncPreferencesRepository,
 ) : WebCompanionGateway {
+
+    private val accountPrefs by lazy {
+        context.getSharedPreferences("account_prefs", Context.MODE_PRIVATE)
+    }
+
+    private data class PartnerScope(
+        val myDeviceId: String,
+        val coupleState: CoupleViewState,
+        val partnerAllowsSeeBalances: Boolean,
+        val partnerAllowsEdit: Boolean,
+        val partnerAllowsDelete: Boolean,
+        val hiddenAccountKeys: Set<String>
+    )
+
+    private suspend fun loadPartnerScope(): PartnerScope {
+        return PartnerScope(
+            myDeviceId = p2pPreferences.getDeviceId(),
+            coupleState = p2pPreferences.coupleViewState.first(),
+            partnerAllowsSeeBalances = p2pPreferences.partnerAllowsSeeBalancesFlow.first(),
+            partnerAllowsEdit = p2pPreferences.partnerAllowsEditDataFlow.first(),
+            partnerAllowsDelete = p2pPreferences.partnerAllowsDeleteDataFlow.first(),
+            hiddenAccountKeys = accountPrefs.getStringSet("hidden_accounts", emptySet()).orEmpty()
+        )
+    }
+
+    private fun PartnerScope.ownerMaps(accounts: List<AccountBalanceEntity>): Pair<Map<String, String>, Map<String, String>> {
+        val byId = accounts.associate { it.id to it.ownerId }
+        val unambiguousLast4 = accounts
+            .filter { it.accountLast4.isNotBlank() }
+            .groupBy { it.accountLast4 }
+            .mapNotNull { (last4, list) ->
+                val owners = list.map { it.ownerId }.filter { it.isNotBlank() }.distinct()
+                if (owners.size == 1) last4 to owners.first() else null
+            }
+            .toMap()
+        return byId to unambiguousLast4
+    }
+
+    private fun PartnerScope.visibleAccounts(allAccounts: List<AccountBalanceEntity>): List<AccountBalanceEntity> {
+        return allAccounts
+            .filterByViewMode(coupleState.viewMode, coupleState.coupleEnabled, myDeviceId, coupleState.partnerDeviceId) { it.ownerId }
+            .filter { acc ->
+                if (!partnerAllowsSeeBalances && isPartnerOwnerRecord(acc.ownerId, myDeviceId, coupleState.partnerDeviceId)) {
+                    return@filter false
+                }
+                acc.id !in hiddenAccountKeys && "${acc.bankName}_${acc.accountLast4}" !in hiddenAccountKeys
+            }
+    }
+
+    private fun PartnerScope.filterTransactions(
+        allTxns: List<TransactionEntity>,
+        allAccounts: List<AccountBalanceEntity>
+    ): List<TransactionEntity> {
+        val (byId, unambiguousLast4) = ownerMaps(allAccounts)
+        return allTxns.filterByViewMode(
+            coupleState.viewMode,
+            coupleState.coupleEnabled,
+            myDeviceId,
+            coupleState.partnerDeviceId
+        ) { tx ->
+            resolveRecordOwnerId(
+                recordOwnerId = tx.ownerId,
+                accountId = tx.fromAccountId ?: tx.toAccountId,
+                accountLast4 = tx.fromAccount ?: tx.toAccount,
+                accountOwnerById = byId,
+                unambiguousLast4Owner = unambiguousLast4,
+                fallbackOwnerId = myDeviceId
+            )
+        }
+    }
+
+    private suspend fun convertAmountSafe(amount: BigDecimal, fromCurrency: String, toCurrency: String): BigDecimal {
+        if (fromCurrency.equals(toCurrency, ignoreCase = true) || amount.compareTo(BigDecimal.ZERO) == 0) {
+            return amount
+        }
+        return currencyConversionService.convertAmount(
+            amount = amount,
+            fromCurrency = fromCurrency,
+            toCurrency = toCurrency
+        )
+    }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -107,29 +203,64 @@ class AppWebCompanionGateway @Inject constructor(
     }
 
     override suspend fun getOverview(): CompanionOverviewDto {
-        val accounts = accountBalanceRepository.getAllLatestBalances().first()
-        val cardCount = cardRepository.getCardCount()
-        val transactions = transactionRepository.getAllTransactions().first().filter { !it.isDeleted }
+        val scope = loadPartnerScope()
+        val rawAccounts = accountBalanceRepository.getAllLatestBalances().first()
+        val accounts = scope.visibleAccounts(rawAccounts)
+        val cards = cardRepository.getAllCards().first()
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.ownerId }
+        val transactions = scope.filterTransactions(
+            transactionRepository.getAllTransactions().first().filter { !it.isDeleted && !it.transactionType.isBalanceMarker() },
+            rawAccounts
+        )
+        val settlementIds = personLedgerRepository.getSettlementTransactionIdsSync().toSet()
         val subscriptions = subscriptionRepository.getActiveSubscriptions().first()
-        val primaryCurrency = userPreferencesRepository.userPreferences.first().baseCurrency
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.ownerId }
+        val primaryCurrency = currencyRepository.effectiveBaseCurrencyCode.first()
 
-        val totalLiquidity = accounts
-            .filter { !it.isCreditCard }
-            .fold(BigDecimal.ZERO) { acc, item -> acc + item.balance }
+        val ccAccountIds = rawAccounts.filter { it.isCreditCard }.map { it.id }.toSet()
+        val ccLast4Keys = rawAccounts.filter { it.isCreditCard && it.accountLast4.isNotBlank() }
+            .map { "${it.accountLast4}|${isLocalOwnerRecord(it.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)}" }
+            .toSet()
+
+        fun TransactionEntity.isCcExpense(): Boolean =
+            transactionType == TransactionType.EXPENSE ||
+                (transactionType == TransactionType.CREDIT && (
+                    accountId in ccAccountIds ||
+                        fromAccountId in ccAccountIds ||
+                        "${fromAccount.orEmpty()}|${isLocalOwnerRecord(ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)}" in ccLast4Keys
+                    ))
+
+        fun TransactionEntity.isCashInflow(): Boolean =
+            transactionType == TransactionType.INCOME ||
+                (transactionType == TransactionType.CREDIT && !isCcExpense())
+
+        var totalLiquidity = BigDecimal.ZERO
+        for (item in accounts) {
+            val converted = convertAmountSafe(item.balance, item.currency, primaryCurrency)
+            totalLiquidity = if (item.isCreditCard) {
+                totalLiquidity - converted
+            } else {
+                totalLiquidity + converted
+            }
+        }
 
         val currentMonth = YearMonth.now()
         val monthTxns = transactions.filter {
-            YearMonth.from(it.dateTime) == currentMonth
+            it.id !in settlementIds && YearMonth.from(it.dateTime) == currentMonth
         }
 
-        val monthIncome = monthTxns
-            .filter { it.transactionType == TransactionType.INCOME }
-            .fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
-
-        val expenseTxns = monthTxns.filter {
-            it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT
+        var monthIncome = BigDecimal.ZERO
+        val expenseTxns = mutableListOf<TransactionEntity>()
+        var monthExpense = BigDecimal.ZERO
+        for (t in monthTxns) {
+            when {
+                t.isCashInflow() -> monthIncome += convertAmountSafe(t.amount, t.currency, primaryCurrency)
+                t.isCcExpense() -> {
+                    expenseTxns.add(t)
+                    monthExpense += convertAmountSafe(t.amount, t.currency, primaryCurrency)
+                }
+            }
         }
-        val monthExpense = expenseTxns.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
 
         val savingsRate = if (monthIncome > BigDecimal.ZERO) {
             val saved = (monthIncome - monthExpense).coerceAtLeast(BigDecimal.ZERO)
@@ -142,12 +273,12 @@ class AppWebCompanionGateway @Inject constructor(
         val today = LocalDate.now()
         val dailySpendLast7 = (6L downTo 0L).map { offset ->
             val day = today.minusDays(offset)
-            val totalForDay = transactions
-                .filter {
-                    it.dateTime.toLocalDate() == day &&
-                        (it.transactionType == TransactionType.EXPENSE || it.transactionType == TransactionType.CREDIT)
+            var totalForDay = BigDecimal.ZERO
+            transactions
+                .filter { it.id !in settlementIds && it.dateTime.toLocalDate() == day && it.isCcExpense() }
+                .forEach { t ->
+                    totalForDay += convertAmountSafe(t.amount, t.currency, primaryCurrency)
                 }
-                .fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
             CompanionDailySpendDto(
                 dateIso = day.toString(),
                 label = day.dayOfWeek.getDisplayName(JavaTextStyle.SHORT, Locale.ENGLISH).take(3),
@@ -158,7 +289,10 @@ class AppWebCompanionGateway @Inject constructor(
         val topCategories = expenseTxns
             .groupBy { it.category.ifBlank { "Miscellaneous" } }
             .map { (cat, list) ->
-                val total = list.fold(BigDecimal.ZERO) { acc, t -> acc + t.amount }
+                var total = BigDecimal.ZERO
+                list.forEach { t ->
+                    total += convertAmountSafe(t.amount, t.currency, primaryCurrency)
+                }
                 val pct = if (monthExpense > BigDecimal.ZERO) {
                     total.multiply(BigDecimal(100))
                         .divide(monthExpense, 0, RoundingMode.HALF_UP)
@@ -178,12 +312,16 @@ class AppWebCompanionGateway @Inject constructor(
                 )
             }
 
-        val subMonthlyTotal = subscriptions.fold(BigDecimal.ZERO) { acc, s -> acc + s.amount }
+        var subMonthlyTotal = BigDecimal.ZERO
+        subscriptions.forEach { s ->
+            val converted = convertAmountSafe(s.amount, s.currency, primaryCurrency)
+            subMonthlyTotal += SubscriptionUtils.monthlyEquivalent(converted, s.billingCycle)
+        }
 
         return CompanionOverviewDto(
             deviceName = getDeviceDisplayName(),
             accountCount = accounts.size,
-            cardCount = cardCount,
+            cardCount = cards.size,
             transactionCount = transactions.size,
             primaryCurrency = primaryCurrency,
             totalLiquidity = totalLiquidity.toMoneyString(),
@@ -200,7 +338,8 @@ class AppWebCompanionGateway @Inject constructor(
     // --- Accounts CRUD ---
 
     override suspend fun listAccounts(): List<CompanionAccountDto> {
-        return accountBalanceRepository.getAllLatestBalances().first()
+        val scope = loadPartnerScope()
+        return scope.visibleAccounts(accountBalanceRepository.getAllLatestBalances().first())
             .sortedByDescending { it.updatedAt }
             .map { it.toDto() }
     }
@@ -215,12 +354,16 @@ class AppWebCompanionGateway @Inject constructor(
         val parsedLimit = request.creditLimit?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { parseDecimal(it, "credit limit") }
         val now = LocalDateTime.now()
+        val scope = loadPartnerScope()
 
         val existing = request.id?.takeIf { it.isNotBlank() }?.let {
             accountBalanceRepository.getAccountById(it)
         }
 
         return if (existing != null) {
+            if (!canEditOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsEdit)) {
+                throw IllegalStateException("Read-only: partner editing is disabled.")
+            }
             val updated = existing.copy(
                 bankName = bankName,
                 accountLast4 = last4,
@@ -246,6 +389,7 @@ class AppWebCompanionGateway @Inject constructor(
                 isWallet = request.isWallet,
                 creditLimit = parsedLimit,
                 timestamp = now,
+                ownerId = scope.myDeviceId,
                 createdAt = now,
                 updatedAt = now,
             )
@@ -256,8 +400,12 @@ class AppWebCompanionGateway @Inject constructor(
 
     override suspend fun deleteAccount(id: String): MutationResultDto {
         require(id.isNotBlank()) { "Account ID is required." }
+        val scope = loadPartnerScope()
         val existing = accountBalanceRepository.getAccountById(id)
         if (existing != null) {
+            if (!canDeleteOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsDelete)) {
+                throw IllegalStateException("Read-only: partner deletion is disabled.")
+            }
             transactionRepository.handleAccountDeletion(
                 bankName = existing.bankName,
                 accountLast4 = existing.accountLast4,
@@ -271,7 +419,12 @@ class AppWebCompanionGateway @Inject constructor(
     // --- Cards CRUD ---
 
     override suspend fun listCards(): List<CompanionCardDto> {
+        val scope = loadPartnerScope()
         return cardRepository.getAllCards().first()
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.ownerId }
+            .filter { card ->
+                scope.partnerAllowsSeeBalances || !isPartnerOwnerRecord(card.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)
+            }
             .sortedByDescending { it.updatedAt }
             .map { it.toDto() }
     }
@@ -291,12 +444,16 @@ class AppWebCompanionGateway @Inject constructor(
         val parsedLastBalance = request.lastBalance?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { parseDecimal(it, "card balance") }
         val now = LocalDateTime.now()
+        val scope = loadPartnerScope()
 
         val existing = request.id?.takeIf { it > 0L }?.let {
             cardRepository.getCardById(it)
         }
 
         return if (existing != null) {
+            if (!canEditOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsEdit)) {
+                throw IllegalStateException("Read-only: partner editing is disabled.")
+            }
             val updated = existing.copy(
                 bankName = bankName,
                 cardLast4 = last4,
@@ -320,6 +477,7 @@ class AppWebCompanionGateway @Inject constructor(
                 currency = request.currency.ifBlank { "INR" },
                 isActive = request.isActive,
                 lastBalance = parsedLastBalance,
+                ownerId = scope.myDeviceId,
                 createdAt = now,
                 updatedAt = now,
             )
@@ -330,6 +488,11 @@ class AppWebCompanionGateway @Inject constructor(
 
     override suspend fun deleteCard(id: Long): MutationResultDto {
         require(id > 0L) { "Card ID is required." }
+        val scope = loadPartnerScope()
+        val existing = cardRepository.getCardById(id)
+        if (existing != null && !canDeleteOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsDelete)) {
+            throw IllegalStateException("Read-only: partner deletion is disabled.")
+        }
         cardRepository.deleteCard(id)
         return MutationResultDto(success = true, id = id.toString(), affectedCount = 1)
     }
@@ -337,21 +500,31 @@ class AppWebCompanionGateway @Inject constructor(
     // --- Transactions CRUD, Bulk Operations & NLP ---
 
     override suspend fun listTransactions(request: ListTransactionsRequest): ListTransactionsResponse {
+        val scope = loadPartnerScope()
         val queryLower = request.query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         val typeFilter = request.type?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && it != "ALL" }
         val catFilter = request.category?.trim()?.takeIf { it.isNotEmpty() && !it.equals("ALL", ignoreCase = true) }
         val accFilter = request.accountId?.trim()?.takeIf { it.isNotEmpty() && !it.equals("ALL", ignoreCase = true) }
         val targetAccount = accFilter?.let { accountBalanceRepository.getAccountById(it) }
+        val rawAccounts = accountBalanceRepository.getAllLatestBalances().first()
+        if (targetAccount != null && isPartnerOwnerRecord(targetAccount.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId) && !scope.partnerAllowsSeeBalances) {
+            return ListTransactionsResponse(items = emptyList(), totalCount = 0)
+        }
 
         val baseTransactions = if (targetAccount != null) {
-            accountBalanceRepository.ensureInitialBalanceForAccount(targetAccount)
+            val isTargetPartner = isPartnerOwnerRecord(targetAccount.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)
+            if (!isTargetPartner) {
+                accountBalanceRepository.ensureInitialBalanceForAccount(targetAccount)
+            }
             transactionRepository.getTransactionsForAccount(
                 accountId = targetAccount.id,
                 bankName = targetAccount.bankName,
                 accountLast4 = targetAccount.accountLast4,
-            )
+            ).filter { tx ->
+                isPartnerOwnerRecord(tx.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId) == isTargetPartner
+            }
         } else {
-            transactionRepository.getAllTransactions().first()
+            scope.filterTransactions(transactionRepository.getAllTransactions().first(), rawAccounts)
         }
 
         val filtered = baseTransactions
@@ -391,7 +564,14 @@ class AppWebCompanionGateway @Inject constructor(
 
         val safeOffset = request.offset.coerceAtLeast(0)
         val safeLimit = request.limit.coerceIn(1, 500)
-        val page = filtered.drop(safeOffset).take(safeLimit).map { it.toDto() }
+        val page = filtered.drop(safeOffset).take(safeLimit).map {
+            val dto = it.toDto()
+            if (!scope.partnerAllowsSeeBalances && isPartnerOwnerRecord(it.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)) {
+                dto.copy(balanceAfter = null)
+            } else {
+                dto
+            }
+        }
 
         return ListTransactionsResponse(items = page, totalCount = filtered.size)
     }
@@ -422,11 +602,15 @@ class AppWebCompanionGateway @Inject constructor(
                 ?.let { accountBalanceRepository.getAccountById(it) }
         } else null
 
+        val scope = loadPartnerScope()
         val existing = request.id?.takeIf { it > 0L }?.let {
             transactionRepository.getTransactionById(it)
         }
 
         return if (existing != null && !existing.isDeleted) {
+            if (!canEditOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsEdit)) {
+                throw IllegalStateException("Read-only: partner editing is disabled.")
+            }
             val resolvedToAccountId = targetAcc?.id ?: if (txType == TransactionType.TRANSFER) request.toAccountId else null
             val resolvedTargetAmount = if (txType == TransactionType.TRANSFER) {
                 val transferInputsChanged = existing.transactionType != TransactionType.TRANSFER ||
@@ -505,6 +689,7 @@ class AppWebCompanionGateway @Inject constructor(
     override suspend fun bulkUpdateTransactions(request: BulkUpdateTransactionsRequest): MutationResultDto {
         val ids = request.ids.distinct().filter { it > 0L }
         require(ids.isNotEmpty()) { "Select at least one transaction." }
+        val scope = loadPartnerScope()
 
         val newType = request.transactionType?.trim()?.takeIf { it.isNotEmpty() }?.let {
             runCatching { TransactionType.valueOf(it.uppercase()) }.getOrNull()
@@ -519,6 +704,9 @@ class AppWebCompanionGateway @Inject constructor(
         for (id in ids) {
             val old = transactionRepository.getTransactionById(id) ?: continue
             if (old.isDeleted) continue
+            if (!canEditOwnerRecord(old.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsEdit)) {
+                continue
+            }
             val mergedDesc = if (tag != null) {
                 val base = old.description?.trim().orEmpty()
                 if (base.contains(tag)) base else listOf(base, tag).filter { it.isNotEmpty() }.joinToString(" ")
@@ -551,8 +739,11 @@ class AppWebCompanionGateway @Inject constructor(
     override suspend fun bulkDeleteTransactions(ids: List<Long>): MutationResultDto {
         val validIds = ids.distinct().filter { it > 0L }
         require(validIds.isNotEmpty()) { "Select at least one transaction." }
+        val scope = loadPartnerScope()
         val entities = validIds.mapNotNull { transactionRepository.getTransactionById(it) }
-            .filter { !it.isDeleted }
+            .filter {
+                !it.isDeleted && canDeleteOwnerRecord(it.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsDelete)
+            }
         if (entities.isNotEmpty()) {
             transactionRepository.deleteTransactions(entities, hardDelete = false)
         }
@@ -561,8 +752,11 @@ class AppWebCompanionGateway @Inject constructor(
 
     override suspend fun restoreTransactions(ids: List<Long>): MutationResultDto {
         val validIds = ids.distinct().filter { it > 0L }
+        val scope = loadPartnerScope()
         val entities = validIds.mapNotNull { transactionRepository.getTransactionById(it) }
-            .filter { it.isDeleted }
+            .filter {
+                it.isDeleted && canDeleteOwnerRecord(it.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsDelete)
+            }
         if (entities.isNotEmpty()) {
             transactionRepository.undoDeleteTransactions(entities)
         }
@@ -574,12 +768,15 @@ class AppWebCompanionGateway @Inject constructor(
         require(trimmed.isNotEmpty()) { "Enter a transaction phrase like 'Coffee 240 via HDFC'." }
         val draft = nlpTransactionParser.parse(trimmed) ?: nlpTransactionParser.parseWithRegex(trimmed)
         val matchedAccount = if (draft.bankName.isNotBlank()) {
+            val scope = loadPartnerScope()
             val needle = draft.bankName.lowercase()
-            accountBalanceRepository.getAllLatestBalances().first().firstOrNull { acc ->
-                acc.bankName.lowercase().contains(needle) ||
-                    (acc.accountName?.lowercase()?.contains(needle) == true) ||
-                    acc.accountLast4.lowercase().contains(needle)
-            }
+            accountBalanceRepository.getAllLatestBalances().first()
+                .filter { isLocalOwnerRecord(it.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId) }
+                .firstOrNull { acc ->
+                    acc.bankName.lowercase().contains(needle) ||
+                        (acc.accountName?.lowercase()?.contains(needle) == true) ||
+                        acc.accountLast4.lowercase().contains(needle)
+                }
         } else null
 
         return ParsedTransactionDraftDto(
@@ -657,7 +854,9 @@ class AppWebCompanionGateway @Inject constructor(
     // --- Budgets & Subscriptions CRUD ---
 
     override suspend fun listBudgets(): List<CompanionBudgetDto> {
+        val scope = loadPartnerScope()
         return budgetRepository.getAllBudgetsWithSpending().first()
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.budget.ownerId }
             .sortedWith(compareByDescending<BudgetWithSpending> { it.budget.year }.thenByDescending { it.budget.month })
             .map { it.toDto() }
     }
@@ -669,10 +868,14 @@ class AppWebCompanionGateway @Inject constructor(
         require(amount > BigDecimal.ZERO) { "Budget limit must be greater than zero." }
         val yearMonth = YearMonth.of(request.year.coerceIn(2000, 2100), request.month.coerceIn(1, 12))
         val start = yearMonth.atDay(1).atStartOfDay()
-        val end = yearMonth.atEndOfMonth().atTime(23, 59, 59)
+        val end = yearMonth.atEndOfMonth().atTime(java.time.LocalTime.MAX)
+        val scope = loadPartnerScope()
 
         val existing = request.id?.takeIf { it > 0L }?.let { budgetRepository.getBudgetById(it) }
         val savedId = if (existing != null) {
+            if (!canEditOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsEdit)) {
+                throw IllegalStateException("Read-only: partner editing is disabled.")
+            }
             val updated = existing.copy(
                 name = name,
                 amount = amount,
@@ -697,6 +900,7 @@ class AppWebCompanionGateway @Inject constructor(
                     startDate = start,
                     endDate = end,
                     color = request.color.ifBlank { "#34D399" },
+                    ownerId = scope.myDeviceId,
                 ),
             )
         }
@@ -707,12 +911,19 @@ class AppWebCompanionGateway @Inject constructor(
 
     override suspend fun deleteBudget(id: Long): MutationResultDto {
         require(id > 0L) { "Budget ID is required." }
+        val scope = loadPartnerScope()
+        val existing = budgetRepository.getBudgetById(id)
+        if (existing != null && !canDeleteOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsDelete)) {
+            throw IllegalStateException("Read-only: partner deletion is disabled.")
+        }
         budgetRepository.deleteBudget(id)
         return MutationResultDto(success = true, id = id.toString(), affectedCount = 1)
     }
 
     override suspend fun listSubscriptions(): List<CompanionSubscriptionDto> {
+        val scope = loadPartnerScope()
         return subscriptionRepository.getAllSubscriptions().first()
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.ownerId }
             .sortedWith(compareBy<SubscriptionEntity> { it.state.name }.thenBy { it.nextPaymentDate ?: LocalDate.MAX })
             .map { it.toDto() }
     }
@@ -727,9 +938,13 @@ class AppWebCompanionGateway @Inject constructor(
         val state = runCatching {
             SubscriptionState.valueOf(request.state.trim().uppercase())
         }.getOrDefault(SubscriptionState.ACTIVE)
+        val scope = loadPartnerScope()
 
         val existing = request.id?.takeIf { it > 0L }?.let { subscriptionRepository.getSubscriptionById(it) }
         return if (existing != null) {
+            if (!canEditOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsEdit)) {
+                throw IllegalStateException("Read-only: partner editing is disabled.")
+            }
             val updated = existing.copy(
                 merchantName = merchant,
                 amount = amount,
@@ -753,6 +968,7 @@ class AppWebCompanionGateway @Inject constructor(
                 category = request.category?.trim()?.takeIf { it.isNotEmpty() },
                 billingCycle = request.billingCycle?.trim()?.takeIf { it.isNotEmpty() } ?: "MONTHLY",
                 state = state,
+                ownerId = scope.myDeviceId,
             )
             val newId = subscriptionRepository.insertSubscription(entity)
             entity.copy(id = newId).toDto()
@@ -761,6 +977,11 @@ class AppWebCompanionGateway @Inject constructor(
 
     override suspend fun deleteSubscription(id: Long): MutationResultDto {
         require(id > 0L) { "Subscription ID is required." }
+        val scope = loadPartnerScope()
+        val existing = subscriptionRepository.getSubscriptionById(id)
+        if (existing != null && !canDeleteOwnerRecord(existing.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId, scope.partnerAllowsDelete)) {
+            throw IllegalStateException("Read-only: partner deletion is disabled.")
+        }
         subscriptionRepository.deleteSubscription(id)
         return MutationResultDto(success = true, id = id.toString(), affectedCount = 1)
     }
@@ -785,10 +1006,13 @@ class AppWebCompanionGateway @Inject constructor(
     override suspend fun globalSearch(query: String): GlobalSearchResponse {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return GlobalSearchResponse()
+        val scope = loadPartnerScope()
+        val rawAccounts = accountBalanceRepository.getAllLatestBalances().first()
+        val visibleAccounts = scope.visibleAccounts(rawAccounts)
 
-        val txns = transactionRepository.getAllTransactions().first()
+        val txns = scope.filterTransactions(transactionRepository.getAllTransactions().first(), rawAccounts)
             .asSequence()
-            .filter { !it.isDeleted }
+            .filter { !it.isDeleted && !it.transactionType.isBalanceMarker() }
             .filter {
                 it.merchantName.lowercase().contains(needle) ||
                     it.category.lowercase().contains(needle) ||
@@ -796,10 +1020,17 @@ class AppWebCompanionGateway @Inject constructor(
             }
             .sortedByDescending { it.dateTime }
             .take(6)
-            .map { it.toDto() }
+            .map { tx ->
+                val dto = tx.toDto()
+                if (!scope.partnerAllowsSeeBalances && isPartnerOwnerRecord(tx.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)) {
+                    dto.copy(balanceAfter = null)
+                } else {
+                    dto
+                }
+            }
             .toList()
 
-        val accounts = accountBalanceRepository.getAllLatestBalances().first()
+        val accounts = visibleAccounts
             .filter {
                 it.bankName.lowercase().contains(needle) ||
                     it.accountLast4.lowercase().contains(needle) ||
@@ -809,6 +1040,10 @@ class AppWebCompanionGateway @Inject constructor(
             .map { it.toDto() }
 
         val cards = cardRepository.getAllCards().first()
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.ownerId }
+            .filter { card ->
+                scope.partnerAllowsSeeBalances || !isPartnerOwnerRecord(card.ownerId, scope.myDeviceId, scope.coupleState.partnerDeviceId)
+            }
             .filter {
                 it.bankName.lowercase().contains(needle) ||
                     it.cardLast4.lowercase().contains(needle) ||
@@ -818,6 +1053,7 @@ class AppWebCompanionGateway @Inject constructor(
             .map { it.toDto() }
 
         val budgets = budgetRepository.getAllBudgetsWithSpending().first()
+            .filterByViewMode(scope.coupleState.viewMode, scope.coupleState.coupleEnabled, scope.myDeviceId, scope.coupleState.partnerDeviceId) { it.budget.ownerId }
             .filter { it.budget.name.lowercase().contains(needle) }
             .take(5)
             .map { it.toDto() }

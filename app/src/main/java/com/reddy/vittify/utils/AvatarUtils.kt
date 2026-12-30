@@ -49,6 +49,17 @@ object AvatarUtils {
         }
     }
 
+    @DrawableRes
+    fun resolvePresetAvatarResByName(name: String?): Int? {
+        if (name.isNullOrBlank()) return null
+        return AVATAR_NAME_TO_RES[name.trim()]
+    }
+
+    fun resolvePresetAvatarName(context: Context, uri: Uri?): String? {
+        val resId = resolvePresetAvatarRes(context, uri) ?: return null
+        return AVATAR_NAME_TO_RES.entries.firstOrNull { it.value == resId }?.key
+    }
+
     /**
      * Resolves a Uri to a drawable resource ID if it represents one of the preset avatars.
      * Handles named resource URIs (e.g., .../drawable/avatar_3), legacy package URIs, and resource IDs.

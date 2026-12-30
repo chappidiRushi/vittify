@@ -24,12 +24,15 @@ import com.reddy.vittify.data.backup.importwizard.templates.ExcelTemplateGenerat
 import com.reddy.vittify.data.backup.sanitize
 import com.reddy.vittify.data.database.VittifyDatabase
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
+import com.reddy.vittify.data.database.entity.BudgetTagEntity
 import com.reddy.vittify.data.database.entity.CategoryEntity
 import com.reddy.vittify.data.database.entity.CategoryType
 import com.reddy.vittify.data.database.entity.SubcategoryEntity
 import com.reddy.vittify.data.database.entity.SubscriptionEntity
 import com.reddy.vittify.data.database.entity.SubscriptionState
 import com.reddy.vittify.data.database.entity.TransactionEntity
+import com.reddy.vittify.data.database.entity.TransactionItemTagEntity
+import com.reddy.vittify.data.database.entity.TransactionTagEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.CategoryRepository
@@ -722,7 +725,17 @@ class ImportWizardViewModel @Inject constructor(
                             if (dbSnap.merchantMappings.isNotEmpty()) {
                                 dbSnap.merchantMappings.forEach { database.merchantMappingDao().insertMapping(it.sanitize()) }
                             }
-                            if (dbSnap.budgets.isNotEmpty()) {
+                            if (dbSnap.budgets.isNotEmpty() || dbSnap.tags.isNotEmpty()) {
+                                val tagIdMap = mutableMapOf<Long, Long>()
+                                dbSnap.tags.forEach { rawTag ->
+                                    val tag = rawTag.sanitize()
+                                    if (tag.name.isBlank()) return@forEach
+                                    val owner = resolveRestoredOwnerId(tag.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
+                                    val existing = database.tagDao().findTagByNaturalKey(owner, tag.type, tag.normalizedName)
+                                        ?: database.tagDao().findTagByNaturalKey("", tag.type, tag.normalizedName)
+                                    val newId = existing?.id ?: database.tagDao().insertTagReplace(tag.copy(id = 0, ownerId = owner))
+                                    if (rawTag.id != 0L && newId > 0L) tagIdMap[rawTag.id] = newId
+                                }
                                 val budgetIdMap = mutableMapOf<Long, Long>()
                                 dbSnap.budgets.forEach { b ->
                                     val sanitized = b.sanitize().copy(
@@ -736,12 +749,24 @@ class ImportWizardViewModel @Inject constructor(
                                     val newBudgetId = budgetIdMap[limit.budgetId] ?: return@forEach
                                     database.budgetDao().insertCategoryLimit(limit.copy(id = 0, budgetId = newBudgetId))
                                 }
+                                val bTags = dbSnap.budgetTags.mapNotNull { ref ->
+                                    val nb = budgetIdMap[ref.budgetId] ?: return@mapNotNull null
+                                    val nt = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                                    BudgetTagEntity(nb, nt)
+                                }
+                                if (bTags.isNotEmpty()) database.budgetDao().insertBudgetTags(bTags)
+                                val bCats = dbSnap.budgetScopeCategories.mapNotNull { sc ->
+                                    val nb = budgetIdMap[sc.budgetId] ?: return@mapNotNull null
+                                    sc.sanitize().copy(id = 0, budgetId = nb)
+                                }
+                                if (bCats.isNotEmpty()) database.budgetDao().insertScopeCategories(bCats)
                             }
                             if (dbSnap.webhookProfiles.isNotEmpty()) {
                                 backupImporter.restoreWebhookProfiles(dbSnap.webhookProfiles)
                             }
                             backupImporter.restorePreferences(vittifyBackup.preferences)
                         }
+                        p2pPreferences.setInitialDataSeeded(false)
 
                         _uiState.update {
                             it.copy(
@@ -763,21 +788,63 @@ class ImportWizardViewModel @Inject constructor(
                     }
 
                     database.withTransaction {
-                        // 1. Wipe all existing data while PRESERVING default system categories & subcategories
+                        // 1. Wipe existing local data while PRESERVING default system categories & paired partner data
                         _uiState.update { it.copy(importProgressFraction = 0.15f, importProgressMessage = "Wiping existing data...") }
-                        database.transactionDao().deleteAllTransactions()
+                        val preservePartnerRows = !partnerUserId.isNullOrBlank() || p2pPreferences.isCoupleTrackingEnabled()
+                        if (preservePartnerRows) {
+                            val isLocal: (String) -> Boolean = { owner ->
+                                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, currentDeviceId, partnerUserId)
+                            }
+                            val localTxIds = database.transactionDao().getAllTransactionsIncludingDeleted().first()
+                                .filter { isLocal(it.ownerId) }
+                                .map { it.id }
+                            localTxIds.chunked(500).forEach { chunk ->
+                                database.transactionDao().deleteTransactionsByIds(chunk)
+                            }
+                            database.cardDao().getAllCards().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.cardDao().deleteCard(it) }
+                            database.accountBalanceDao().getAllBalances().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.accountBalanceDao().deleteBalance(it) }
+                            database.subscriptionDao().getAllSubscriptions().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.subscriptionDao().deleteSubscription(it) }
+                            database.budgetDao().getAllBudgets().first()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { b ->
+                                    database.budgetDao().deleteBudgetTagsForBudget(b.id)
+                                    database.budgetDao().deleteScopeCategoriesForBudget(b.id)
+                                    database.budgetDao().deleteCategoryLimitsForBudget(b.id)
+                                    database.budgetDao().deleteBudget(b.id)
+                                }
+                            database.personLedgerDao().getAllEntriesSync()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.personLedgerDao().deleteEntryById(it.id) }
+                            database.tagDao().getAllTagsSync()
+                                .filter { isLocal(it.ownerId) }
+                                .forEach { database.tagDao().deleteTagById(it.id) }
+                        } else {
+                            database.transactionDao().deleteAllTransactions()
+                            database.cardDao().deleteAllCards()
+                            database.accountBalanceDao().deleteAllBalances()
+                            database.subscriptionDao().deleteAllSubscriptions()
+                            database.budgetDao().deleteAllBudgets()
+                            database.transactionItemDao().deleteAllItems()
+                            database.personLedgerDao().deleteAllEntries()
+                            database.budgetDao().deleteAllBudgetTags()
+                            database.budgetDao().deleteAllScopeCategories()
+                            database.tagDao().deleteAllTransactionItemTags()
+                            database.tagDao().deleteAllTransactionTags()
+                            database.tagDao().deleteAllTags()
+                        }
                         database.subcategoryDao().deleteNonSystemSubcategories()
                         database.categoryDao().deleteNonSystemCategories()
-                        database.cardDao().deleteAllCards()
-                        database.accountBalanceDao().deleteAllBalances()
-                        database.subscriptionDao().deleteAllSubscriptions()
                         database.merchantMappingDao().deleteAllMappings()
                         database.unrecognizedSmsDao().purgeAll()
-                        database.budgetDao().deleteAllBudgets()
                         database.ruleDao().deleteAllRules()
                         database.ruleApplicationDao().deleteAllApplications()
                         database.exchangeRateDao().deleteAllRates()
-                        database.transactionItemDao().deleteAllItems()
 
                         // 2. Insert Selected Bank Accounts (preserving full metadata)
                         _uiState.update { it.copy(importProgressFraction = 0.35f, importProgressMessage = "Importing bank accounts...") }
@@ -988,9 +1055,10 @@ class ImportWizardViewModel @Inject constructor(
                             }
                         }
 
-                        // 4. Insert Subscriptions (preserving full metadata)
+                        // 4. Insert Subscriptions (preserving full metadata and tracking ID map)
                         _uiState.update { it.copy(importProgressFraction = 0.70f, importProgressMessage = "Adding subscriptions...") }
                         val activeSubscriptions = stateSnapshot.subscriptions.filter { it.isSelected }
+                        val subscriptionIdMap = mutableMapOf<Long, Long>()
                         activeSubscriptions.forEach { sub ->
                             val finalCat = sub.categoryName?.let { categoryNameToFinalName[it] ?: it }
                             val subEntity = SubscriptionEntity(
@@ -1011,7 +1079,10 @@ class ImportWizardViewModel @Inject constructor(
                                 createdAt = sub.createdAt ?: LocalDateTime.now(),
                                 updatedAt = sub.updatedAt ?: LocalDateTime.now()
                             )
-                            database.subscriptionDao().insertSubscription(subEntity)
+                            val insertedSubId = database.subscriptionDao().insertSubscription(subEntity)
+                            if (sub.id != 0L && insertedSubId > 0L) {
+                                subscriptionIdMap[sub.id] = insertedSubId
+                            }
                         }
 
                         // 5. Insert Transactions (preserving last4s, metadata, and strict accountIdMap resolution)
@@ -1058,6 +1129,7 @@ class ImportWizardViewModel @Inject constructor(
                                 billingCycle = txn.billingCycle,
                                 attachments = txn.attachments,
                                 isRecurring = txn.isRecurring,
+                                subscriptionId = txn.subscriptionId?.let { subscriptionIdMap[it] },
                                 isDeleted = txn.isDeleted,
                                 isSample = txn.isSample,
                                 isDuplicateDismissed = txn.isDuplicateDismissed,
@@ -1083,16 +1155,41 @@ class ImportWizardViewModel @Inject constructor(
                             val dbSnap = vittifyBackup.database
                             val validTxnIds = txnIdMap.values.toSet()
 
-                            // Transaction split line items
+                            // Transaction split line items (track oldItemId -> newItemId)
+                            val itemIdMap = mutableMapOf<Long, Long>()
                             dbSnap.transactionItems.forEach { rawItem ->
                                 val item = rawItem.sanitize()
                                 val mappedTxId = txnIdMap[item.transactionId] ?: return@forEach
                                 if (mappedTxId in validTxnIds) {
-                                    database.transactionItemDao().insertItem(
+                                    val newItemId = database.transactionItemDao().insertItem(
                                         item.copy(id = 0, transactionId = mappedTxId)
                                     )
+                                    if (rawItem.id != 0L && newItemId > 0L) itemIdMap[rawItem.id] = newItemId
                                 }
                             }
+
+                            // Tags & people
+                            val tagIdMap = mutableMapOf<Long, Long>()
+                            dbSnap.tags.forEach { rawTag ->
+                                val tag = rawTag.sanitize()
+                                if (tag.name.isBlank()) return@forEach
+                                val owner = resolveRestoredOwnerId(tag.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
+                                val existing = database.tagDao().findTagByNaturalKey(owner, tag.type, tag.normalizedName)
+                                val newTagId = existing?.id ?: database.tagDao().insertTagReplace(tag.copy(id = 0, ownerId = owner))
+                                if (rawTag.id != 0L && newTagId > 0L) tagIdMap[rawTag.id] = newTagId
+                            }
+                            val txTagRefs = dbSnap.transactionTags.mapNotNull { ref ->
+                                val nt = txnIdMap[ref.transactionId] ?: return@mapNotNull null
+                                val ng = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                                TransactionTagEntity(nt, ng)
+                            }
+                            if (txTagRefs.isNotEmpty()) database.tagDao().insertTransactionTags(txTagRefs)
+                            val itemTagRefs = dbSnap.transactionItemTags.mapNotNull { ref ->
+                                val ni = itemIdMap[ref.transactionItemId] ?: return@mapNotNull null
+                                val ng = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                                TransactionItemTagEntity(ni, ng)
+                            }
+                            if (itemTagRefs.isNotEmpty()) database.tagDao().insertTransactionItemTags(itemTagRefs)
 
                             // Cards
                             dbSnap.cards.forEach { rawCard ->
@@ -1148,6 +1245,42 @@ class ImportWizardViewModel @Inject constructor(
                             dbSnap.budgetCategoryLimits.forEach { limit ->
                                 val newBudgetId = budgetIdMap[limit.budgetId] ?: return@forEach
                                 database.budgetDao().insertCategoryLimit(limit.copy(id = 0, budgetId = newBudgetId))
+                            }
+                            val restoredBudgetTags = dbSnap.budgetTags.mapNotNull { ref ->
+                                val nb = budgetIdMap[ref.budgetId] ?: return@mapNotNull null
+                                val nt = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                                BudgetTagEntity(nb, nt)
+                            }
+                            if (restoredBudgetTags.isNotEmpty()) database.budgetDao().insertBudgetTags(restoredBudgetTags)
+                            val restoredScopeCats = dbSnap.budgetScopeCategories.mapNotNull { sc ->
+                                val nb = budgetIdMap[sc.budgetId] ?: return@mapNotNull null
+                                sc.sanitize().copy(id = 0, budgetId = nb)
+                            }
+                            if (restoredScopeCats.isNotEmpty()) database.budgetDao().insertScopeCategories(restoredScopeCats)
+
+                            // Person ledger entries (two-pass settledEntryId remap)
+                            val ledgerIdMap = mutableMapOf<Long, Long>()
+                            val pendingLinks = mutableListOf<Pair<Long, Long>>()
+                            dbSnap.personLedgerEntries.forEach { rawEntry ->
+                                val entry = rawEntry.sanitize()
+                                val newPersonId = tagIdMap[entry.personTagId] ?: return@forEach
+                                val newEntryId = database.personLedgerDao().insertEntry(
+                                    entry.copy(
+                                        id = 0,
+                                        personTagId = newPersonId,
+                                        transactionId = entry.transactionId?.let { txnIdMap[it] },
+                                        transactionItemId = entry.transactionItemId?.let { itemIdMap[it] },
+                                        settledEntryId = null,
+                                        ownerId = resolveRestoredOwnerId(entry.ownerId, currentDeviceId, partnerUserId, pairedDeviceIds)
+                                    )
+                                )
+                                if (rawEntry.id != 0L && newEntryId > 0L) ledgerIdMap[rawEntry.id] = newEntryId
+                                if (rawEntry.settledEntryId != null && newEntryId > 0L) pendingLinks.add(newEntryId to rawEntry.settledEntryId)
+                            }
+                            pendingLinks.forEach { (newId, oldTarget) ->
+                                val resolved = ledgerIdMap[oldTarget] ?: return@forEach
+                                val cur = database.personLedgerDao().getEntryById(newId) ?: return@forEach
+                                database.personLedgerDao().updateEntry(cur.copy(settledEntryId = resolved))
                             }
 
                             // Custom rules + rule applications

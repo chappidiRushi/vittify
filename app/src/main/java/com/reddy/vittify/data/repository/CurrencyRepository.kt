@@ -41,24 +41,28 @@ class CurrencyRepository @Inject constructor(
      * and database changes (updating the currency of the currently selected main account).
      */
     val baseCurrencyCode: Flow<String> = mainAccountKeyFlow.flatMapLatest { mainAccountKey ->
-        if (mainAccountKey == null) {
+        if (mainAccountKey.isNullOrBlank()) {
             userPreferencesRepository.baseCurrency
         } else {
-            val parts = mainAccountKey.split("_")
-            if (parts.size >= 2) {
-                val bankName = parts.subList(0, parts.size - 1).joinToString("_")
-                val last4 = parts.last()
-                
-                // Observe the specific account in the database
-                accountBalanceRepository.getLatestBalanceFlow(bankName, last4).flatMapLatest { account ->
-                    if (account != null) {
-                        kotlinx.coroutines.flow.flowOf(account.currency)
+            accountBalanceRepository.getAccountByIdFlow(mainAccountKey).flatMapLatest { byId ->
+                if (byId != null) {
+                    kotlinx.coroutines.flow.flowOf(byId.currency)
+                } else {
+                    val parts = mainAccountKey.split("_")
+                    if (parts.size >= 2) {
+                        val bankName = parts.subList(0, parts.size - 1).joinToString("_")
+                        val last4 = parts.last()
+                        accountBalanceRepository.getLatestBalanceFlow(bankName, last4).flatMapLatest { account ->
+                            if (account != null) {
+                                kotlinx.coroutines.flow.flowOf(account.currency)
+                            } else {
+                                userPreferencesRepository.baseCurrency
+                            }
+                        }
                     } else {
                         userPreferencesRepository.baseCurrency
                     }
                 }
-            } else {
-                userPreferencesRepository.baseCurrency
             }
         }
     }

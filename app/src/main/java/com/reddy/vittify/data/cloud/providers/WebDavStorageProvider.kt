@@ -171,7 +171,12 @@ class WebDavStorageProvider @Inject constructor() : CloudStorageProvider {
         // Ensure parent folder exists
         val parentFolder = remotePath.substringBeforeLast("/", "")
         if (parentFolder.isNotEmpty()) {
-            ensureDirectoryExists(parentFolder, config)
+            val dirResult = ensureDirectoryExists(parentFolder, config)
+            if (dirResult.isFailure) {
+                return@withContext Result.failure(
+                    dirResult.exceptionOrNull() ?: Exception("Could not ensure directory $parentFolder")
+                )
+            }
         }
 
         val fileUrl = buildFullUrl(webDavConfig.url, remotePath)
@@ -342,7 +347,7 @@ class WebDavStorageProvider @Inject constructor() : CloudStorageProvider {
             if (href.endsWith("/") || folderUrl.endsWith(href)) continue
 
             // Check if directory (collection)
-            val isCollection = block.contains(Regex("(?i)<[a-z0-9_-]*:?collection\\s*/>"))
+            val isCollection = block.contains(Regex("(?i)<[a-z0-9_-]*:?collection(?:\\s*/>|\\s*>\\s*</[a-z0-9_-]*:?collection>)"))
             if (isCollection) continue
 
             // Extract display name or filename from href

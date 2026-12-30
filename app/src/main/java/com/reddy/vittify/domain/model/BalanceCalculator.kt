@@ -528,12 +528,13 @@ object BalanceCalculator {
                 val sameCurrency = current.currency.equals(other.currency, ignoreCase = true)
                 val sameMerchant = current.merchantName.equals(other.merchantName, ignoreCase = true)
                 val sameType = current.transactionType == other.transactionType
+                val sameOwner = haveCompatibleOwnerContext(current, other)
                 val sameAccount = haveCompatibleAccountContext(current, other)
                 val withinWindow = kotlin.math.abs(
                     Duration.between(current.dateTime, other.dateTime).toMinutes()
                 ) <= 5
 
-                if (sameAmount && sameCurrency && sameMerchant && sameType && sameAccount && withinWindow) {
+                if (sameAmount && sameCurrency && sameMerchant && sameType && sameOwner && sameAccount && withinWindow) {
                     duplicates.add(other)
                     seen.add(other.id)
                 }
@@ -552,6 +553,13 @@ object BalanceCalculator {
             }
         }
         return groups
+    }
+
+    private fun haveCompatibleOwnerContext(a: TransactionEntity, b: TransactionEntity): Boolean {
+        val ownerA = a.ownerId.trim()
+        val ownerB = b.ownerId.trim()
+        if (ownerA.isNotEmpty() && ownerB.isNotEmpty() && ownerA != ownerB) return false
+        return true
     }
 
     private fun haveCompatibleAccountContext(a: TransactionEntity, b: TransactionEntity): Boolean {

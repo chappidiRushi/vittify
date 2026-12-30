@@ -12,6 +12,13 @@ import com.reddy.vittify.data.repository.CategoryRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.repository.CurrencyRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.canDeleteOwnerRecord
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
 import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.presentation.ui.components.charts.VittifyChartPoint
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyListState
@@ -27,33 +34,159 @@ import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class AccountDetailViewModel @Inject constructor(
+class AccountDetailViewModel private constructor(
     savedStateHandle: SavedStateHandle,
     private val transactionRepository: TransactionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
     private val categoryRepository: CategoryRepository,
     private val subcategoryRepository: SubcategoryRepository,
     private val currencyRepository: CurrencyRepository,
-    private val currencyConversionService: CurrencyConversionService
+    private val currencyConversionService: CurrencyConversionService,
+    private val p2pPreferences: P2pSyncPreferencesRepository?,
+    @Suppress("UNUSED_PARAMETER") constructorMarker: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        transactionRepository: TransactionRepository,
+        accountBalanceRepository: AccountBalanceRepository,
+        categoryRepository: CategoryRepository,
+        subcategoryRepository: SubcategoryRepository,
+        currencyRepository: CurrencyRepository,
+        currencyConversionService: CurrencyConversionService,
+        p2pPreferences: P2pSyncPreferencesRepository
+    ) : this(
+        savedStateHandle = savedStateHandle,
+        transactionRepository = transactionRepository,
+        accountBalanceRepository = accountBalanceRepository,
+        categoryRepository = categoryRepository,
+        subcategoryRepository = subcategoryRepository,
+        currencyRepository = currencyRepository,
+        currencyConversionService = currencyConversionService,
+        p2pPreferences = p2pPreferences,
+        constructorMarker = Unit
+    )
+
+    constructor(
+        savedStateHandle: SavedStateHandle,
+        transactionRepository: TransactionRepository,
+        accountBalanceRepository: AccountBalanceRepository,
+        categoryRepository: CategoryRepository,
+        subcategoryRepository: SubcategoryRepository,
+        currencyRepository: CurrencyRepository,
+        currencyConversionService: CurrencyConversionService
+    ) : this(
+        savedStateHandle = savedStateHandle,
+        transactionRepository = transactionRepository,
+        accountBalanceRepository = accountBalanceRepository,
+        categoryRepository = categoryRepository,
+        subcategoryRepository = subcategoryRepository,
+        currencyRepository = currencyRepository,
+        currencyConversionService = currencyConversionService,
+        p2pPreferences = null,
+        constructorMarker = Unit
+    )
     
     private val bankName: String = savedStateHandle.get<String>("bankName") ?: ""
     private val accountLast4: String = savedStateHandle.get<String>("accountLast4") ?: ""
     private val accountIdParam: String = savedStateHandle.get<String>("accountId") ?: ""
 
-    private fun latestBalanceFlow(): Flow<AccountBalanceEntity?> =
+    private fun ownerFilterAccountList(
+        allAccounts: List<AccountBalanceEntity>,
+        targetBank: String,
+        targetLast4: String
+    ): AccountBalanceEntity? {
+        val prefs = p2pPreferences
+        val candidates = allAccounts.filter {
+            it.bankName.equals(targetBank, ignoreCase = true) && it.accountLast4 == targetLast4
+        }
+        if (prefs == null) return candidates.firstOrNull()
+        val myDeviceId = prefs.getDeviceId()
+        val partnerId = prefs.getPartnerDeviceId()
+        return candidates.firstOrNull { isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
+            ?: candidates.firstOrNull()
+    }
+
+    private fun latestBalanceFlow(): Flow<AccountBalanceEntity?> {
+        val baseFlow = if (accountIdParam.isNotBlank()) {
+            accountBalanceRepository.getAccountByIdFlow(accountIdParam)
+        } else if (p2pPreferences == null) {
+            accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4)
+        } else {
+            combine(
+                accountBalanceRepository.getAllLatestBalances(),
+                p2pPreferences.coupleViewState
+            ) { allAccounts, coupleState ->
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val visible = allAccounts.filterByViewMode(
+                    coupleState.viewMode,
+                    coupleState.coupleEnabled,
+                    myDeviceId,
+                    coupleState.partnerDeviceId
+                ) { it.ownerId }
+                ownerFilterAccountList(visible, bankName, accountLast4)
+            }
+        }
+        val prefs = p2pPreferences ?: return baseFlow
+        return combine(baseFlow, prefs.partnerAllowsSeeBalancesFlow) { account, partnerAllowsSeeBalances ->
+            if (account == null) return@combine null
+            val myDeviceId = prefs.getDeviceId()
+            val partnerId = prefs.getPartnerDeviceId()
+            if (isPartnerOwnerRecord(account.ownerId, myDeviceId, partnerId) && !partnerAllowsSeeBalances) {
+                null
+            } else {
+                account
+            }
+        }
+    }
+
+    private fun rawAccountFlow(): Flow<AccountBalanceEntity?> =
         if (accountIdParam.isNotBlank()) {
             accountBalanceRepository.getAccountByIdFlow(accountIdParam)
-        } else {
+        } else if (p2pPreferences == null) {
             accountBalanceRepository.getLatestBalanceFlow(bankName, accountLast4)
+        } else {
+            combine(
+                accountBalanceRepository.getAllLatestBalances(),
+                p2pPreferences.coupleViewState
+            ) { allAccounts, coupleState ->
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val visible = allAccounts.filterByViewMode(
+                    coupleState.viewMode,
+                    coupleState.coupleEnabled,
+                    myDeviceId,
+                    coupleState.partnerDeviceId
+                ) { it.ownerId }
+                ownerFilterAccountList(visible, bankName, accountLast4)
+            }
         }
 
-    private fun accountTransactionsFlow(): Flow<List<TransactionEntity>> =
-        if (accountIdParam.isNotBlank()) {
+    private fun accountTransactionsFlow(): Flow<List<TransactionEntity>> {
+        val txFlow = if (accountIdParam.isNotBlank()) {
             transactionRepository.getTransactionsByAccountId(accountIdParam, accountLast4)
         } else {
             transactionRepository.getTransactionsByAccount(bankName, accountLast4)
         }
+        val prefs = p2pPreferences ?: return txFlow
+        return combine(txFlow, rawAccountFlow(), prefs.coupleViewState) { txs, rawAccount, coupleState ->
+            val myDeviceId = prefs.getDeviceId()
+            val partnerId = coupleState.partnerDeviceId
+            if (rawAccount != null) {
+                val targetIsPartner = isPartnerOwnerRecord(rawAccount.ownerId, myDeviceId, partnerId)
+                txs.filter { tx ->
+                    isPartnerOwnerRecord(tx.ownerId, myDeviceId, partnerId) == targetIsPartner
+                }
+            } else {
+                txs.filterByViewMode(
+                    coupleState.viewMode,
+                    coupleState.coupleEnabled,
+                    myDeviceId,
+                    partnerId
+                ) { it.ownerId }
+            }
+        }
+    }
     
     private val _uiState = MutableStateFlow(AccountDetailUiState())
     val uiState: StateFlow<AccountDetailUiState> = _uiState.asStateFlow()
@@ -224,23 +357,63 @@ class AccountDetailViewModel @Inject constructor(
     
     private fun observeBalanceHistory() {
         viewModelScope.launch {
-            latestBalanceFlow()
-                .collect { latestBalance ->
-                    _uiState.update { state ->
-                        state.copy(currentBalance = latestBalance)
-                    }
+            val prefs = p2pPreferences
+            if (prefs == null) {
+                latestBalanceFlow().collect { latestBalance ->
+                    _uiState.update { state -> state.copy(currentBalance = latestBalance) }
                 }
+            } else {
+                combine(
+                    latestBalanceFlow(),
+                    rawAccountFlow(),
+                    prefs.partnerAllowsSeeBalancesFlow,
+                    prefs.partnerAllowsEditDataFlow,
+                    prefs.partnerAllowsDeleteDataFlow
+                ) { visibleBalance, rawBalance, canSeeBalances, canEditPartner, canDeletePartner ->
+                    val myDeviceId = prefs.getDeviceId()
+                    val partnerId = prefs.getPartnerDeviceId()
+                    val ownerId = rawBalance?.ownerId ?: ""
+                    val isPartner = isPartnerOwnerRecord(ownerId, myDeviceId, partnerId)
+                    _uiState.update { state ->
+                        state.copy(
+                            currentBalance = visibleBalance,
+                            isPartnerAccount = isPartner,
+                            canSeeBalance = !isPartner || canSeeBalances,
+                            canEdit = canEditOwnerRecord(ownerId, myDeviceId, partnerId, canEditPartner),
+                            canDelete = canDeleteOwnerRecord(ownerId, myDeviceId, partnerId, canDeletePartner)
+                        )
+                    }
+                }.collect()
+            }
         }
         
         viewModelScope.launch {
-            selectedDateRange.flatMapLatest { dateRange ->
-                val (startDate, endDate) = getDateRangeValues(dateRange)
-                accountBalanceRepository.getBalanceHistory(
-                    bankName, 
-                    accountLast4,
-                    startDate,
-                    endDate
-                )
+            combine(
+                selectedDateRange.flatMapLatest { dateRange ->
+                    val (startDate, endDate) = getDateRangeValues(dateRange)
+                    accountBalanceRepository.getBalanceHistory(
+                        bankName,
+                        accountLast4,
+                        startDate,
+                        endDate
+                    )
+                },
+                rawAccountFlow(),
+                p2pPreferences?.partnerAllowsSeeBalancesFlow ?: flowOf(true)
+            ) { balanceHistory, rawAccount, partnerAllowsSeeBalances ->
+                val prefs = p2pPreferences
+                if (prefs == null) {
+                    balanceHistory
+                } else {
+                    val myDeviceId = prefs.getDeviceId()
+                    val partnerId = prefs.getPartnerDeviceId()
+                    val targetIsPartner = rawAccount != null && isPartnerOwnerRecord(rawAccount.ownerId, myDeviceId, partnerId)
+                    if (targetIsPartner && !partnerAllowsSeeBalances) {
+                        emptyList()
+                    } else {
+                        balanceHistory.filter { isPartnerOwnerRecord(it.ownerId, myDeviceId, partnerId) == targetIsPartner }
+                    }
+                }
             }.collect { balanceHistory ->
                 _uiState.update { state ->
                     state.copy(balanceHistory = balanceHistory)
@@ -258,7 +431,13 @@ class AccountDetailViewModel @Inject constructor(
                 currencyRepository.effectiveBaseCurrencyCode,
                 currencyConversionService.rateChangeTrigger
             ) { dateRange, latestBalanceEntity, transactions, effectiveCurrency, _ ->
-                val (startDate, endDate) = getDateRangeValues(dateRange)
+                if (latestBalanceEntity == null && p2pPreferences != null && !p2pPreferences.partnerAllowsSeeBalances()) {
+                    val raw = rawAccountFlow().first()
+                    if (raw != null && isPartnerOwnerRecord(raw.ownerId, p2pPreferences.getDeviceId(), p2pPreferences.getPartnerDeviceId())) {
+                        return@combine emptyList()
+                    }
+                }
+                val (_, endDate) = getDateRangeValues(dateRange)
                 val validTransactions = transactions.filter { !it.isDeleted }
 
                 val chartStartDate = when (dateRange) {
@@ -359,8 +538,20 @@ class AccountDetailViewModel @Inject constructor(
         _listState.value = next
     }
 
+    private fun canMutateTransaction(tx: TransactionEntity, isDelete: Boolean): Boolean {
+        val prefs = p2pPreferences ?: return true
+        val myId = prefs.getDeviceId()
+        val partnerId = prefs.getPartnerDeviceId()
+        return if (isDelete) {
+            canDeleteOwnerRecord(tx.ownerId, myId, partnerId, prefs.partnerAllowsDeleteData())
+        } else {
+            canEditOwnerRecord(tx.ownerId, myId, partnerId, prefs.partnerAllowsEditData())
+        }
+    }
+
     fun archiveTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!canMutateTransaction(transaction, isDelete = true)) return@launch
             _deletedTransaction.value = transaction
             transactionRepository.deleteTransaction(transaction, hardDelete = false)
         }
@@ -368,6 +559,7 @@ class AccountDetailViewModel @Inject constructor(
 
     fun hardDeleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!canMutateTransaction(transaction, isDelete = true)) return@launch
             transactionRepository.deleteTransaction(transaction, hardDelete = true)
         }
     }
@@ -376,7 +568,8 @@ class AccountDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val selectedIds = _listState.value.selectedKeys
             if (selectedIds.isEmpty()) return@launch
-            val toArchive = _uiState.value.transactions.filter { it.id in selectedIds }
+            val toArchive = _uiState.value.transactions.filter { it.id in selectedIds && canMutateTransaction(it, isDelete = true) }
+            if (toArchive.isEmpty()) return@launch
             _deletedTransactions.value = toArchive
             transactionRepository.deleteTransactions(toArchive, hardDelete = false)
             _listState.update { it.exitSelection() }
@@ -385,13 +578,17 @@ class AccountDetailViewModel @Inject constructor(
 
     fun undoDeleteTransaction(transaction: TransactionEntity) {
         viewModelScope.launch {
+            if (!canMutateTransaction(transaction, isDelete = true)) return@launch
             transactionRepository.undoDeleteTransaction(transaction)
         }
     }
 
     fun undoDeleteTransactions(transactions: List<TransactionEntity>) {
         viewModelScope.launch {
-            transactionRepository.undoDeleteTransactions(transactions)
+            val allowed = transactions.filter { canMutateTransaction(it, isDelete = true) }
+            if (allowed.isNotEmpty()) {
+                transactionRepository.undoDeleteTransactions(allowed)
+            }
         }
     }
 

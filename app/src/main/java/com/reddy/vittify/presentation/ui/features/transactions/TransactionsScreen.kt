@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -106,6 +107,7 @@ fun TransactionsScreen(
     initialPeriod: String? = null,
     initialCurrency: String? = null,
     initialType: String? = null,
+    initialTagId: Long? = null,
     focusSearch: Boolean = false,
     transactionsViewModel: TransactionsViewModel = hiltViewModel(),
     onTransactionClick: (Long, String) -> Unit = { _, _ -> },
@@ -162,13 +164,15 @@ fun TransactionsScreen(
         initialMerchant,
         initialPeriod,
         initialCurrency,
-        initialType
+        initialType,
+        initialTagId?.toString()
     ).joinToString("|")
     val hasRouteFilters = initialCategory != null ||
         initialMerchant != null ||
         initialPeriod != null ||
         initialCurrency != null ||
-        initialType != null
+        initialType != null ||
+        initialTagId != null
     var lastAppliedRouteKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(routeKey) {
@@ -180,7 +184,8 @@ fun TransactionsScreen(
                 initialMerchant,
                 initialPeriod,
                 initialCurrency,
-                initialType
+                initialType,
+                initialTagId
             )
         } else if (hasRouteFilters && lastAppliedRouteKey != routeKey) {
             lastAppliedRouteKey = routeKey
@@ -189,7 +194,8 @@ fun TransactionsScreen(
                 initialMerchant,
                 initialPeriod,
                 initialCurrency,
-                initialType
+                initialType,
+                initialTagId
             )
         }
     }
@@ -468,7 +474,20 @@ fun TransactionsScreen(
                         vertical = spacing.micro
                     ),
                     headerContent = {
-                        VittifyStatStrip(stats = uiState.totalsStats)
+                        Column(verticalArrangement = Arrangement.spacedBy(spacing.micro)) {
+                            VittifyStatStrip(stats = uiState.totalsStats)
+                            val countText = if (uiState.totals.transactionCount == 1) {
+                                "1 transaction"
+                            } else {
+                                "${uiState.totals.transactionCount} transactions"
+                            }
+                            Text(
+                                text = countText,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = spacing.micro)
+                            )
+                        }
                     },
                     footerContent = {
                         Spacer(modifier = Modifier.height(sizes.bottomBarHeight + spacing.hero))

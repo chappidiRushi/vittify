@@ -105,6 +105,8 @@ class BusinessLogicTransactionAuditBugHuntTest {
     @Inject lateinit var receiptTransactionParser: ReceiptTransactionParser
     @Inject lateinit var aiPreferencesRepository: AiPreferencesRepository
     @Inject lateinit var attachmentService: AttachmentService
+    @Inject lateinit var tagRepository: com.reddy.vittify.data.repository.TagRepository
+    @Inject lateinit var personLedgerRepository: com.reddy.vittify.data.repository.PersonLedgerRepository
 
     private lateinit var context: Context
 
@@ -226,6 +228,7 @@ class BusinessLogicTransactionAuditBugHuntTest {
             currencyRepository = currencyRepository,
             currencyConversionService = currencyConversionService,
             p2pPreferences = p2pPreferences,
+            tagRepository = tagRepository,
             savedStateHandle = SavedStateHandle(),
             context = context
         )
@@ -824,6 +827,8 @@ class BusinessLogicTransactionAuditBugHuntTest {
             p2pPreferences = p2pPreferences,
             receiptTransactionParser = receiptTransactionParser,
             aiPreferencesRepository = aiPreferencesRepository,
+            tagRepository = tagRepository,
+            personLedgerRepository = personLedgerRepository,
             attachmentService = attachmentService,
             context = context
         )

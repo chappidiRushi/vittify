@@ -8,6 +8,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -215,22 +217,18 @@ fun AiSettingsScreen(
                 }
             }
 
-            item(key = "gemini_config") {
-                VittifyPlatter(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize()
-                        .settingOptionHighlight(
-                            id = "enable-ai",
-                            requester = bringIntoViewRequesters["enable-ai"],
-                            highlightedId = highlightedOptionId,
-                            shape = shapes.hero
-                        ),
-                    shape = shapes.hero,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(spacing.standard)) {
+            item(key = "gemini_controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
                         VittifyPreferenceSwitch(
+                            modifier = Modifier.settingOptionHighlight(
+                                id = "enable-ai",
+                                requester = bringIntoViewRequesters["enable-ai"],
+                                highlightedId = highlightedOptionId,
+                                shape = shapes.forListPosition(
+                                    if (uiState.isAiEnabled) ListItemPosition.Top else ListItemPosition.Single
+                                )
+                            ),
                             title = stringResource(R.string.google_gemini),
                             subtitle = stringResource(R.string.online_model),
                             checked = uiState.isAiEnabled,
@@ -238,7 +236,7 @@ fun AiSettingsScreen(
                             iconSpec = VittifyIconSpec.Vector(Icons.Rounded.AutoAwesome),
                             badgeTone = VittifyBadgeTone.PURPLE,
                             badgeShape = VittifyBadgeShape.Flower,
-                            position = ListItemPosition.Single
+                            position = if (uiState.isAiEnabled) ListItemPosition.Top else ListItemPosition.Single
                         )
 
                         AnimatedVisibility(
@@ -246,9 +244,67 @@ fun AiSettingsScreen(
                             enter = if (motion.reducedMotion) fadeIn() else expandVertically() + fadeIn(),
                             exit = if (motion.reducedMotion) fadeOut() else shrinkVertically() + fadeOut()
                         ) {
+                            VittifyListItem(
+                                modifier = Modifier.settingOptionHighlight(
+                                    id = "ai-model",
+                                    requester = bringIntoViewRequesters["ai-model"],
+                                    highlightedId = highlightedOptionId,
+                                    shape = shapes.forListPosition(ListItemPosition.Bottom)
+                                ),
+                                position = ListItemPosition.Bottom,
+                                leading = {
+                                    VittifyCategoryBadge(
+                                        iconSpec = VittifyIconSpec.Vector(Icons.Rounded.Memory),
+                                        tone = VittifyBadgeTone.BLUE,
+                                        badgeShape = VittifyBadgeShape.Squircle,
+                                        badgeSize = sizes.settingsBadge
+                                    )
+                                },
+                                headline = {
+                                    Text(
+                                        text = stringResource(R.string.model_selection),
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                supporting = {
+                                    Text(
+                                        text = uiState.geminiConfig.selectedModel.ifBlank {
+                                            stringResource(R.string.select_model)
+                                        }
+                                    )
+                                },
+                                trailing = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = { showModelPickerSheet = true }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = uiState.isAiEnabled,
+                        enter = if (motion.reducedMotion) fadeIn() else expandVertically() + fadeIn(),
+                        exit = if (motion.reducedMotion) fadeOut() else shrinkVertically() + fadeOut()
+                    ) {
+                        VittifyPlatter(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize()
+                                .padding(top = spacing.tight),
+                            shape = shapes.hero,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer
+                        ) {
                             Column(verticalArrangement = Arrangement.spacedBy(spacing.standard)) {
                                 if (uiState.geminiConfig.apiKey.isBlank()) {
                                     VittifyInlineBanner(
+                                        modifier = Modifier.clickable {
+                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/app/apikey"))
+                                            context.startActivity(intent)
+                                        },
                                         title = stringResource(R.string.missing_api_key),
                                         message = stringResource(R.string.missing_api_key_desc),
                                         tone = VittifyBannerTone.Warning
@@ -268,7 +324,7 @@ fun AiSettingsScreen(
                                         value = uiState.geminiConfig.apiKey,
                                         onValueChange = viewModel::onApiKeyChanged,
                                         label = stringResource(R.string.api_key_label),
-                                        placeholder = stringResource(R.string.api_key_hint),
+                                        placeholder = "Paste Gemini API key",
                                         leadingIcon = Icons.Rounded.Key,
                                         isRequired = true,
                                         showClearButton = false,
@@ -330,58 +386,38 @@ fun AiSettingsScreen(
                                     )
                                 }
 
-                                VittifyHorizontalDivider()
-
-                                Column(
-                                    modifier = Modifier.settingOptionHighlight(
-                                        id = "ai-model",
-                                        requester = bringIntoViewRequesters["ai-model"],
-                                        highlightedId = highlightedOptionId,
-                                        shape = shapes.input
-                                    ),
-                                    verticalArrangement = Arrangement.spacedBy(spacing.tight)
-                                ) {
-                                    VittifyPickerField(
-                                        label = stringResource(R.string.model_selection),
-                                        value = uiState.geminiConfig.selectedModel.ifBlank { null },
-                                        placeholder = stringResource(R.string.select_model),
-                                        leadingIcon = Icons.Rounded.Memory,
-                                        onClick = { showModelPickerSheet = true }
-                                    )
-
-                                    if (uiState.isFetchingModels) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(spacing.tight)
-                                        ) {
-                                            VittifyLoadingIndicator()
-                                            Text(
-                                                text = "Refreshing available models...",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                if (uiState.isFetchingModels) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(spacing.tight)
+                                    ) {
+                                        VittifyLoadingIndicator()
+                                        Text(
+                                            text = "Refreshing available models...",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
+                                }
 
-                                    if (uiState.geminiConfig.selectedModel.isNotBlank()) {
-                                        when (uiState.selectedModelTier) {
-                                            AiModelTier.RECOMMENDED -> VittifyInlineBanner(
-                                                title = stringResource(R.string.model_status_recommended_title),
-                                                message = stringResource(R.string.model_status_recommended_desc),
-                                                tone = VittifyBannerTone.Success
-                                            )
-                                            AiModelTier.PRO -> VittifyInlineBanner(
-                                                title = stringResource(R.string.model_status_pro_title),
-                                                message = stringResource(R.string.model_status_pro_desc),
-                                                tone = VittifyBannerTone.Warning
-                                            )
-                                            AiModelTier.EXPERIMENTAL -> VittifyInlineBanner(
-                                                title = stringResource(R.string.model_status_experimental_title),
-                                                message = stringResource(R.string.model_status_experimental_desc),
-                                                tone = VittifyBannerTone.Info
-                                            )
-                                            AiModelTier.OTHER -> Unit
-                                        }
+                                if (uiState.geminiConfig.selectedModel.isNotBlank()) {
+                                    when (uiState.selectedModelTier) {
+                                        AiModelTier.RECOMMENDED -> VittifyInlineBanner(
+                                            title = stringResource(R.string.model_status_recommended_title),
+                                            message = stringResource(R.string.model_status_recommended_desc),
+                                            tone = VittifyBannerTone.Success
+                                        )
+                                        AiModelTier.PRO -> VittifyInlineBanner(
+                                            title = stringResource(R.string.model_status_pro_title),
+                                            message = stringResource(R.string.model_status_pro_desc),
+                                            tone = VittifyBannerTone.Warning
+                                        )
+                                        AiModelTier.EXPERIMENTAL -> VittifyInlineBanner(
+                                            title = stringResource(R.string.model_status_experimental_title),
+                                            message = stringResource(R.string.model_status_experimental_desc),
+                                            tone = VittifyBannerTone.Info
+                                        )
+                                        AiModelTier.OTHER -> Unit
                                     }
                                 }
 

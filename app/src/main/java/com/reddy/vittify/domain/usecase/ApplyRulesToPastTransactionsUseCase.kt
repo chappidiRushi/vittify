@@ -1,11 +1,14 @@
 package com.reddy.vittify.domain.usecase
 
 import com.reddy.vittify.data.database.entity.TransactionEntity
+import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
 import com.reddy.vittify.domain.model.rule.TransactionRule
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
+import com.reddy.vittify.domain.service.RuleTagApplier
 import com.reddy.vittify.domain.service.TransactionBalanceService
-import com.reddy.vittify.data.repository.TransactionRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -21,7 +24,9 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val ruleRepository: RuleRepository,
     private val ruleEngine: RuleEngine,
-    private val transactionBalanceService: TransactionBalanceService
+    private val ruleTagApplier: RuleTagApplier,
+    private val transactionBalanceService: TransactionBalanceService,
+    private val p2pPreferences: P2pSyncPreferencesRepository? = null
 ) {
     /**
      * Apply a specific rule to all past transactions
@@ -78,6 +83,14 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
                 if (transaction.isDeleted) {
                     return@forEachIndexed
                 }
+                if (p2pPreferences != null && !isLocalOwnerRecord(
+                        ownerId = transaction.ownerId,
+                        myDeviceId = p2pPreferences.getDeviceId(),
+                        partnerDeviceId = p2pPreferences.getPartnerUserId()
+                    )
+                ) {
+                    return@forEachIndexed
+                }
 
                 val smsBody = transaction.smsBody
                 val blockingRule = ruleEngine.shouldBlockTransaction(transaction, smsBody, rules)
@@ -96,6 +109,7 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
                     if (ruleApplications.isNotEmpty()) {
                         transactionBalanceService.updateTransaction(transaction, updatedTransaction)
                         transactionRepository.updateTransaction(updatedTransaction)
+                        ruleTagApplier.applyTagModifications(transaction.id, ruleApplications, transaction.ownerId.ifBlank { null })
                         ruleRepository.saveRuleApplications(ruleApplications)
                         totalUpdated++
                     }
@@ -120,7 +134,15 @@ class ApplyRulesToPastTransactionsUseCase @Inject constructor(
         rule: TransactionRule,
         limit: Int = 10
     ): Flow<List<Pair<TransactionEntity, TransactionEntity>>> = flow {
-        val transactions = transactionRepository.getAllTransactionsList().take(limit)
+        val transactions = transactionRepository.getAllTransactionsList()
+            .filter { tx ->
+                p2pPreferences == null || isLocalOwnerRecord(
+                    ownerId = tx.ownerId,
+                    myDeviceId = p2pPreferences.getDeviceId(),
+                    partnerDeviceId = p2pPreferences.getPartnerUserId()
+                )
+            }
+            .take(limit)
         val previews = mutableListOf<Pair<TransactionEntity, TransactionEntity>>()
 
         transactions.forEach { transaction ->

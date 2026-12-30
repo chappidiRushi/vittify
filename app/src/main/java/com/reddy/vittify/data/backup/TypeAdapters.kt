@@ -116,7 +116,13 @@ class DatabaseSnapshotDeserializer : JsonDeserializer<DatabaseSnapshot> {
             ruleApplications = getList("rule_applications", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.RuleApplicationEntity>>() {}.type),
             webhookProfiles = getList("webhook_profiles", object : com.google.gson.reflect.TypeToken<List<WebhookProfileBackup>>() {}.type),
             exchangeRates = getList("exchange_rates", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.ExchangeRateEntity>>() {}.type),
-            transactionItems = getList("transaction_items", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.TransactionItemEntity>>() {}.type)
+            transactionItems = getList("transaction_items", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.TransactionItemEntity>>() {}.type),
+            tags = getList("tags", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.TagEntity>>() {}.type),
+            transactionTags = getList("transaction_tags", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.TransactionTagEntity>>() {}.type),
+            transactionItemTags = getList("transaction_item_tags", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.TransactionItemTagEntity>>() {}.type),
+            budgetTags = getList("budget_tags", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.BudgetTagEntity>>() {}.type),
+            budgetScopeCategories = getList("budget_scope_categories", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.BudgetScopeCategoryEntity>>() {}.type),
+            personLedgerEntries = getList("person_ledger_entries", object : com.google.gson.reflect.TypeToken<List<com.reddy.vittify.data.database.entity.PersonLedgerEntryEntity>>() {}.type)
         )
     }
 }

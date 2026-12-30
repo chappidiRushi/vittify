@@ -18,6 +18,9 @@ import com.reddy.vittify.data.database.MIGRATION_61_62
 import com.reddy.vittify.data.database.MIGRATION_62_63
 import com.reddy.vittify.data.database.MIGRATION_63_64
 import com.reddy.vittify.data.database.MIGRATION_64_65
+import com.reddy.vittify.data.database.MIGRATION_65_66
+import com.reddy.vittify.data.database.MIGRATION_66_67
+import com.reddy.vittify.data.database.MIGRATION_67_68
 import com.reddy.vittify.data.database.VittifyDatabase
 import com.reddy.vittify.data.database.entity.AccountBalanceEntity
 import com.reddy.vittify.data.database.entity.TransactionEntity
@@ -62,7 +65,9 @@ class DatabaseMigrationAndSqliteBugHuntTest {
         MIGRATION_61_62,
         MIGRATION_62_63,
         MIGRATION_63_64,
-        MIGRATION_64_65
+        MIGRATION_64_65,
+        MIGRATION_65_66,
+        MIGRATION_66_67
     )
 
     @get:Rule
@@ -122,6 +127,80 @@ class DatabaseMigrationAndSqliteBugHuntTest {
         }
         migratedDb.close()
     }
+
+    @Test
+    fun migrate66To67_preservesBudgetsAndCreatesTagAndLedgerTables() {
+        migrationHelper.createDatabase(testDbName, 66).apply {
+            execSQL(
+                """
+                INSERT INTO budgets (name, amount, year, month, currency, is_active, created_at, updated_at)
+                VALUES ('Legacy June', '20000.00', 2026, 6, 'INR', 1, '2026-06-01T00:00:00', '2026-06-01T00:00:00')
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migratedDb = migrationHelper.runMigrationsAndValidate(
+            testDbName,
+            67,
+            true,
+            MIGRATION_66_67
+        )
+        migratedDb.query("SELECT name, scope_mode, net_reimbursements FROM budgets WHERE name = 'Legacy June'").use { cursor ->
+            assertTrue("Expected legacy budget row to survive 66->67 migration", cursor.moveToFirst())
+            assertEquals("ALL", cursor.getString(1))
+            assertEquals(0, cursor.getInt(2))
+        }
+        migratedDb.close()
+    }
+
+    @Test
+    fun migrate67To68_scopesUniqueCardAndAccountIndicesByOwner() {
+        migrationHelper.createDatabase(testDbName, 67).apply {
+            execSQL(
+                """
+                INSERT INTO account_balances (id, bank_name, account_last4, balance, currency, is_credit_card, is_wallet, icon_res_id, icon_name, color, is_sample, timestamp, created_at, updated_at, owner_id)
+                VALUES ('acc-me', 'HDFC', '4321', '1000.00', 'INR', 0, 0, 0, '', '#33B5E5', 0, '2026-12-01T00:00:00', '2026-12-01T00:00:00', '2026-12-01T00:00:00', 'dev-me')
+                """.trimIndent()
+            )
+            execSQL(
+                """
+                INSERT INTO cards (card_last4, card_type, bank_name, is_active, created_at, updated_at, currency, is_sample, owner_id)
+                VALUES ('4321', 'CREDIT', 'HDFC', 1, '2026-12-01T00:00:00', '2026-12-01T00:00:00', 'INR', 0, 'dev-me')
+                """.trimIndent()
+            )
+            close()
+        }
+
+        val migratedDb = migrationHelper.runMigrationsAndValidate(
+            testDbName,
+            68,
+            true,
+            MIGRATION_67_68
+        )
+        migratedDb.execSQL(
+            """
+            INSERT INTO account_balances (id, bank_name, account_last4, balance, currency, is_credit_card, is_wallet, icon_res_id, icon_name, color, is_sample, timestamp, created_at, updated_at, owner_id)
+            VALUES ('acc-partner', 'HDFC', '4321', '5000.00', 'INR', 0, 0, 0, '', '#33B5E5', 0, '2026-12-01T00:00:00', '2026-12-01T00:00:00', '2026-12-01T00:00:00', 'dev-partner')
+            """.trimIndent()
+        )
+        migratedDb.execSQL(
+            """
+            INSERT INTO cards (card_last4, card_type, bank_name, is_active, created_at, updated_at, currency, is_sample, owner_id)
+            VALUES ('4321', 'CREDIT', 'HDFC', 1, '2026-12-01T00:00:00', '2026-12-01T00:00:00', 'INR', 0, 'dev-partner')
+            """.trimIndent()
+        )
+        migratedDb.query("SELECT COUNT(*) FROM account_balances WHERE bank_name = 'HDFC' AND account_last4 = '4321'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(2, cursor.getInt(0))
+        }
+        migratedDb.query("SELECT COUNT(*) FROM cards WHERE bank_name = 'HDFC' AND card_last4 = '4321'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(2, cursor.getInt(0))
+        }
+        migratedDb.close()
+    }
+
 
     @Test
     fun sqliteEdgeCaseStress_specialCharactersExtremePrecisionAndSoftDelete() = runBlocking {

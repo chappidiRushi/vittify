@@ -8,6 +8,13 @@ import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.data.database.entity.TransactionType
 import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.canDeleteOwnerRecord
+import com.reddy.vittify.data.sync.model.canEditOwnerRecord
+import com.reddy.vittify.data.sync.model.coupleViewState
+import com.reddy.vittify.data.sync.model.filterByViewMode
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
+import com.reddy.vittify.data.sync.model.isPartnerOwnerRecord
 import com.reddy.vittify.domain.model.BalanceCalculator
 import com.reddy.vittify.domain.usecase.AddTransactionUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -47,20 +54,101 @@ data class AccountAuditUiState(
     /** Chronological (oldest → newest) bank-statement rows with running balance. */
     val ledgerRows: List<LedgerRow> = emptyList(),
     val flaggedMissingCount: Int = 0,
+    val canEdit: Boolean = true,
+    val canDelete: Boolean = true,
     val successMessage: String? = null,
     val errorMessage: String? = null
 )
 
 @HiltViewModel
-class AccountAuditViewModel @Inject constructor(
+class AccountAuditViewModel private constructor(
     private val transactionRepository: TransactionRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
     private val addTransactionUseCase: AddTransactionUseCase,
-    private val currencyConversionService: CurrencyConversionService
+    private val currencyConversionService: CurrencyConversionService,
+    private val p2pPreferences: P2pSyncPreferencesRepository?,
+    @Suppress("UNUSED_PARAMETER") constructorMarker: Unit
 ) : ViewModel() {
+
+    @Inject
+    constructor(
+        transactionRepository: TransactionRepository,
+        accountBalanceRepository: AccountBalanceRepository,
+        addTransactionUseCase: AddTransactionUseCase,
+        currencyConversionService: CurrencyConversionService,
+        p2pPreferences: P2pSyncPreferencesRepository
+    ) : this(
+        transactionRepository = transactionRepository,
+        accountBalanceRepository = accountBalanceRepository,
+        addTransactionUseCase = addTransactionUseCase,
+        currencyConversionService = currencyConversionService,
+        p2pPreferences = p2pPreferences,
+        constructorMarker = Unit
+    )
+
+    constructor(
+        transactionRepository: TransactionRepository,
+        accountBalanceRepository: AccountBalanceRepository,
+        addTransactionUseCase: AddTransactionUseCase,
+        currencyConversionService: CurrencyConversionService
+    ) : this(
+        transactionRepository = transactionRepository,
+        accountBalanceRepository = accountBalanceRepository,
+        addTransactionUseCase = addTransactionUseCase,
+        currencyConversionService = currencyConversionService,
+        p2pPreferences = null,
+        constructorMarker = Unit
+    )
 
     private val _uiState = MutableStateFlow(AccountAuditUiState())
     val uiState: StateFlow<AccountAuditUiState> = _uiState.asStateFlow()
+
+    private suspend fun resolveTargetAccount(
+        accountId: String?,
+        bankName: String,
+        accountLast4: String
+    ): AccountBalanceEntity? {
+        if (!accountId.isNullOrBlank()) {
+            return accountBalanceRepository.getAccountById(accountId)
+        }
+        val allAccounts = accountBalanceRepository.getAllLatestBalances().first()
+        val prefs = p2pPreferences
+        val scopedAccounts = if (prefs != null) {
+            val coupleState = prefs.coupleViewState.first()
+            allAccounts.filterByViewMode(
+                coupleState.viewMode,
+                coupleState.coupleEnabled,
+                prefs.getDeviceId(),
+                coupleState.partnerDeviceId
+            ) { it.ownerId }
+        } else {
+            allAccounts
+        }
+        val candidates = scopedAccounts.filter {
+            it.bankName.equals(bankName, ignoreCase = true) &&
+                (accountLast4.isBlank() || it.accountLast4 == accountLast4)
+        }
+        return if (prefs != null) {
+            val myId = prefs.getDeviceId()
+            val partnerId = prefs.getPartnerDeviceId()
+            candidates.firstOrNull { isLocalOwnerRecord(it.ownerId, myId, partnerId) }
+                ?: candidates.firstOrNull()
+                ?: accountBalanceRepository.getLatestBalanceForLocalOwner(bankName, accountLast4)
+        } else {
+            candidates.firstOrNull() ?: accountBalanceRepository.getLatestBalance(bankName, accountLast4)
+        }
+    }
+
+    private suspend fun filterTransactionsForAccountOwner(
+        transactions: List<TransactionEntity>,
+        account: AccountBalanceEntity
+    ): List<TransactionEntity> {
+        val prefs = p2pPreferences ?: return transactions
+        val myId = prefs.getDeviceId()
+        val partnerId = prefs.getPartnerDeviceId()
+        val accountIsPartner = isPartnerOwnerRecord(account.ownerId, myId, partnerId)
+        return transactions.filter { isPartnerOwnerRecord(it.ownerId, myId, partnerId) == accountIsPartner }
+    }
 
     fun runAudit(
         accountId: String? = null,
@@ -78,15 +166,22 @@ class AccountAuditViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                // 1. Prioritize fetching by account unique ID; fallback to bankName + accountLast4
-                val latestBalance = if (!accountId.isNullOrBlank()) {
-                    accountBalanceRepository.getAccountById(accountId)
-                } else {
-                    val allAccounts = accountBalanceRepository.getAllLatestBalances().first()
-                    allAccounts.firstOrNull {
-                        it.bankName.equals(bankName, ignoreCase = true) &&
-                        (accountLast4.isBlank() || it.accountLast4 == accountLast4)
-                    } ?: accountBalanceRepository.getLatestBalance(bankName, accountLast4)
+                // 1. Prioritize fetching by account unique ID; fallback to owner-scoped bankName + accountLast4
+                val latestBalance = resolveTargetAccount(accountId, bankName, accountLast4)
+                val prefs = p2pPreferences
+                val myId = prefs?.getDeviceId() ?: ""
+                val partnerId = prefs?.getPartnerDeviceId()
+                val canSeeBalances = prefs?.partnerAllowsSeeBalances() ?: true
+                val canEditPartner = prefs?.partnerAllowsEditData() ?: false
+                val canDeletePartner = prefs?.partnerAllowsDeleteData() ?: false
+                if (latestBalance != null && isPartnerOwnerRecord(latestBalance.ownerId, myId, partnerId) && !canSeeBalances) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Balance auditing is hidden because partner disabled balance sharing"
+                        )
+                    }
+                    return@launch
                 }
 
                 val resolvedAccountId = latestBalance?.id ?: accountId ?: ""
@@ -100,7 +195,7 @@ class AccountAuditViewModel @Inject constructor(
                     balance = BigDecimal.ZERO
                 )
 
-                if (latestBalance != null) {
+                if (latestBalance != null && !isPartnerOwnerRecord(latestBalance.ownerId, myId, partnerId)) {
                     accountBalanceRepository.ensureInitialBalanceForAccount(latestBalance)
                 }
 
@@ -109,12 +204,13 @@ class AccountAuditViewModel @Inject constructor(
                 val creditLimit = account.creditLimit
                 val currentBalance = account.balance
 
-                // 2. Get all transactions for this account using unified single source of truth
-                val transactions = transactionRepository.getTransactionsForAccount(
+                // 2. Get all transactions for this account and filter strictly by owner
+                val rawTransactions = transactionRepository.getTransactionsForAccount(
                     accountId = account.id,
                     bankName = account.bankName,
                     accountLast4 = account.accountLast4
                 )
+                val transactions = filterTransactionsForAccountOwner(rawTransactions, account)
 
                 // 3. Compute audit summary using unified BalanceCalculator single source of truth
                 val convertedAmounts = buildConvertedAmounts(account, transactions)
@@ -153,7 +249,9 @@ class AccountAuditViewModel @Inject constructor(
                         duplicateSuspects = duplicateSuspects,
                         allTransactions = transactions,
                         ledgerRows = ledgerRows,
-                        flaggedMissingCount = audit.flaggedMissingCount
+                        flaggedMissingCount = audit.flaggedMissingCount,
+                        canEdit = canEditOwnerRecord(account.ownerId, myId, partnerId, canEditPartner),
+                        canDelete = canDeleteOwnerRecord(account.ownerId, myId, partnerId, canDeletePartner)
                     )
                 }
             } catch (e: Exception) {
@@ -176,17 +274,14 @@ class AccountAuditViewModel @Inject constructor(
 
         viewModelScope.launch {
             try {
-                val latestBalance = if (state.accountId.isNotBlank()) {
-                    accountBalanceRepository.getAccountById(state.accountId)
-                } else {
-                    val allAccounts = accountBalanceRepository.getAllLatestBalances().first()
-                    allAccounts.firstOrNull {
-                        it.bankName.equals(state.bankName, ignoreCase = true) &&
-                        (state.accountLast4.isBlank() || it.accountLast4 == state.accountLast4)
-                    } ?: accountBalanceRepository.getLatestBalance(state.bankName, state.accountLast4)
-                }
+                val latestBalance = resolveTargetAccount(state.accountId, state.bankName, state.accountLast4)
 
                 if (latestBalance != null) {
+                    val prefs = p2pPreferences
+                    if (prefs != null && !canEditOwnerRecord(latestBalance.ownerId, prefs.getDeviceId(), prefs.getPartnerDeviceId(), prefs.partnerAllowsEditData())) {
+                        _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                        return@launch
+                    }
                     accountBalanceRepository.updateBalanceById(latestBalance.id, state.expectedBalance)
                     _uiState.update { it.copy(successMessage = "Balance fixed successfully") }
                     // Re-run audit to reflect updated state
@@ -215,6 +310,12 @@ class AccountAuditViewModel @Inject constructor(
     fun markDuplicateDismissed(transactionId: Long) {
         viewModelScope.launch {
             try {
+                val tx = transactionRepository.getTransactionById(transactionId)
+                val prefs = p2pPreferences
+                if (tx != null && prefs != null && !canEditOwnerRecord(tx.ownerId, prefs.getDeviceId(), prefs.getPartnerDeviceId(), prefs.partnerAllowsEditData())) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                    return@launch
+                }
                 transactionRepository.markDuplicateDismissed(transactionId, true)
                 _uiState.update { it.copy(successMessage = "Marked as intentional") }
 
@@ -234,8 +335,20 @@ class AccountAuditViewModel @Inject constructor(
     fun markGroupAsNotDuplicate(group: DuplicateGroup) {
         viewModelScope.launch {
             try {
-                val ids = group.transactions.map { it.id }
-                transactionRepository.markDuplicatesDismissed(ids, true)
+                val prefs = p2pPreferences
+                val editableIds = if (prefs != null) {
+                    val myId = prefs.getDeviceId()
+                    val partnerId = prefs.getPartnerDeviceId()
+                    val canEditPartner = prefs.partnerAllowsEditData()
+                    group.transactions.filter { canEditOwnerRecord(it.ownerId, myId, partnerId, canEditPartner) }.map { it.id }
+                } else {
+                    group.transactions.map { it.id }
+                }
+                if (editableIds.isEmpty()) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner editing is disabled") }
+                    return@launch
+                }
+                transactionRepository.markDuplicatesDismissed(editableIds, true)
                 _uiState.update { it.copy(successMessage = "All marked as intentional") }
 
                 val state = _uiState.value
@@ -254,6 +367,12 @@ class AccountAuditViewModel @Inject constructor(
     fun deleteTransaction(transactionId: Long, successMsg: String = "Transaction removed") {
         viewModelScope.launch {
             try {
+                val tx = transactionRepository.getTransactionById(transactionId)
+                val prefs = p2pPreferences
+                if (tx != null && prefs != null && !canDeleteOwnerRecord(tx.ownerId, prefs.getDeviceId(), prefs.getPartnerDeviceId(), prefs.partnerAllowsDeleteData())) {
+                    _uiState.update { it.copy(errorMessage = "Read-only: partner deletion is disabled") }
+                    return@launch
+                }
                 transactionRepository.deleteTransactionById(transactionId)
                 _uiState.update { it.copy(successMessage = successMsg) }
 
@@ -280,22 +399,25 @@ class AccountAuditViewModel @Inject constructor(
             try {
                 _uiState.update { it.copy(isLoading = true) }
 
-                val latestBalance = if (state.accountId.isNotBlank()) {
-                    accountBalanceRepository.getAccountById(state.accountId)
-                } else {
-                    val allAccounts = accountBalanceRepository.getAllLatestBalances().first()
-                    allAccounts.firstOrNull {
-                        it.bankName.equals(bankName, ignoreCase = true) &&
-                        (accountLast4.isBlank() || it.accountLast4 == accountLast4)
-                    } ?: accountBalanceRepository.getLatestBalance(bankName, accountLast4)
-                }
+                val latestBalance = resolveTargetAccount(state.accountId, bankName, accountLast4)
 
                 if (latestBalance != null) {
-                    val transactions = transactionRepository.getTransactionsForAccount(
+                    val prefs = p2pPreferences
+                    if (prefs != null && !canEditOwnerRecord(latestBalance.ownerId, prefs.getDeviceId(), prefs.getPartnerDeviceId(), prefs.partnerAllowsEditData())) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                errorMessage = "Read-only: partner editing is disabled"
+                            )
+                        }
+                        return@launch
+                    }
+                    val rawTransactions = transactionRepository.getTransactionsForAccount(
                         accountId = latestBalance.id,
                         bankName = latestBalance.bankName,
                         accountLast4 = latestBalance.accountLast4
                     )
+                    val transactions = filterTransactionsForAccountOwner(rawTransactions, latestBalance)
                     val convertedAmounts = buildConvertedAmounts(latestBalance, transactions)
                     val audit = BalanceCalculator.computeAccountAudit(latestBalance, transactions, convertedAmounts)
                     accountBalanceRepository.updateBalanceById(latestBalance.id, audit.expectedBalance)

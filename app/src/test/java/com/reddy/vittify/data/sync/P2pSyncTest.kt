@@ -468,5 +468,189 @@ class P2pSyncTest {
         assertEquals("#FF9800", restored.color)
         assertTrue(restored.isSystem)
     }
+
+    @Test
+    fun testHandshakeDefaultSchemaVersionMatchesV68() {
+        val handshake = HandshakePayload(lastSyncTimestamp = 0L)
+        assertEquals(68, handshake.schemaVersion)
+    }
+
+    @Test
+    fun testTransactionItemsAndTagsPayloadSerialization() {
+        val itemsPayload = com.reddy.vittify.data.sync.model.TransactionItemsSyncPayload(
+            transactionUuid = "tx-split-1",
+            items = listOf(
+                com.reddy.vittify.data.sync.model.TransactionItemSyncItem(
+                    name = "Prenatal",
+                    amount = BigDecimal("1200.50"),
+                    category = "Healthcare",
+                    subcategory = "Pharmacy"
+                ),
+                com.reddy.vittify.data.sync.model.TransactionItemSyncItem(
+                    name = "Soap",
+                    amount = BigDecimal("800.00"),
+                    category = "Shopping",
+                    subcategory = null
+                )
+            )
+        )
+        val restoredItems = serializer.fromJson(
+            serializer.toJson(itemsPayload),
+            com.reddy.vittify.data.sync.model.TransactionItemsSyncPayload::class.java
+        )
+        assertEquals("tx-split-1", restoredItems.transactionUuid)
+        assertEquals(2, restoredItems.items.size)
+        assertEquals("Prenatal", restoredItems.items[0].name)
+        assertEquals(BigDecimal("1200.50"), restoredItems.items[0].amount)
+        assertEquals("Pharmacy", restoredItems.items[0].subcategory)
+        assertNull(restoredItems.items[1].subcategory)
+
+        val personKey = com.reddy.vittify.data.sync.model.TagNaturalKey(
+            ownerId = "dev-a",
+            type = com.reddy.vittify.data.database.entity.TagType.PERSON,
+            normalizedName = "wife"
+        )
+        val eventKey = com.reddy.vittify.data.sync.model.TagNaturalKey(
+            ownerId = "dev-a",
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            normalizedName = "pregnancy"
+        )
+        val tagsPayload = com.reddy.vittify.data.sync.model.TransactionTagsSyncPayload(
+            transactionUuid = "tx-split-1",
+            transactionTags = listOf(personKey, eventKey),
+            itemTags = listOf(
+                com.reddy.vittify.data.sync.model.TransactionItemTagSyncGroup(
+                    itemIndex = 0,
+                    itemName = "Prenatal",
+                    itemAmount = BigDecimal("1200.50"),
+                    tags = listOf(personKey, eventKey)
+                )
+            )
+        )
+        val restoredTags = serializer.fromJson(
+            serializer.toJson(tagsPayload),
+            com.reddy.vittify.data.sync.model.TransactionTagsSyncPayload::class.java
+        )
+        assertEquals(2, restoredTags.transactionTags.size)
+        assertEquals(1, restoredTags.itemTags.size)
+        assertEquals(2, restoredTags.itemTags[0].tags.size)
+    }
+
+    @Test
+    fun testBudgetScopeAndLedgerPayloadSerialization() {
+        val tagKey = com.reddy.vittify.data.sync.model.TagNaturalKey(
+            ownerId = "dev-a",
+            type = com.reddy.vittify.data.database.entity.TagType.TAG,
+            normalizedName = "pregnancy"
+        )
+        val filtered = com.reddy.vittify.data.sync.model.BudgetScopeSyncPayload(
+            budgetOwnerId = "dev-a",
+            budgetName = "Pregnancy Fund",
+            budgetYear = 2026,
+            budgetMonth = 12,
+            scopeMode = com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED,
+            netReimbursements = true,
+            categories = listOf(com.reddy.vittify.data.sync.model.BudgetScopeCategorySyncItem("Health", "Hospital")),
+            tags = listOf(tagKey)
+        )
+        val restoredFiltered = serializer.fromJson(
+            serializer.toJson(filtered),
+            com.reddy.vittify.data.sync.model.BudgetScopeSyncPayload::class.java
+        )
+        assertEquals(com.reddy.vittify.data.database.entity.BudgetScopeMode.FILTERED, restoredFiltered.scopeMode)
+        assertTrue(restoredFiltered.netReimbursements)
+        assertEquals(1, restoredFiltered.categories.size)
+        assertEquals(1, restoredFiltered.tags.size)
+
+        val debtPayload = com.reddy.vittify.data.sync.model.PersonLedgerEntrySyncPayload(
+            uuid = "led-debt-1",
+            ownerId = "dev-a",
+            personKey = tagKey.copy(type = com.reddy.vittify.data.database.entity.TagType.PERSON, normalizedName = "rahul"),
+            transactionUuid = "tx-1",
+            itemIndex = 0,
+            itemName = "Dinner",
+            direction = com.reddy.vittify.data.database.entity.LedgerDirection.LENT,
+            amount = BigDecimal("500.00"),
+            currency = "INR",
+            settledEntryUuid = null,
+            note = "Split dinner",
+            dateTime = LocalDateTime.of(2026, 12, 20, 20, 0),
+            updatedAt = LocalDateTime.of(2026, 12, 20, 20, 5)
+        )
+        val settlePayload = debtPayload.copy(
+            uuid = "led-settle-1",
+            direction = com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_RECEIVED,
+            amount = BigDecimal("200.00"),
+            settledEntryUuid = "led-debt-1"
+        )
+        val restoredSettle = serializer.fromJson(
+            serializer.toJson(settlePayload),
+            com.reddy.vittify.data.sync.model.PersonLedgerEntrySyncPayload::class.java
+        )
+        assertEquals("led-debt-1", restoredSettle.settledEntryUuid)
+        assertEquals(com.reddy.vittify.data.database.entity.LedgerDirection.SETTLEMENT_RECEIVED, restoredSettle.direction)
+        assertEquals(BigDecimal("200.00"), restoredSettle.amount)
+    }
+
+    @Test
+    fun testRecordAckResultPreservesExplicitEmptyListVsNull() {
+        val explicitEmpty = com.reddy.vittify.data.sync.engine.RecordAckResult(sequenceNumber = 5, recordIds = emptyList())
+        val legacyNull = com.reddy.vittify.data.sync.engine.RecordAckResult(sequenceNumber = 5, recordIds = null)
+        assertNotNull(explicitEmpty.recordIds)
+        assertTrue(explicitEmpty.recordIds!!.isEmpty())
+        assertNull(legacyNull.recordIds)
+    }
+
+    @Test
+    fun testReadableClusterIdFormatAndServiceIdBounds() {
+        val regex = Regex("^vittify-[a-z]{3,6}-[1-9][0-9]$")
+        repeat(50) {
+            val code = com.reddy.vittify.data.sync.qr.P2pPairingParser.generateReadableClusterId()
+            assertTrue("Expected readable cluster code, got: $code", regex.matches(code))
+            val compact = code.replace("-", "")
+            assertTrue("Expected compact code <= 15 chars, got ${compact.length}", compact.length <= 15)
+        }
+    }
+
+    @Test
+    fun testPairingParserNormalizesCaseAndDetectsSelfPairing() {
+        val parsed = com.reddy.vittify.data.sync.qr.P2pPairingParser.parse(
+            rawInput = "  Vittify-Mint-42  ",
+            ownClusterId = "vittify-amber-11",
+            ownDeviceId = "dev-self",
+            cryptoEngine = cryptoEngine
+        )
+        assertTrue(parsed is com.reddy.vittify.data.sync.qr.P2pPairingParser.ParseResult.Valid)
+        val valid = parsed as com.reddy.vittify.data.sync.qr.P2pPairingParser.ParseResult.Valid
+        assertEquals("vittify-mint-42", valid.clusterId)
+
+        val selfParsed = com.reddy.vittify.data.sync.qr.P2pPairingParser.parse(
+            rawInput = "Vittify-Mint-42",
+            ownClusterId = "vittify-mint-42",
+            ownDeviceId = "dev-self",
+            cryptoEngine = cryptoEngine
+        )
+        assertTrue(selfParsed is com.reddy.vittify.data.sync.qr.P2pPairingParser.ParseResult.SelfPairingError)
+    }
+
+    @Test
+    fun testPairingTransferPayloadSerializationRoundtrip() {
+        val payload = com.reddy.vittify.data.sync.model.PairingTransferPayload(
+            clusterId = "vittify-mint-42",
+            secretKeyBase64 = "c2VjcmV0LWtleS1iYXNlNjQ=",
+            senderDeviceId = "dev-a",
+            senderDeviceName = "Rushi's Pixel",
+            isAck = false
+        )
+        val restored = serializer.fromJson(
+            serializer.toJson(payload),
+            com.reddy.vittify.data.sync.model.PairingTransferPayload::class.java
+        )
+        assertEquals(payload.clusterId, restored.clusterId)
+        assertEquals(payload.secretKeyBase64, restored.secretKeyBase64)
+        assertEquals(payload.senderDeviceId, restored.senderDeviceId)
+        assertEquals(payload.senderDeviceName, restored.senderDeviceName)
+        assertEquals(payload.isAck, restored.isAck)
+    }
 }
 

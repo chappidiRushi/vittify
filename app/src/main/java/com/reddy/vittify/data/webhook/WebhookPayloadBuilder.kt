@@ -14,6 +14,9 @@ import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.BudgetRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.ViewMode
+import com.reddy.vittify.data.sync.model.filterByViewMode
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -43,9 +46,23 @@ class WebhookPayloadBuilder @Inject constructor(
     private val transactionRepository: TransactionRepository,
     private val budgetRepository: BudgetRepository,
     private val accountBalanceRepository: AccountBalanceRepository,
-    private val subscriptionRepository: SubscriptionRepository
+    private val subscriptionRepository: SubscriptionRepository,
+    private val p2pPreferences: dagger.Lazy<P2pSyncPreferencesRepository>? = null
 ) {
     private val formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME
+
+    private fun <T> List<T>.onlyLocalOwner(ownerIdSelector: (T) -> String): List<T> {
+        val prefs = p2pPreferences?.get() ?: return this
+        val myId = prefs.getDeviceId()
+        val partnerId = prefs.getPartnerUserId()
+        return filter { item ->
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                ownerId = ownerIdSelector(item),
+                myDeviceId = myId,
+                partnerDeviceId = partnerId
+            )
+        }
+    }
 
     suspend fun build(
         profile: WebhookProfileEntity,
@@ -137,7 +154,7 @@ class WebhookPayloadBuilder @Inject constructor(
             endDate = range.end.toLocalDate(),
             currency = currency,
             transactionType = null
-        ).first().filterNot { it.isSample }
+        ).first().filterNot { it.isSample }.onlyLocalOwner { it.ownerId }
         val income = transactions.filter { it.transactionType == TransactionType.INCOME }.sumAmounts()
         val expense = transactions.filter { it.transactionType == TransactionType.EXPENSE }.sumAmounts()
         val categories = transactions
@@ -162,15 +179,32 @@ class WebhookPayloadBuilder @Inject constructor(
 
     private suspend fun buildBudgets(range: WebhookDateRange, currency: String): List<WebhookBudgetPayload> {
         val budgets = budgetRepository.getAllBudgets().first()
-            .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) }
+            .filter { budget ->
+                !budget.isSample &&
+                    budget.currency.equals(currency, ignoreCase = true) &&
+                    !budget.endDate.isBefore(range.start) &&
+                    !budget.startDate.isAfter(range.end)
+            }
+            .onlyLocalOwner { it.ownerId }
         return budgets.map { budget ->
-            val spending = transactionRepository.getTransactionsBetweenDates(
-                budget.startDate,
-                budget.endDate
-            ).first()
-                .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) && it.transactionType == TransactionType.EXPENSE }
-                .sumAmounts()
-            val limits = budgetRepository.getCategoryLimitsForBudgetSync(budget.id)
+            val prefs = p2pPreferences?.get()
+            val myId = prefs?.getDeviceId() ?: ""
+            val partnerId = prefs?.getPartnerUserId()
+            val localFilter: ((com.reddy.vittify.data.database.entity.TransactionEntity) -> Boolean)? = if (prefs != null) {
+                { tx ->
+                    com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                        ownerId = tx.ownerId,
+                        myDeviceId = myId,
+                        partnerDeviceId = partnerId
+                    )
+                }
+            } else null
+            val budgetWithSpending = budgetRepository.getBudgetWithSpending(
+                budget = budget,
+                displayCurrency = currency,
+                transactionFilter = localFilter,
+                excludeSampleTransactions = true
+            )
             WebhookBudgetPayload(
                 id = "budget_${budget.id}",
                 name = budget.name,
@@ -180,8 +214,8 @@ class WebhookPayloadBuilder @Inject constructor(
                 budgetType = budget.budgetType.name,
                 startDate = budget.startDate.format(formatter),
                 endDate = budget.endDate.format(formatter),
-                spending = spending.asPlainStringSafe(),
-                categories = limits.map {
+                spending = budgetWithSpending.currentSpending.asPlainStringSafe(),
+                categories = budgetWithSpending.categoryLimits.map {
                     WebhookBudgetCategoryPayload(
                         category = it.categoryName,
                         limit = it.limitAmount.asPlainStringSafe()
@@ -194,6 +228,7 @@ class WebhookPayloadBuilder @Inject constructor(
     private suspend fun buildAccounts(currency: String): List<WebhookAccountPayload> {
         val accounts = accountBalanceRepository.getAllLatestBalances().first()
             .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) }
+            .onlyLocalOwner { it.ownerId }
         return accounts.map { account ->
             WebhookAccountPayload(
                 id = account.id,
@@ -212,6 +247,7 @@ class WebhookPayloadBuilder @Inject constructor(
     private suspend fun buildSubscriptions(currency: String): List<WebhookSubscriptionPayload> {
         val subscriptions = subscriptionRepository.getAllSubscriptions().first()
             .filter { !it.isSample && it.currency.equals(currency, ignoreCase = true) }
+            .onlyLocalOwner { it.ownerId }
         return subscriptions.map {
             WebhookSubscriptionPayload(
                 id = "subscription_${it.id}",
@@ -244,6 +280,7 @@ class WebhookPayloadBuilder @Inject constructor(
         val accountsMap = accountBalanceRepository.getAllBalances().first().associateBy { it.id.toString() }
         return transactions
             .filter { !it.isSample }
+            .onlyLocalOwner { it.ownerId }
             .map {
                 val account = it.accountId?.let { id -> accountsMap[id] }
                 val txnId = it.uuid.ifBlank { "txn_${it.id}" }

@@ -55,6 +55,7 @@ import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -89,14 +90,22 @@ fun VittifyBalanceChart(
     val (minVal, maxVal) = remember(sorted) {
         val rawMin = sorted.minOf { it.value }
         val rawMax = sorted.maxOf { it.value }
-        val span = (rawMax - rawMin).takeIf { it > BigDecimal.ZERO } ?: BigDecimal.ONE
-        val pad = span * BigDecimal("0.1")
-        val paddedMin = if (rawMin >= BigDecimal.ZERO) {
-            (rawMin - pad).coerceAtLeast(BigDecimal.ZERO)
+        if (rawMin.compareTo(rawMax) == 0) {
+            when {
+                rawMax > BigDecimal.ZERO -> BigDecimal.ZERO to rawMax.multiply(BigDecimal("1.2")).setScale(2, RoundingMode.HALF_UP)
+                rawMax < BigDecimal.ZERO -> rawMax.multiply(BigDecimal("1.2")).setScale(2, RoundingMode.HALF_UP) to BigDecimal.ZERO
+                else -> BigDecimal.ZERO to BigDecimal("100")
+            }
         } else {
-            rawMin - pad
+            val span = rawMax - rawMin
+            val pad = span * BigDecimal("0.1")
+            val paddedMin = if (rawMin >= BigDecimal.ZERO) {
+                (rawMin - pad).coerceAtLeast(BigDecimal.ZERO)
+            } else {
+                rawMin - pad
+            }
+            paddedMin to (rawMax + pad)
         }
-        paddedMin to (rawMax + pad)
     }
 
     val minDisplay = remember(minVal, currencyCode) {
@@ -140,7 +149,7 @@ fun VittifyBalanceChart(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "$startLabel – $endLabel",
+                text = if (sorted.size == 1 || startLabel == endLabel) startLabel else "$startLabel – $endLabel",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -24,6 +24,7 @@ import com.reddy.vittify.data.repository.AccountBalanceRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.domain.repository.RuleRepository
 import com.reddy.vittify.domain.service.RuleEngine
+import com.reddy.vittify.domain.service.RuleTagApplier
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -57,6 +58,7 @@ class DataPrivacyViewModel @Inject constructor(
     private val accountBalanceRepository: AccountBalanceRepository,
     private val ruleRepository: RuleRepository,
     private val ruleEngine: RuleEngine,
+    private val ruleTagApplier: RuleTagApplier,
     private val database: VittifyDatabase
 ) : ViewModel() {
 
@@ -398,6 +400,7 @@ class DataPrivacyViewModel @Inject constructor(
                                         it.copy(transactionId = rowId.toString())
                                     }
                                     ruleRepository.saveRuleApplications(applicationsWithId)
+                                    ruleTagApplier.applyTagModifications(rowId, applicationsWithId, entityWithRules.ownerId.ifBlank { null })
                                 }
 
                                 val accountEntity = resolvedAccountEntities[compositeKey]

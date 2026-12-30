@@ -32,5 +32,6 @@ data class BackupSyncState(
     val isTestingConnection: Boolean = false,
     val recoverableAuthIntent: Intent? = null,
     val showRestorePassphraseDialog: Boolean = false,
-    val restoreTargetFile: CloudFileInfo? = null
+    val restoreTargetFile: CloudFileInfo? = null,
+    val restorePassphraseError: String? = null
 )

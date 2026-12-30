@@ -26,7 +26,8 @@ class TransactionRepository @Inject constructor(
     private val syncChangeTracker: dagger.Lazy<com.reddy.vittify.data.sync.SyncChangeTracker>? = null,
     private val p2pPreferences: dagger.Lazy<com.reddy.vittify.data.sync.P2pSyncPreferencesRepository>? = null,
     private val accountBalanceDao: dagger.Lazy<com.reddy.vittify.data.database.dao.AccountBalanceDao>? = null,
-    private val currencyConversionService: dagger.Lazy<com.reddy.vittify.data.currency.CurrencyConversionService>? = null
+    private val currencyConversionService: dagger.Lazy<com.reddy.vittify.data.currency.CurrencyConversionService>? = null,
+    private val personLedgerRepository: dagger.Lazy<PersonLedgerRepository>? = null
 ) {
     fun getAllTransactions(): Flow<List<TransactionEntity>> = transactionDao.getAllTransactions()
         .map { list -> list.filter { !it.transactionType.isBalanceMarker() } }
@@ -124,12 +125,29 @@ class TransactionRepository @Inject constructor(
             endDate: LocalDateTime
     ): Double? = transactionDao.getTotalAmountByTypeAndPeriod(type, startDate, endDate)
 
+    private fun isLocalOwner(ownerId: String): Boolean {
+        val prefs = p2pPreferences?.get() ?: return ownerId.isBlank()
+        return com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+            ownerId = ownerId,
+            myDeviceId = prefs.getDeviceId(),
+            partnerDeviceId = prefs.getPartnerUserId()
+        )
+    }
+
     suspend fun insertTransaction(transaction: TransactionEntity): Long {
         val myDeviceId = p2pPreferences?.get()?.getDeviceId() ?: ""
         val owner = if (transaction.ownerId.isBlank()) {
-            val accOwner = (transaction.accountId?.let { accountBalanceDao?.get()?.getBalanceById(it) }
-                ?: transaction.fromAccount?.let { accountBalanceDao?.get()?.getAccountByLast4(it) })?.ownerId
-            accOwner?.takeIf { it.isNotBlank() } ?: myDeviceId
+            val accDao = accountBalanceDao?.get()
+            val resolvedAcc = transaction.accountId?.let { accDao?.getBalanceById(it) }
+                ?: transaction.fromAccount?.let { last4 ->
+                    accDao?.getAllBalances()?.first()?.firstOrNull {
+                        isLocalOwner(it.ownerId) && (it.accountLast4 == last4 || it.accountLast4.endsWith(last4))
+                    } ?: accDao?.getAccountByLast4(last4)
+                }
+            val localAccOwner = resolvedAcc?.ownerId?.takeIf {
+                it.isNotBlank() && isLocalOwner(it)
+            }
+            localAccOwner ?: myDeviceId
         } else transaction.ownerId
         val stamped = transaction.copy(ownerId = owner)
         val id = transactionDao.insertTransaction(stamped)
@@ -140,11 +158,26 @@ class TransactionRepository @Inject constructor(
 
     suspend fun insertTransactions(transactions: List<TransactionEntity>) {
         val myDeviceId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val accDao = accountBalanceDao?.get()
+        val allAccounts by lazy { mutableListOf<com.reddy.vittify.data.database.entity.AccountBalanceEntity>() }
+        var accountsLoaded = false
+        suspend fun findLocalAccByLast4(last4: String): com.reddy.vittify.data.database.entity.AccountBalanceEntity? {
+            if (!accountsLoaded && accDao != null) {
+                allAccounts.addAll(accDao.getAllBalances().first())
+                accountsLoaded = true
+            }
+            return allAccounts.firstOrNull {
+                isLocalOwner(it.ownerId) && (it.accountLast4 == last4 || it.accountLast4.endsWith(last4))
+            } ?: accDao?.getAccountByLast4(last4)
+        }
         val stampedList = transactions.map { tx ->
             if (tx.ownerId.isBlank()) {
-                val accOwner = (tx.accountId?.let { accountBalanceDao?.get()?.getBalanceById(it) }
-                    ?: tx.fromAccount?.let { accountBalanceDao?.get()?.getAccountByLast4(it) })?.ownerId
-                val owner = accOwner?.takeIf { it.isNotBlank() } ?: myDeviceId
+                val resolvedAcc = tx.accountId?.let { accDao?.getBalanceById(it) }
+                    ?: tx.fromAccount?.let { findLocalAccByLast4(it) }
+                val localAccOwner = resolvedAcc?.ownerId?.takeIf {
+                    it.isNotBlank() && isLocalOwner(it)
+                }
+                val owner = localAccOwner ?: myDeviceId
                 tx.copy(ownerId = owner)
             } else tx
         }
@@ -171,7 +204,10 @@ class TransactionRepository @Inject constructor(
         if (!existing.isDeleted) {
             val deletedEntity = existing.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deletedEntity)
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(existing.id)
             syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        } else if (hardDelete) {
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(existing.id)
         }
     }
 
@@ -187,17 +223,26 @@ class TransactionRepository @Inject constructor(
         if (!transaction.isDeleted) {
             val deletedEntity = transaction.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deletedEntity)
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(id)
             syncChangeTracker?.get()?.trackTransaction(deletedEntity, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
+        } else if (hardDelete) {
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(id)
         }
     }
 
     suspend fun deleteAllTransactions() = transactionDao.deleteAllTransactions()
 
+    suspend fun deleteAllLocalTransactions(): Int {
+        val myId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val partnerId = p2pPreferences?.get()?.getPartnerUserId().orEmpty()
+        return transactionDao.deleteAllTransactionsForOwner(myId, partnerId)
+    }
+
     suspend fun deleteSampleTransactions() = transactionDao.deleteSampleTransactions()
 
-    // Helper method to check if transaction exists by SMS body
+    // Helper method to check if local transaction exists by SMS body (isolated from partner rows)
     suspend fun getTransactionBySmsBody(smsBody: String): TransactionEntity? =
-            transactionDao.getTransactionBySmsBody(smsBody)
+        transactionDao.getTransactionsBySmsBody(smsBody).firstOrNull { isLocalOwner(it.ownerId) }
 
     // Helper method to look up a transaction by its stable UUID
     suspend fun getTransactionByUuid(uuid: String): TransactionEntity? =
@@ -216,7 +261,7 @@ class TransactionRepository @Inject constructor(
             accountId = accountId,
             startDate = startDate,
             endDate = endDate
-        )
+        ).filter { isLocalOwner(it.ownerId) }
 
     suspend fun undoDeleteTransaction(transaction: TransactionEntity) {
         val existing = transactionDao.getTransactionById(transaction.id) ?: return
@@ -245,6 +290,7 @@ class TransactionRepository @Inject constructor(
         toMutate.filter { !it.isDeleted }.forEach {
             val deleted = it.copy(isDeleted = true, updatedAt = now)
             triggerRecalculationForTransaction(deleted)
+            personLedgerRepository?.get()?.deleteEntriesForTransaction(it.id)
             syncChangeTracker?.get()?.trackTransaction(deleted, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_DELETE)
         }
     }
@@ -257,12 +303,22 @@ class TransactionRepository @Inject constructor(
         if (transaction.transactionType.isBalanceMarker()) {
             return -1L
         }
+        val myDeviceId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val copyingPartnerRecord = !isLocalOwner(transaction.ownerId)
         val now = LocalDateTime.now()
         val duplicate = transaction.copy(
             id = 0,
             uuid = java.util.UUID.randomUUID().toString(),
             balanceAfter = null,
             isDeleted = false,
+            ownerId = myDeviceId,
+            accountId = if (copyingPartnerRecord) null else transaction.accountId,
+            fromAccountId = if (copyingPartnerRecord) null else transaction.fromAccountId,
+            toAccountId = if (copyingPartnerRecord) null else transaction.toAccountId,
+            fromAccount = if (copyingPartnerRecord) null else transaction.fromAccount,
+            toAccount = if (copyingPartnerRecord) null else transaction.toAccount,
+            subscriptionId = if (copyingPartnerRecord) null else transaction.subscriptionId,
+            isRecurring = if (copyingPartnerRecord) false else transaction.isRecurring,
             createdAt = now,
             updatedAt = now
         )
@@ -271,6 +327,7 @@ class TransactionRepository @Inject constructor(
             val items = getItemsForTransactionSync(transaction.id)
             if (items.isNotEmpty()) {
                 insertTransactionItems(items.map { it.copy(id = 0, transactionId = newId) })
+                trackTransactionItemsSnapshot(newId)
             }
             transactionBalanceService.get().applyTransaction(
                 transaction = duplicate.copy(id = newId),
@@ -328,12 +385,26 @@ class TransactionRepository @Inject constructor(
         }
     }
 
-    suspend fun permanentlyDeleteAllArchivedTransactions(): Int =
-        transactionDao.deleteAllArchivedTransactions()
+    suspend fun permanentlyDeleteAllArchivedTransactions(): Int {
+        val prefs = p2pPreferences?.get()
+        return if (prefs == null || prefs.isPartnerAllowsDeleteData()) {
+            transactionDao.deleteAllArchivedTransactions()
+        } else {
+            transactionDao.deleteAllArchivedTransactionsForOwner(
+                myDeviceId = prefs.getDeviceId(),
+                partnerDeviceId = prefs.getPartnerUserId().orEmpty()
+            )
+        }
+    }
 
     suspend fun autoDeleteArchivedTransactions(days: Int): Int {
         val cutoffDate = LocalDateTime.now().minusDays(days.toLong())
-        return transactionDao.deleteArchivedTransactionsOlderThan(cutoffDate)
+        val prefs = p2pPreferences?.get() ?: return transactionDao.deleteArchivedTransactionsOlderThan(cutoffDate)
+        return transactionDao.deleteArchivedTransactionsOlderThanForOwner(
+            cutoffDate = cutoffDate,
+            myDeviceId = prefs.getDeviceId(),
+            partnerDeviceId = prefs.getPartnerUserId().orEmpty()
+        )
     }
 
     private suspend fun triggerRecalculationForTransaction(transaction: TransactionEntity) {
@@ -341,11 +412,31 @@ class TransactionRepository @Inject constructor(
     }
 
     suspend fun updateCategoryForMerchant(merchantName: String, newCategory: String) {
-        transactionDao.updateCategoryForMerchant(merchantName, newCategory)
+        val myId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val partnerId = p2pPreferences?.get()?.getPartnerUserId().orEmpty()
+        val now = LocalDateTime.now()
+        val affected = transactionDao.getTransactionsByMerchantForOwner(merchantName, myId, partnerId)
+        transactionDao.updateCategoryForMerchantForOwner(merchantName, newCategory, myId, partnerId, now)
+        affected.forEach { tx ->
+            syncChangeTracker?.get()?.trackTransaction(
+                tx.copy(category = newCategory, updatedAt = now),
+                com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE
+            )
+        }
     }
 
     suspend fun updateCategoryAndSubcategoryForMerchantContains(merchantName: String, newCategory: String, newSubcategory: String?) {
-        transactionDao.updateCategoryAndSubcategoryForMerchantContains(merchantName, newCategory, newSubcategory)
+        val myId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val partnerId = p2pPreferences?.get()?.getPartnerUserId().orEmpty()
+        val now = LocalDateTime.now()
+        val affected = transactionDao.getTransactionsByMerchantContainsForOwner(merchantName, myId, partnerId)
+        transactionDao.updateCategoryAndSubcategoryForMerchantContainsForOwner(merchantName, newCategory, newSubcategory, myId, partnerId, now)
+        affected.forEach { tx ->
+            syncChangeTracker?.get()?.trackTransaction(
+                tx.copy(category = newCategory, subcategory = newSubcategory, updatedAt = now),
+                com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE
+            )
+        }
     }
 
     // Transaction Items
@@ -385,6 +476,26 @@ class TransactionRepository @Inject constructor(
 
     suspend fun deleteItemsForTransaction(transactionId: Long) =
         transactionItemDao.deleteItemsForTransaction(transactionId)
+
+    suspend fun trackTransactionItemsSnapshot(transactionId: Long) {
+        val tracker = syncChangeTracker?.get() ?: return
+        val tx = transactionDao.getTransactionById(transactionId) ?: return
+        if (tx.uuid.isBlank()) return
+        val items = transactionItemDao.getItemsForTransactionSync(transactionId).sortedBy { it.id }
+        tracker.trackTransactionItems(
+            com.reddy.vittify.data.sync.model.TransactionItemsSyncPayload(
+                transactionUuid = tx.uuid,
+                items = items.map {
+                    com.reddy.vittify.data.sync.model.TransactionItemSyncItem(
+                        name = it.name,
+                        amount = it.amount,
+                        category = it.category,
+                        subcategory = it.subcategory
+                    )
+                }
+            )
+        )
+    }
 
     suspend fun getOtherTransactionCountForMerchant(merchantName: String, excludeId: Long): Int {
         return transactionDao.getTransactionCountForMerchant(merchantName, excludeId)
@@ -466,8 +577,11 @@ class TransactionRepository @Inject constructor(
         transactions: List<TransactionEntity>,
         filter: ((TransactionEntity) -> Boolean)?
     ): Map<String, MonthlyBreakdown> {
-        val accountsById = accountBalanceDao?.get()?.getAllBalances()?.first()
-            ?.associateBy { it.id } ?: emptyMap()
+        val allBalances = accountBalanceDao?.get()?.getAllBalances()?.first() ?: emptyList()
+        val accountsById = allBalances.associateBy { it.id }
+        val prefs = p2pPreferences?.get()
+        val myId = prefs?.getDeviceId() ?: ""
+        val partnerId = prefs?.getPartnerUserId()
         val effectiveList = if (filter != null) transactions.filter(filter) else transactions
         return effectiveList.groupBy { it.currency }.mapValues { (_, currencyTransactions) ->
             var income = BigDecimal.ZERO
@@ -477,7 +591,21 @@ class TransactionRepository @Inject constructor(
                     TransactionType.INCOME -> income += transaction.amount
                     TransactionType.EXPENSE, TransactionType.INVESTMENT -> expenses += transaction.amount
                     TransactionType.CREDIT -> {
-                        val isCc = transaction.accountId?.let { accountsById[it]?.isCreditCard } == true
+                        val explicitId = transaction.accountId?.ifBlank { null } ?: transaction.fromAccountId?.ifBlank { null }
+                        val isCc = if (explicitId != null) {
+                            accountsById[explicitId]?.isCreditCard == true
+                        } else {
+                            val last4 = transaction.fromAccount?.trim()?.takeIf { it.isNotEmpty() }
+                            if (last4 != null) {
+                                val matching = allBalances.filter { acc ->
+                                    acc.accountLast4.equals(last4, ignoreCase = true) &&
+                                        (prefs == null ||
+                                            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(acc.ownerId, myId, partnerId) ==
+                                            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(transaction.ownerId.ifBlank { myId }, myId, partnerId))
+                                }
+                                matching.isNotEmpty() && matching.all { it.isCreditCard }
+                            } else false
+                        }
                         if (isCc) {
                             expenses += transaction.amount
                         } else {
@@ -618,18 +746,47 @@ class TransactionRepository @Inject constructor(
             oldAccountId: String,
             newAccountId: String
     ) {
+        val affected = transactionDao.getAllTransactionsIncludingDeleted().first().filter {
+            it.accountId == oldAccountId || it.fromAccountId == oldAccountId || it.toAccountId == oldAccountId
+        }
         transactionDao.updateAccountIdForTransactions(
                 oldAccountId,
                 newAccountId
         )
+        val now = LocalDateTime.now()
+        affected.forEach { tx ->
+            val updated = tx.copy(
+                accountId = if (tx.accountId == oldAccountId) newAccountId else tx.accountId,
+                fromAccountId = if (tx.fromAccountId == oldAccountId) newAccountId else tx.fromAccountId,
+                toAccountId = if (tx.toAccountId == oldAccountId) newAccountId else tx.toAccountId,
+                updatedAt = now
+            )
+            syncChangeTracker?.get()?.trackTransaction(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
     }
 
     suspend fun updateTransactionsCategory(oldCategory: String, newCategory: String, newSubcategory: String?) {
-        transactionDao.updateTransactionsCategory(oldCategory, newCategory, newSubcategory)
+        val affected = transactionDao.getAllTransactionsIncludingDeleted().first().filter {
+            it.category == oldCategory && isLocalOwner(it.ownerId)
+        }
+        val now = LocalDateTime.now()
+        affected.forEach { tx ->
+            val updated = tx.copy(
+                category = newCategory,
+                subcategory = newSubcategory,
+                updatedAt = now
+            )
+            transactionDao.updateTransaction(updated)
+            syncChangeTracker?.get()?.trackTransaction(
+                updated,
+                com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE
+            )
+        }
     }
 
     suspend fun getTransactionCountByCategory(category: String): Int {
-        return transactionDao.getTransactionCountByCategory(category)
+        return transactionDao.getAllTransactionsIncludingDeleted().first()
+            .count { !it.isDeleted && it.category == category && isLocalOwner(it.ownerId) }
     }
 
     suspend fun findPotentialDuplicates(
@@ -638,34 +795,108 @@ class TransactionRepository @Inject constructor(
         endDate: LocalDateTime
     ): List<TransactionEntity> {
         return transactionDao.findPotentialDuplicates(startDate, endDate)
-            .filter { it.amount.compareTo(amount) == 0 }
+            .filter { it.amount.compareTo(amount) == 0 && isLocalOwner(it.ownerId) }
+    }
+
+    suspend fun getTransactionsInDateWindow(
+        startDate: LocalDateTime,
+        endDate: LocalDateTime
+    ): List<TransactionEntity> {
+        return transactionDao.findPotentialDuplicates(startDate, endDate)
+            .filter { isLocalOwner(it.ownerId) }
+    }
+
+    suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long? {
+        if (merchantName.isBlank()) return null
+        val trimmed = merchantName.trim()
+        val prefs = p2pPreferences?.get() ?: return transactionDao.findLatestSubscriptionIdByMerchant(trimmed)
+        return transactionDao.getTransactionsByMerchantForOwner(
+            merchantName = trimmed,
+            myDeviceId = prefs.getDeviceId(),
+            partnerDeviceId = prefs.getPartnerUserId().orEmpty()
+        )
+            .filter { !it.isDeleted && it.subscriptionId != null }
+            .maxByOrNull { it.dateTime }
+            ?.subscriptionId
+            ?: transactionDao.findLatestSubscriptionIdByMerchant(trimmed)
     }
 
     fun getRecentlyUsedSubcategories(limit: Int = 10): Flow<List<RecentSubcategoryInfo>> =
         transactionDao.getRecentlyUsedSubcategories(limit)
 
     suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int {
-        return transactionDao.unlinkTransactionsByIds(transactionIds)
+        val count = transactionDao.unlinkTransactionsByIds(transactionIds)
+        val now = LocalDateTime.now()
+        transactionIds.forEach { id ->
+            transactionDao.getTransactionById(id)?.let { updated ->
+                syncChangeTracker?.get()?.trackTransaction(
+                    updated.copy(updatedAt = now),
+                    com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE
+                )
+            }
+        }
+        return count
     }
 
     suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int {
-        return transactionDao.clearAccountLinksForIds(transactionIds)
+        val count = transactionDao.clearAccountLinksForIds(transactionIds)
+        val now = LocalDateTime.now()
+        transactionIds.forEach { id ->
+            transactionDao.getTransactionById(id)?.let { updated ->
+                syncChangeTracker?.get()?.trackTransaction(
+                    updated.copy(updatedAt = now),
+                    com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE
+                )
+            }
+        }
+        return count
     }
 
     suspend fun unlinkTransactionsForAccount(accountId: String): Int {
-        return transactionDao.unlinkTransactionsForAccount(accountId)
+        val affected = transactionDao.getAllTransactionsIncludingDeleted().first().filter {
+            it.accountId == accountId || it.fromAccountId == accountId || it.toAccountId == accountId
+        }
+        val count = transactionDao.unlinkTransactionsForAccount(accountId)
+        val now = LocalDateTime.now()
+        affected.forEach { tx ->
+            val updated = tx.copy(
+                accountId = null,
+                fromAccountId = null,
+                toAccountId = null,
+                updatedAt = now
+            )
+            syncChangeTracker?.get()?.trackTransaction(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
+        return count
     }
 
     suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int {
-        return transactionDao.updateMerchantName(transactionId, merchantName)
+        val now = LocalDateTime.now()
+        val count = transactionDao.updateMerchantName(transactionId, merchantName, now)
+        transactionDao.getTransactionById(transactionId)?.let { updated ->
+            syncChangeTracker?.get()?.trackTransaction(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
+        return count
     }
 
     suspend fun markDuplicateDismissed(transactionId: Long, isDismissed: Boolean = true): Int {
-        return transactionDao.updateDuplicateDismissed(transactionId, isDismissed)
+        val now = LocalDateTime.now()
+        val count = transactionDao.updateDuplicateDismissed(transactionId, isDismissed, now)
+        transactionDao.getTransactionById(transactionId)?.let { updated ->
+            syncChangeTracker?.get()?.trackTransaction(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+        }
+        return count
     }
 
     suspend fun markDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean = true): Int {
-        return transactionDao.updateDuplicatesDismissed(transactionIds, isDismissed)
+        val now = LocalDateTime.now()
+        val count = transactionDao.updateDuplicatesDismissed(transactionIds, isDismissed, now)
+        transactionIds.forEach { id ->
+            transactionDao.getTransactionById(id)?.let { updated ->
+                syncChangeTracker?.get()?.trackTransaction(updated, com.reddy.vittify.data.sync.model.SyncChangeEntity.OP_UPDATE)
+            }
+        }
+        return count
     }
 
     /**
@@ -681,7 +912,19 @@ class TransactionRepository @Inject constructor(
     ) {
         val deletedIdSet = accountIds.filter { it.isNotBlank() }.toSet()
         val allBalances = accountBalanceDao?.get()?.getAllBalances()?.first() ?: emptyList()
-        val allSurvivingAccounts = allBalances.filter { it.id !in deletedIdSet }
+        val deletedOwnerIds = allBalances.filter { it.id in deletedIdSet }.map { it.ownerId }.toSet()
+        val myId = p2pPreferences?.get()?.getDeviceId() ?: ""
+        val partnerId = p2pPreferences?.get()?.getPartnerUserId()
+        fun matchesDeletedOwner(ownerId: String): Boolean {
+            if (deletedOwnerIds.isEmpty()) {
+                return com.reddy.vittify.data.sync.model.isLocalOwnerRecord(ownerId, myId, partnerId)
+            }
+            return ownerId in deletedOwnerIds ||
+                (deletedOwnerIds.any { com.reddy.vittify.data.sync.model.isLocalOwnerRecord(it, myId, partnerId) } &&
+                    com.reddy.vittify.data.sync.model.isLocalOwnerRecord(ownerId, myId, partnerId))
+        }
+
+        val allSurvivingAccounts = allBalances.filter { it.id !in deletedIdSet && matchesDeletedOwner(it.ownerId) }
         val survivingById = allSurvivingAccounts.associateBy { it.id }
         val survivingByLast4 = allSurvivingAccounts.associateBy { it.accountLast4.trim().lowercase() }
 
@@ -694,12 +937,12 @@ class TransactionRepository @Inject constructor(
         fun isSourceDeletedAccount(tx: TransactionEntity): Boolean {
             if (!tx.fromAccountId.isNullOrBlank()) return tx.fromAccountId in deletedIdSet
             if (!tx.accountId.isNullOrBlank()) return tx.accountId in deletedIdSet
-            return isAccountMatch(accountLast4, tx.fromAccount)
+            return matchesDeletedOwner(tx.ownerId) && isAccountMatch(accountLast4, tx.fromAccount)
         }
 
         fun isDestDeletedAccount(tx: TransactionEntity): Boolean {
             if (!tx.toAccountId.isNullOrBlank()) return tx.toAccountId in deletedIdSet
-            return isAccountMatch(accountLast4, tx.toAccount)
+            return matchesDeletedOwner(tx.ownerId) && isAccountMatch(accountLast4, tx.toAccount)
         }
 
         val relatedTxns = allTxns.filter { tx ->
@@ -711,7 +954,7 @@ class TransactionRepository @Inject constructor(
                     (tx.accountId != null && tx.accountId in deletedIdSet) ||
                         (tx.fromAccountId != null && tx.fromAccountId in deletedIdSet)
                 } else {
-                    isAccountMatch(accountLast4, tx.fromAccount)
+                    matchesDeletedOwner(tx.ownerId) && isAccountMatch(accountLast4, tx.fromAccount)
                 }
             }
         }

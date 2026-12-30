@@ -12,6 +12,7 @@ import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.DataSanitizationRepository
 import com.reddy.vittify.data.repository.TransactionRepository
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.isLocalOwnerRecord
 import com.reddy.vittify.worker.ArchiveAutoDeleteScheduler
 import com.reddy.vittify.worker.ArchiveAutoDeleteWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,7 +80,10 @@ class DataSanitizationViewModel @Inject constructor(
                 _archivedSearchQuery,
                 selectionFlow,
                 autoDeleteConfigFlow
-            ) { txList, query, (selMode, selIds), (autoDelEnabled, autoDelDays) ->
+            ) { rawTxList, query, (selMode, selIds), (autoDelEnabled, autoDelDays) ->
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerDeviceId()
+                val txList = rawTxList.filter { isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId) }
                 val filtered = if (query.isBlank()) {
                     txList
                 } else {

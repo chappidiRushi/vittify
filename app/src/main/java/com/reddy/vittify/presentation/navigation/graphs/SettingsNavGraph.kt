@@ -5,11 +5,15 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.toRoute
 import com.reddy.vittify.presentation.navigation.About
+import com.reddy.vittify.presentation.navigation.AboutAndDeveloper
 import com.reddy.vittify.presentation.navigation.AccountAudit
 import com.reddy.vittify.presentation.navigation.AiSettings
 import com.reddy.vittify.presentation.navigation.Appearance
+import com.reddy.vittify.presentation.navigation.AutoCaptureSettings
+import com.reddy.vittify.presentation.navigation.BackupImportReports
 import com.reddy.vittify.presentation.navigation.Budgets
 import com.reddy.vittify.presentation.navigation.Categories
+import com.reddy.vittify.presentation.navigation.CategoriesAndTags
 import com.reddy.vittify.presentation.navigation.CloudBackup
 import com.reddy.vittify.presentation.navigation.ComponentPreview
 import com.reddy.vittify.presentation.navigation.CoupleTracker
@@ -25,6 +29,7 @@ import com.reddy.vittify.presentation.navigation.Home
 import com.reddy.vittify.presentation.navigation.ImportWizard
 import com.reddy.vittify.presentation.navigation.Licenses
 import com.reddy.vittify.presentation.navigation.ManageAccounts
+import com.reddy.vittify.presentation.navigation.PeopleAndTags
 import com.reddy.vittify.presentation.navigation.ManageArchivedTransactions
 import com.reddy.vittify.presentation.navigation.NotificationSettings
 import com.reddy.vittify.presentation.navigation.P2pDeviceSync
@@ -33,10 +38,13 @@ import com.reddy.vittify.presentation.navigation.PrivacyPolicy
 import com.reddy.vittify.presentation.navigation.Profile
 import com.reddy.vittify.presentation.navigation.Rules
 import com.reddy.vittify.presentation.navigation.Settings
+import com.reddy.vittify.presentation.navigation.SettingsDeepLink
 import com.reddy.vittify.presentation.navigation.SmsSettings
+import com.reddy.vittify.presentation.navigation.SyncAndDevices
 import com.reddy.vittify.presentation.navigation.SyncSms
 import com.reddy.vittify.presentation.navigation.TermsOfService
 import com.reddy.vittify.presentation.navigation.TransactionSettings
+import com.reddy.vittify.presentation.navigation.TransactionsAndCurrencySettings
 import com.reddy.vittify.presentation.navigation.UnrecognizedSms
 import com.reddy.vittify.presentation.navigation.WebCompanion
 import com.reddy.vittify.presentation.navigation.WebhookEditor
@@ -46,7 +54,7 @@ import com.reddy.vittify.presentation.navigation.safePopBackStack
 import com.reddy.vittify.presentation.ui.features.couple.CoupleTrackerScreen
 import com.reddy.vittify.presentation.ui.features.profile.ProfileScreen
 import com.reddy.vittify.presentation.ui.features.settings.SettingsScreen
-import com.reddy.vittify.presentation.ui.features.settings.about.AboutScreen
+import com.reddy.vittify.presentation.ui.features.settings.about.AboutAndDeveloperScreen
 import com.reddy.vittify.presentation.ui.features.settings.about.CreditsScreen
 import com.reddy.vittify.presentation.ui.features.settings.about.FaqScreen
 import com.reddy.vittify.presentation.ui.features.settings.about.GuidesScreen
@@ -55,23 +63,18 @@ import com.reddy.vittify.presentation.ui.features.settings.about.PrivacyPolicySc
 import com.reddy.vittify.presentation.ui.features.settings.about.TermsOfServiceScreen
 import com.reddy.vittify.presentation.ui.features.settings.ai.AiSettingsScreen
 import com.reddy.vittify.presentation.ui.features.settings.appearance.AppearanceScreen
-import com.reddy.vittify.presentation.ui.features.settings.cloudbackup.BackupSyncScreen
-import com.reddy.vittify.presentation.ui.features.settings.currency.CurrencySettingsScreen
-import com.reddy.vittify.presentation.ui.features.settings.customization.CustomizationScreen
+import com.reddy.vittify.presentation.ui.features.settings.autocapture.AutoCaptureScreen
+import com.reddy.vittify.presentation.ui.features.settings.cloudbackup.BackupImportReportsScreen
 import com.reddy.vittify.presentation.ui.features.settings.dataprivacy.DataPrivacyScreen
 import com.reddy.vittify.presentation.ui.features.settings.developer.ComponentPreviewScreen
-import com.reddy.vittify.presentation.ui.features.settings.developer.DeveloperScreen
 import com.reddy.vittify.presentation.ui.features.settings.importwizard.ImportWizardScreen
 import com.reddy.vittify.presentation.ui.features.settings.notifications.NotificationScreen
 import com.reddy.vittify.presentation.ui.features.settings.sanitization.DataSanitizationScreen
-import com.reddy.vittify.presentation.ui.features.settings.sms.SMSScreen
-import com.reddy.vittify.presentation.ui.features.settings.statementsreports.StatementsReportsScreen
-import com.reddy.vittify.presentation.ui.features.settings.transactions.TransactionSettingsScreen
+import com.reddy.vittify.presentation.ui.features.settings.sync.SyncAndDevicesScreen
+import com.reddy.vittify.presentation.ui.features.settings.transactions.TransactionsAndCurrencyScreen
 import com.reddy.vittify.presentation.ui.features.settings.webhooks.WebhookEditorScreen
-import com.reddy.vittify.presentation.ui.features.settings.webhooks.WebhooksScreen
 import com.reddy.vittify.presentation.ui.features.sync.SyncSmsScreen
 import com.reddy.vittify.presentation.ui.features.sync.p2p.P2pSyncScreen
-import com.reddy.vittify.webcompanion.ui.WebCompanionScreen
 
 fun NavGraphBuilder.settingsNavGraph(
     navController: NavHostController
@@ -81,34 +84,49 @@ fun NavGraphBuilder.settingsNavGraph(
         SettingsScreen(
             targetSettingId = targetSettingId,
             onNavigateBack = { navController.safePopBackStack() },
-            onNavigateToCategories = { navController.safeNavigate(Categories) },
+            onNavigateToCategories = { navController.safeNavigate(CategoriesAndTags()) },
+            onNavigateToPeopleAndTags = { navController.safeNavigate(CategoriesAndTags(initialSection = 1)) },
+            onNavigateToCategoriesAndTags = { navController.safeNavigate(CategoriesAndTags()) },
             onNavigateToManageAccounts = { navController.safeNavigate(ManageAccounts) },
             onNavigateToRules = { navController.safeNavigate(Rules) },
             onNavigateToAppearance = { navController.safeNavigate(Appearance()) },
             onNavigateToProfile = { navController.safeNavigate(Profile) },
-            onNavigateToCustomization = { navController.safeNavigate(Customization()) },
-            onNavigateToSms = { navController.safeNavigate(SmsSettings()) },
+            onNavigateToCustomization = { navController.safeNavigate(Appearance(targetOptionId = "global-search")) },
+            onNavigateToAutoCapture = { navController.safeNavigate(AutoCaptureSettings()) },
+            onNavigateToSms = { navController.safeNavigate(AutoCaptureSettings()) },
             onNavigateToNotifications = { navController.safeNavigate(NotificationSettings()) },
-            onNavigateToWebhooks = { navController.safeNavigate(Webhooks) },
+            onNavigateToTransactionsAndCurrency = { navController.safeNavigate(TransactionsAndCurrencySettings()) },
+            onNavigateToWebhooks = { navController.safeNavigate(SyncAndDevices(initialTab = 2)) },
             onNavigateToBudgets = { navController.safeNavigate(Budgets()) },
             onNavigateToDataPrivacy = { navController.safeNavigate(DataPrivacy()) },
-            onNavigateToCloudBackup = { navController.safeNavigate(CloudBackup()) },
-            onNavigateToWebCompanion = { navController.safeNavigate(WebCompanion) },
+            onNavigateToBackupImportReports = { navController.safeNavigate(BackupImportReports()) },
+            onNavigateToCloudBackup = { navController.safeNavigate(BackupImportReports()) },
+            onNavigateToSyncAndDevices = { navController.safeNavigate(SyncAndDevices()) },
+            onNavigateToWebCompanion = { navController.safeNavigate(SyncAndDevices(initialTab = 1)) },
             onNavigateToP2pSync = { navController.safeNavigate(P2pDeviceSync) },
-            onNavigateToCoupleTracker = { navController.safeNavigate(CoupleTracker) },
-            onNavigateToAbout = { navController.safeNavigate(About) },
-            onNavigateToCurrency = { navController.safeNavigate(CurrencySettings()) },
-            onNavigateToPdfReport = { navController.safeNavigate(PdfReport) },
+            onNavigateToCoupleTracker = { navController.safeNavigate(SyncAndDevices(initialTab = 0)) },
+            onNavigateToAboutAndDeveloper = { navController.safeNavigate(AboutAndDeveloper()) },
+            onNavigateToAbout = { navController.safeNavigate(AboutAndDeveloper(initialTab = 0)) },
+            onNavigateToCurrency = { navController.safeNavigate(TransactionsAndCurrencySettings(targetOptionId = "display-currency")) },
+            onNavigateToPdfReport = { navController.safeNavigate(BackupImportReports(initialTab = 2)) },
             onNavigateToAi = { navController.safeNavigate(AiSettings()) },
             onNavigateToManageArchivedTransactions = { navController.safeNavigate(DataSanitization(initialTab = "archived")) },
-            onNavigateToTransactionSettings = { navController.safeNavigate(TransactionSettings()) },
-            onNavigateToDeveloper = { navController.safeNavigate(DeveloperOptions) }
+            onNavigateToTransactionSettings = { navController.safeNavigate(TransactionsAndCurrencySettings()) },
+            onNavigateToDeveloper = { navController.safeNavigate(AboutAndDeveloper(initialTab = 1)) },
+            onNavigateWithDeepLink = { pageSlug, optionSlug ->
+                val uri = if (optionSlug.isNullOrBlank()) {
+                    "vittify://settings/$pageSlug"
+                } else {
+                    "vittify://settings/$pageSlug/$optionSlug"
+                }
+                SettingsDeepLink.parse(uri)?.destination?.let { navController.safeNavigate(it) }
+            }
         )
     }
 
     slideComposable<Customization> { backStackEntry ->
-        CustomizationScreen(
-            targetOptionId = backStackEntry.toRoute<Customization>().targetOptionId,
+        AppearanceScreen(
+            targetOptionId = backStackEntry.toRoute<Customization>().targetOptionId ?: "global-search",
             onNavigateBack = { navController.safePopBackStack() }
         )
     }
@@ -121,8 +139,11 @@ fun NavGraphBuilder.settingsNavGraph(
     }
 
     slideComposable<PdfReport> {
-        StatementsReportsScreen(
-            onNavigateBack = { navController.safePopBackStack() }
+        BackupImportReportsScreen(
+            initialTab = 2,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToAccounts = { navController.safeNavigate(ManageAccounts) },
+            onNavigateToImportWizard = { navController.safeNavigate(ImportWizard) }
         )
     }
 
@@ -133,9 +154,10 @@ fun NavGraphBuilder.settingsNavGraph(
     }
 
     slideComposable<Webhooks> {
-        WebhooksScreen(
+        SyncAndDevicesScreen(
+            initialTab = 2,
             onNavigateBack = { navController.safePopBackStack() },
-            onNavigateToEditor = { profileId -> navController.safeNavigate(WebhookEditor(profileId)) }
+            onNavigateToWebhookEditor = { profileId -> navController.safeNavigate(WebhookEditor(profileId)) }
         )
     }
 
@@ -147,14 +169,31 @@ fun NavGraphBuilder.settingsNavGraph(
     }
 
     slideComposable<About> {
-        AboutScreen(
+        AboutAndDeveloperScreen(
+            initialTab = 0,
             onNavigateBack = { navController.safePopBackStack() },
             onNavigateToLicenses = { navController.safeNavigate(Licenses) },
             onNavigateToFaq = { navController.safeNavigate(Faq) },
             onNavigateToGuides = { navController.safeNavigate(Guides) },
             onNavigateToPrivacyPolicy = { navController.safeNavigate(PrivacyPolicy) },
             onNavigateToTermsOfService = { navController.safeNavigate(TermsOfService) },
-            onNavigateToCredits = { navController.safeNavigate(Credits) }
+            onNavigateToCredits = { navController.safeNavigate(Credits) },
+            onNavigateToComponentPreview = { navController.safeNavigate(ComponentPreview) }
+        )
+    }
+
+    slideComposable<AboutAndDeveloper> { backStackEntry ->
+        val args = backStackEntry.toRoute<AboutAndDeveloper>()
+        AboutAndDeveloperScreen(
+            initialTab = args.initialTab,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToLicenses = { navController.safeNavigate(Licenses) },
+            onNavigateToFaq = { navController.safeNavigate(Faq) },
+            onNavigateToGuides = { navController.safeNavigate(Guides) },
+            onNavigateToPrivacyPolicy = { navController.safeNavigate(PrivacyPolicy) },
+            onNavigateToTermsOfService = { navController.safeNavigate(TermsOfService) },
+            onNavigateToCredits = { navController.safeNavigate(Credits) },
+            onNavigateToComponentPreview = { navController.safeNavigate(ComponentPreview) }
         )
     }
 
@@ -191,7 +230,9 @@ fun NavGraphBuilder.settingsNavGraph(
 
     slideComposable<CloudBackup> { backStackEntry ->
         val args = backStackEntry.toRoute<CloudBackup>()
-        BackupSyncScreen(
+        BackupImportReportsScreen(
+            targetOptionId = args.targetOptionId,
+            initialTab = 0,
             onNavigateBack = { navController.safePopBackStack() },
             onNavigateToAccounts = { navController.safeNavigate(ManageAccounts) },
             onNavigateToImportWizard = { navController.safeNavigate(ImportWizard) },
@@ -202,6 +243,17 @@ fun NavGraphBuilder.settingsNavGraph(
                     }
                 }
             }
+        )
+    }
+
+    slideComposable<BackupImportReports> { backStackEntry ->
+        val args = backStackEntry.toRoute<BackupImportReports>()
+        BackupImportReportsScreen(
+            initialTab = args.initialTab,
+            targetOptionId = args.targetOptionId,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToAccounts = { navController.safeNavigate(ManageAccounts) },
+            onNavigateToImportWizard = { navController.safeNavigate(ImportWizard) }
         )
     }
 
@@ -219,36 +271,79 @@ fun NavGraphBuilder.settingsNavGraph(
     }
 
     slideComposable<P2pDeviceSync> { P2pSyncScreen(onNavigateBack = { navController.safePopBackStack() }) }
-    slideComposable<CoupleTracker> { CoupleTrackerScreen(onNavigateBack = { navController.safePopBackStack() }) }
-    slideComposable<WebCompanion> { WebCompanionScreen(onNavigateBack = { navController.safePopBackStack() }) }
+    slideComposable<CoupleTracker> {
+        SyncAndDevicesScreen(
+            initialTab = 0,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToWebhookEditor = { profileId -> navController.safeNavigate(WebhookEditor(profileId)) }
+        )
+    }
+    slideComposable<WebCompanion> {
+        SyncAndDevicesScreen(
+            initialTab = 1,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToWebhookEditor = { profileId -> navController.safeNavigate(WebhookEditor(profileId)) }
+        )
+    }
+    slideComposable<SyncAndDevices> { backStackEntry ->
+        val args = backStackEntry.toRoute<SyncAndDevices>()
+        SyncAndDevicesScreen(
+            initialTab = args.initialTab,
+            targetOptionId = args.targetOptionId,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToWebhookEditor = { profileId -> navController.safeNavigate(WebhookEditor(profileId)) }
+        )
+    }
 
     slideComposable<DeveloperOptions> {
-        DeveloperScreen(
+        AboutAndDeveloperScreen(
+            initialTab = 1,
             onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToLicenses = { navController.safeNavigate(Licenses) },
+            onNavigateToFaq = { navController.safeNavigate(Faq) },
+            onNavigateToGuides = { navController.safeNavigate(Guides) },
+            onNavigateToPrivacyPolicy = { navController.safeNavigate(PrivacyPolicy) },
+            onNavigateToTermsOfService = { navController.safeNavigate(TermsOfService) },
+            onNavigateToCredits = { navController.safeNavigate(Credits) },
             onNavigateToComponentPreview = { navController.safeNavigate(ComponentPreview) }
         )
     }
 
     slideComposable<ComponentPreview> { ComponentPreviewScreen(onNavigateBack = { navController.safePopBackStack() }) }
 
+    slideComposable<AutoCaptureSettings> { backStackEntry ->
+        AutoCaptureScreen(
+            targetOptionId = backStackEntry.toRoute<AutoCaptureSettings>().targetOptionId,
+            onNavigateBack = { navController.safePopBackStack() },
+            onNavigateToUnrecognizedSms = { navController.safeNavigate(UnrecognizedSms) }
+        )
+    }
+
     slideComposable<SmsSettings> { backStackEntry ->
-        SMSScreen(
+        AutoCaptureScreen(
             targetOptionId = backStackEntry.toRoute<SmsSettings>().targetOptionId,
             onNavigateBack = { navController.safePopBackStack() },
             onNavigateToUnrecognizedSms = { navController.safeNavigate(UnrecognizedSms) }
         )
     }
 
+    slideComposable<TransactionsAndCurrencySettings> { backStackEntry ->
+        TransactionsAndCurrencyScreen(
+            targetOptionId = backStackEntry.toRoute<TransactionsAndCurrencySettings>().targetOptionId,
+            onNavigateBack = { navController.safePopBackStack() }
+        )
+    }
+
     slideComposable<TransactionSettings> { backStackEntry ->
-        TransactionSettingsScreen(
+        TransactionsAndCurrencyScreen(
             targetOptionId = backStackEntry.toRoute<TransactionSettings>().targetOptionId,
             onNavigateBack = { navController.safePopBackStack() }
         )
     }
 
     slideComposable<CurrencySettings> { backStackEntry ->
-        CurrencySettingsScreen(
-            targetOptionId = backStackEntry.toRoute<CurrencySettings>().targetOptionId,
+        TransactionsAndCurrencyScreen(
+            targetOptionId = backStackEntry.toRoute<CurrencySettings>().targetOptionId ?: "display-currency",
             onNavigateBack = { navController.safePopBackStack() }
         )
     }

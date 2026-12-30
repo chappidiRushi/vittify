@@ -135,7 +135,9 @@ class CloudSyncEngine @Inject constructor(
                             if (importResult is ImportResult.Success) {
                                 totalTransactionsImported += importResult.importedTransactions
                                 totalCategoriesImported += importResult.importedCategories
-                                anyChangesMerged = true
+                                if (importResult.importedTransactions > 0 || importResult.importedCategories > 0) {
+                                    anyChangesMerged = true
+                                }
                                 peersSynced++
                                 cloudCredentialStore.setPeerLastSyncedTimestamp(peerId, peerFile.lastModified)
                             }

@@ -157,18 +157,6 @@ class TransactionRepositoryArchivedTest {
             transactions[transaction.id] = transaction
         }
 
-        override suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean): Int {
-            transactions[transactionId]?.let {
-                transactions[transactionId] = it.copy(isDuplicateDismissed = isDismissed)
-            }
-            return 1
-        }
-
-        override suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean): Int {
-            transactionIds.forEach { updateDuplicateDismissed(it, isDismissed) }
-            return transactionIds.size
-        }
-
         override suspend fun deletePartnerTransactions(partnerDeviceId: String, myDeviceId: String): Int = 0
 
         override suspend fun deleteTransactionsByIds(transactionIds: List<Long>) {
@@ -182,10 +170,19 @@ class TransactionRepositoryArchivedTest {
             return count
         }
 
+        override suspend fun deleteAllArchivedTransactionsForOwner(myDeviceId: String, partnerDeviceId: String): Int =
+            deleteAllArchivedTransactions()
+
         override suspend fun deleteArchivedTransactionsOlderThan(cutoffDate: LocalDateTime): Int {
             lastCutoffDate = cutoffDate
             return 4
         }
+
+        override suspend fun deleteArchivedTransactionsOlderThanForOwner(
+            cutoffDate: LocalDateTime,
+            myDeviceId: String,
+            partnerDeviceId: String
+        ): Int = deleteArchivedTransactionsOlderThan(cutoffDate)
 
         override fun getArchivedTransactions(): Flow<List<TransactionEntity>> =
             flowOf(transactions.values.filter { it.isDeleted })
@@ -233,14 +230,20 @@ class TransactionRepositoryArchivedTest {
         override suspend fun deleteTransaction(transaction: TransactionEntity) = Unit
         override suspend fun deleteTransactionById(transactionId: Long) = Unit
         override suspend fun deleteAllTransactions() = Unit
+        override suspend fun deleteAllTransactionsForOwner(myDeviceId: String, partnerDeviceId: String): Int = 0
         override suspend fun deleteSampleTransactions() = Unit
         override suspend fun updateCategoryForMerchant(merchantName: String, newCategory: String) = Unit
+        override suspend fun updateCategoryForMerchantForOwner(merchantName: String, newCategory: String, myDeviceId: String, partnerDeviceId: String, updatedAt: LocalDateTime) = Unit
+        override suspend fun getTransactionsByMerchantForOwner(merchantName: String, myDeviceId: String, partnerDeviceId: String): List<TransactionEntity> = emptyList()
         override suspend fun updateCategoryAndSubcategoryForMerchantContains(merchantName: String, newCategory: String, newSubcategory: String?) = Unit
+        override suspend fun updateCategoryAndSubcategoryForMerchantContainsForOwner(merchantName: String, newCategory: String, newSubcategory: String?, myDeviceId: String, partnerDeviceId: String, updatedAt: LocalDateTime) = Unit
+        override suspend fun getTransactionsByMerchantContainsForOwner(merchantName: String, myDeviceId: String, partnerDeviceId: String): List<TransactionEntity> = emptyList()
         override suspend fun getTransactionCountForMerchant(merchantName: String, excludeId: Long): Int = 0
         override suspend fun getTransactionsByMerchantContains(merchantName: String, excludeId: Long): List<TransactionEntity> = emptyList()
         override fun getAllCurrencies(): Flow<List<String>> = flowOf(emptyList())
         override fun getCurrenciesForPeriod(startDate: LocalDateTime, endDate: LocalDateTime): Flow<List<String>> = flowOf(emptyList())
         override suspend fun getTransactionBySmsBody(smsBody: String): TransactionEntity? = null
+        override suspend fun getTransactionsBySmsBody(smsBody: String): List<TransactionEntity> = emptyList()
         override suspend fun getTransactionByUuid(uuid: String): TransactionEntity? = null
         override suspend fun getTransactionsByReferenceAndAmount(reference: String, amount: BigDecimal, accountId: String?, startDate: LocalDateTime, endDate: LocalDateTime): List<TransactionEntity> = emptyList()
         override suspend fun getTransactionsBetweenDatesList(startDate: LocalDateTime, endDate: LocalDateTime): List<TransactionEntity> = emptyList()
@@ -262,7 +265,26 @@ class TransactionRepositoryArchivedTest {
         override suspend fun deleteZeroAmountTransactions(): Int = 0
         override suspend fun unlinkTransactionsByIds(transactionIds: List<Long>): Int = 0
         override suspend fun unlinkTransactionsForAccount(accountId: String): Int = 0
-        override suspend fun updateMerchantName(transactionId: Long, merchantName: String): Int = 0
+        override suspend fun clearAccountLinksForIds(transactionIds: List<Long>): Int = 0
+        override suspend fun updateMerchantName(transactionId: Long, merchantName: String, updatedAt: LocalDateTime): Int = 0
+        override suspend fun updateDuplicateDismissed(transactionId: Long, isDismissed: Boolean, updatedAt: LocalDateTime): Int {
+            transactions[transactionId]?.let {
+                transactions[transactionId] = it.copy(isDuplicateDismissed = isDismissed, updatedAt = updatedAt)
+                return 1
+            }
+            return 0
+        }
+        override suspend fun updateDuplicatesDismissed(transactionIds: List<Long>, isDismissed: Boolean, updatedAt: LocalDateTime): Int {
+            var count = 0
+            transactionIds.forEach { id ->
+                transactions[id]?.let {
+                    transactions[id] = it.copy(isDuplicateDismissed = isDismissed, updatedAt = updatedAt)
+                    count++
+                }
+            }
+            return count
+        }
+        override suspend fun findLatestSubscriptionIdByMerchant(merchantName: String): Long? = null
     }
 
     private class FakeTransactionItemDao : TransactionItemDao {
@@ -282,6 +304,8 @@ class TransactionRepositoryArchivedTest {
 
     private class FakeAccountBalanceDao : AccountBalanceDao() {
         private val accounts = mutableListOf<AccountBalanceEntity>()
+
+        override fun getAccountByIdFlow(id: String): Flow<AccountBalanceEntity?> = flowOf(accounts.find { it.id == id })
 
         override suspend fun insertAccount(account: AccountBalanceEntity): Long {
             accounts.removeAll { it.id == account.id || (it.bankName == account.bankName && it.accountLast4 == account.accountLast4) }
@@ -305,6 +329,9 @@ class TransactionRepositoryArchivedTest {
 
         override suspend fun getLatestBalance(bankName: String, accountLast4: String): AccountBalanceEntity? =
             accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 }
+
+        override suspend fun getLatestBalanceForOwner(bankName: String, accountLast4: String, ownerId: String): AccountBalanceEntity? =
+            accounts.find { it.bankName == bankName && it.accountLast4 == accountLast4 && (it.ownerId == ownerId || it.ownerId.isBlank()) }
 
         override suspend fun getAccountLast4sEndingWith(bankName: String, suffix: String): List<String> =
             accounts.filter { it.bankName == bankName && it.accountLast4.endsWith(suffix) }.map { it.accountLast4 }

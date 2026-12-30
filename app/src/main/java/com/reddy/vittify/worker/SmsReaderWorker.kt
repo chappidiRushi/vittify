@@ -62,6 +62,7 @@ class SmsReaderWorker @AssistedInject constructor(
     private val unrecognizedSmsRepository: UnrecognizedSmsRepository,
     private val ruleRepository: RuleRepository,
     private val ruleEngine: RuleEngine,
+    private val ruleTagApplier: com.reddy.vittify.domain.service.RuleTagApplier,
     private val transactionBalanceService: TransactionBalanceService
 ) : CoroutineWorker(appContext, workerParams) {
     
@@ -375,27 +376,66 @@ class SmsReaderWorker @AssistedInject constructor(
 
                         try {
                             // Check if this transaction matches an active subscription
+                            val knownSubId = transactionRepository.findLatestSubscriptionIdByMerchant(entityWithRules.merchantName)
                             val matchedSubscription = subscriptionRepository.matchTransactionToSubscription(
-                                entityWithRules.merchantName,
-                                entityWithRules.amount
+                                merchantName = entityWithRules.merchantName,
+                                amount = entityWithRules.amount,
+                                knownMerchantSubscriptionId = knownSubId
                             )
 
-                            // If matched to active subscription, update the entity to mark as recurring
+                            val rawSmsMerchant = entityWithRules.merchantName
+                            // If matched to active subscription, stamp recurring & subscriptionId
                             val finalEntity = if (matchedSubscription != null) {
                                 Log.d(TAG, "Transaction matched to active subscription: ${matchedSubscription.merchantName}")
-                                // Update next payment date for the subscription
-                                subscriptionRepository.updateNextPaymentDateAfterCharge(
-                                    matchedSubscription.id,
-                                    entityWithRules.dateTime.toLocalDate()
+                                entityWithRules.copy(
+                                    isRecurring = true,
+                                    subscriptionId = matchedSubscription.id,
+                                    billingCycle = matchedSubscription.billingCycle
                                 )
-                                entityWithRules.copy(isRecurring = true)
                             } else {
                                 entityWithRules
                             }
                             val finalEntityForInsert = accountBalanceRepository.resolveEntityAccountNumber(finalEntity, parsedTransaction)
-                            
+
+                            val windowHours = TransactionDeduplication.MANUAL_SMS_MATCH_WINDOW_HOURS
+                            val recentCandidates = transactionRepository.getTransactionsInDateWindow(
+                                startDate = finalEntityForInsert.dateTime.minusHours(windowHours),
+                                endDate = finalEntityForInsert.dateTime.plusHours(windowHours)
+                            )
+                            val matchingManual = TransactionDeduplication.findMatchingManualTransaction(
+                                incoming = finalEntityForInsert,
+                                incomingRawMerchant = rawSmsMerchant,
+                                candidates = recentCandidates,
+                                matchedSubscription = matchedSubscription
+                            )
+                            if (matchingManual != null) {
+                                val merged = TransactionDeduplication.mergeSmsIntoManualTransaction(
+                                    manual = matchingManual,
+                                    incoming = finalEntityForInsert,
+                                    smsBody = sms.body,
+                                    matchedSubscription = matchedSubscription
+                                )
+                                transactionBalanceService.updateTransaction(matchingManual, merged)
+                                transactionRepository.updateTransaction(merged)
+                                val linkedSubId = merged.subscriptionId
+                                if (linkedSubId != null) {
+                                    subscriptionRepository.updateNextPaymentDateAfterCharge(
+                                        linkedSubId,
+                                        merged.dateTime.toLocalDate()
+                                    )
+                                }
+                                savedCount++
+                                continue
+                            }
+
                             val rowId = transactionRepository.insertTransaction(finalEntityForInsert)
                             if (rowId != -1L) {
+                                if (matchedSubscription != null) {
+                                    subscriptionRepository.updateNextPaymentDateAfterCharge(
+                                        matchedSubscription.id,
+                                        finalEntityForInsert.dateTime.toLocalDate()
+                                    )
+                                }
                                 savedCount++
                                 Log.d(TAG, "Saved new transaction with ID: $rowId${if (finalEntityForInsert.isRecurring) " (Recurring)" else ""}")
 
@@ -405,6 +445,7 @@ class SmsReaderWorker @AssistedInject constructor(
                                         it.copy(transactionId = rowId.toString())
                                     }
                                     ruleRepository.saveRuleApplications(applicationsWithId)
+                                    ruleTagApplier.applyTagModifications(rowId, applicationsWithId, finalEntityForInsert.ownerId.ifBlank { null })
                                     Log.d(TAG, "Saved ${ruleApplications.size} rule applications for transaction: $rowId")
                                 }
                                 

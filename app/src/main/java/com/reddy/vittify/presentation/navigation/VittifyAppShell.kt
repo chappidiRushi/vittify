@@ -1,5 +1,6 @@
 package com.reddy.vittify.presentation.navigation
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -9,20 +10,15 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Autorenew
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.zIndex
@@ -53,12 +50,8 @@ import com.reddy.vittify.presentation.ui.components.PlayfulBackgroundCanvas
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFab
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFabSize
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyFabStack
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherOption
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyBottomBar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyNavItem
-import com.reddy.vittify.presentation.ui.components.foundation.VittifyNavUtilityAction
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyNavigationRail
 import com.reddy.vittify.presentation.ui.components.foundation.usesNavigationRail
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialog
@@ -66,6 +59,8 @@ import com.reddy.vittify.presentation.ui.components.overlays.VittifyDialogTone
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.features.add.AddScreen
 import com.reddy.vittify.presentation.ui.features.settings.appearance.ThemeUiState
+import com.reddy.vittify.presentation.ui.features.sync.LedgerLensState
+import com.reddy.vittify.presentation.ui.features.sync.LocalLedgerLensState
 import com.reddy.vittify.presentation.ui.features.transactions.ExportTransactionsDialog
 import com.reddy.vittify.presentation.ui.icons.Convertshape2
 import com.reddy.vittify.presentation.ui.icons.Iconax
@@ -87,7 +82,12 @@ data class AppShellCoupleState(
     val isCoupleTrackingEnabled: Boolean = false,
     val activeViewMode: ViewMode = ViewMode.PERSONAL,
     val userName: String = "",
-    val partnerName: String? = null
+    val partnerName: String? = null,
+    val userProfileImageUri: Uri? = null,
+    val userProfileBackgroundColor: Color = Color.Transparent,
+    val partnerProfileImageUri: Uri? = null,
+    val partnerProfileBackgroundColor: Color = Color.Transparent,
+    val isPartnerOnline: Boolean = false
 )
 
 /**
@@ -124,10 +124,16 @@ fun VittifyAppShell(
             currentRoute?.contains(qualifiedName.orEmpty()) == true
         }
     }
-    val showBottomNav = remember(currentRoute, themeUiState.navigationBarStyle, isSettingsRoute) {
+    val isSettingsHub = remember(currentRoute) {
+        val hubName = Settings::class.qualifiedName.orEmpty()
+        currentRoute == hubName ||
+            currentRoute?.startsWith("$hubName?") == true ||
+            currentRoute?.startsWith("$hubName/") == true
+    }
+    val showBottomNav = remember(currentRoute, themeUiState.navigationBarStyle, isSettingsHub) {
         BOTTOM_NAV_ROUTES.any { qualifiedName ->
             currentRoute?.contains(qualifiedName.orEmpty()) == true
-        } || (themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL && isSettingsRoute)
+        } || (themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL && isSettingsHub)
     }
 
     val isHomeScreen = currentRoute.matchesRoute<Home>()
@@ -145,10 +151,15 @@ fun VittifyAppShell(
     val hideFabsForFloatingNav = isFloatingNav && (isHomeScreen || isTransactionsScreen)
     val showFloatingFab = isFloatingNav && (isHomeScreen || isTransactionsScreen || isAnalyticsScreen)
 
-    val showFloatingProfileSwitcher = coupleState.isCoupleTrackingEnabled &&
-        !themeUiState.profileSwitcherInFooter &&
-        !isHomeScreen &&
-        (showBottomNav || isBudgetsScreen || isSubscriptionsScreen || isManageAccountsScreen)
+    val isLedgerLensScreen = coupleState.isCoupleTrackingEnabled && (
+        isHomeScreen ||
+            isAnalyticsScreen ||
+            isTransactionsScreen ||
+            isBudgetsScreen ||
+            isBudgetDetailScreen ||
+            isSubscriptionsScreen ||
+            isManageAccountsScreen
+        )
 
     val bottomNavPadding = if (!usesRail && showBottomNav && themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL) {
         sizes.bottomBarHeight + spacing.standard
@@ -184,34 +195,28 @@ fun VittifyAppShell(
     }
 
     val effectiveUserName = remember(coupleState.userName) {
-        coupleState.userName.ifBlank { null }?.takeIf { it != "User" } ?: "Me"
+        coupleState.userName.ifBlank { null }?.takeIf { it != "User" }?.substringBefore(" ") ?: "Me"
     }
     val effectivePartnerName = remember(coupleState.partnerName) {
-        coupleState.partnerName?.ifBlank { null } ?: "Partner"
+        coupleState.partnerName?.ifBlank { null }?.substringBefore(" ") ?: "Partner"
     }
 
-    val footerProfileAction = if (themeUiState.profileSwitcherInFooter && coupleState.isCoupleTrackingEnabled) {
-        val (label, icon) = when (coupleState.activeViewMode) {
-            ViewMode.PERSONAL -> effectiveUserName to Icons.Rounded.Person
-            ViewMode.COMBINED -> "Both" to Icons.Rounded.Favorite
-            ViewMode.PARTNER -> effectivePartnerName to Icons.Rounded.Favorite
-        }
-        VittifyNavUtilityAction(
-            label = label,
-            icon = icon,
-            contentDescription = label,
-            onClick = { onViewModeSelected(nextViewMode(coupleState.activeViewMode)) }
+    val ledgerLensState = if (isLedgerLensScreen) {
+        LedgerLensState(
+            activeViewMode = coupleState.activeViewMode,
+            userName = effectiveUserName,
+            partnerName = effectivePartnerName,
+            userProfileImageUri = coupleState.userProfileImageUri,
+            userBackgroundColor = coupleState.userProfileBackgroundColor,
+            partnerProfileImageUri = coupleState.partnerProfileImageUri,
+            partnerBackgroundColor = coupleState.partnerProfileBackgroundColor,
+            isPartnerOnline = coupleState.isPartnerOnline,
+            showPill = true,
+            showIdentityStamp = true,
+            onSelectViewMode = onViewModeSelected
         )
     } else {
         null
-    }
-
-    val coupleSwitcherOptions = remember(effectiveUserName, effectivePartnerName) {
-        persistentListOf(
-            VittifySwitcherOption(value = ViewMode.PERSONAL, label = effectiveUserName, icon = Icons.Rounded.Person),
-            VittifySwitcherOption(value = ViewMode.COMBINED, label = "Both", icon = Icons.Rounded.Favorite),
-            VittifySwitcherOption(value = ViewMode.PARTNER, label = effectivePartnerName, icon = Icons.Rounded.Favorite)
-        )
     }
 
     val optionsDesc = stringResource(R.string.options_desc)
@@ -305,7 +310,7 @@ fun VittifyAppShell(
             .background(LocalBaseBackgroundColor.current)
     ) {
         val isSplashScreen = currentRoute.matchesRoute<Splash>()
-        if (themeUiState.isPlayfulAnimationEnabled && !isSplashScreen) {
+        if (themeUiState.isPlayfulAnimationEnabled && !isSplashScreen && !isSettingsRoute) {
             PlayfulBackgroundCanvas(
                 modifier = Modifier.fillMaxSize(),
                 style = themeUiState.backgroundStyle,
@@ -313,7 +318,10 @@ fun VittifyAppShell(
             )
         }
 
-        CompositionLocalProvider(LocalBottomNavPadding provides bottomNavPadding) {
+        CompositionLocalProvider(
+            LocalBottomNavPadding provides bottomNavPadding,
+            LocalLedgerLensState provides ledgerLensState
+        ) {
             SharedTransitionLayout {
                 val sharedTransitionScope = this
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -326,8 +334,7 @@ fun VittifyAppShell(
                                 VittifyNavigationRail(
                                     items = fullNavItems,
                                     selectedRoute = selectedTab,
-                                    onSelect = onNavItemSelect,
-                                    utilityAction = footerProfileAction
+                                    onSelect = onNavItemSelect
                                 )
                             }
                         }
@@ -430,31 +437,6 @@ fun VittifyAppShell(
                         )
                     }
 
-                    // Couple profile mode switcher
-                    val switcherBottomPadding = when {
-                        usesRail -> spacing.section
-                        showBottomNav && themeUiState.navigationBarStyle == NavigationBarStyle.NORMAL -> sizes.bottomBarHeight + spacing.standard
-                        showBottomNav -> sizes.bottomBarHeight
-                        else -> spacing.section
-                    }
-
-                    AnimatedVisibility(
-                        visible = showFloatingProfileSwitcher,
-                        enter = if (motion.reducedMotion) fadeIn() else fadeIn() + slideInVertically { it },
-                        exit = if (motion.reducedMotion) fadeOut() else fadeOut() + slideOutVertically { it },
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .navigationBarsPadding()
-                            .padding(start = spacing.standard, bottom = switcherBottomPadding)
-                    ) {
-                        VittifySegmentedSwitcher(
-                            options = coupleSwitcherOptions,
-                            selected = coupleState.activeViewMode,
-                            onSelect = onViewModeSelected,
-                            style = VittifySwitcherStyle.Compact
-                        )
-                    }
-
                     // Compact adaptive Bottom Bar (Normal or Expressive Floating Toolbar)
                     if (!usesRail) {
                         VittifyBottomBar(
@@ -479,7 +461,6 @@ fun VittifyAppShell(
                             } else {
                                 null
                             },
-                            utilityAction = footerProfileAction,
                             trailingFabContent = if (showFloatingFab) {
                                 {
                                     VittifyFab(
@@ -512,9 +493,9 @@ fun VittifyAppShell(
                         )
                     }
 
-                    // Export Transactions Dialog (only when on TransactionsScreen; reads transactions lazily)
+                    // Export Transactions Dialog (only when on TransactionsScreen; reads latest filtered snapshot)
                     if (showExportDialog && isTransactionsScreen) {
-                        val exportTransactions = remember { provideExportTransactions() }
+                        val exportTransactions = provideExportTransactions()
                         ExportTransactionsDialog(
                             transactions = exportTransactions,
                             onDismiss = { showExportDialog = false }
@@ -551,12 +532,6 @@ private fun Modifier.fabToAddSharedBounds(
 private inline fun <reified T : Any> String?.matchesRoute(): Boolean {
     val qualifiedName = T::class.qualifiedName ?: return false
     return this?.contains(qualifiedName) == true
-}
-
-private fun nextViewMode(mode: ViewMode): ViewMode = when (mode) {
-    ViewMode.PERSONAL -> ViewMode.COMBINED
-    ViewMode.COMBINED -> ViewMode.PARTNER
-    ViewMode.PARTNER -> ViewMode.PERSONAL
 }
 
 private fun resolveSelectedBottomNavItem(

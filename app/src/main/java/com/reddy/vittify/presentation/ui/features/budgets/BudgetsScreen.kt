@@ -53,6 +53,7 @@ import com.reddy.vittify.presentation.ui.components.overlays.VittifyModalBottomS
 import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionBottomSheet
 import com.reddy.vittify.presentation.ui.components.overlays.VittifySelectionOption
 import com.reddy.vittify.presentation.ui.features.categories.CategoriesViewModel
+import com.reddy.vittify.presentation.ui.util.ToastManager
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyBadgeTone
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 import kotlinx.collections.immutable.persistentSetOf
@@ -98,6 +99,7 @@ fun SharedTransitionScope.BudgetsScreen(
                 categories = categories,
                 subcategoriesMap = subcategories,
                 allAccounts = uiState.allAccounts,
+                allTags = uiState.allTags,
                 onAmountChange = budgetViewModel::updateBudgetAmount,
                 onNameChange = budgetViewModel::updateBudgetName,
                 onStartDateChange = budgetViewModel::updateStartDate,
@@ -109,6 +111,12 @@ fun SharedTransitionScope.BudgetsScreen(
                 onColorChange = budgetViewModel::updateColor,
                 onAddCategoryLimit = budgetViewModel::addCategoryLimit,
                 onRemoveCategoryLimit = budgetViewModel::removeCategoryLimit,
+                onScopeModeChange = budgetViewModel::updateScopeMode,
+                onNetReimbursementsChange = budgetViewModel::updateNetReimbursements,
+                onScopeCategoriesChange = budgetViewModel::updateScopeCategories,
+                onScopeEventTagIdsChange = budgetViewModel::updateScopeEventTagIds,
+                onScopePersonTagIdsChange = budgetViewModel::updateScopePersonTagIds,
+                onQuickCreateTag = budgetViewModel::quickCreateTag,
                 onSave = {
                     budgetViewModel.saveBudget(
                         onSuccess = {
@@ -116,7 +124,7 @@ fun SharedTransitionScope.BudgetsScreen(
                             editingBudgetId = null
                             budgetViewModel.clearEditState()
                         },
-                        onError = {}
+                        onError = { ToastManager.showError(it) }
                     )
                 },
                 onDelete = editingBudgetId?.let { id ->
@@ -128,7 +136,7 @@ fun SharedTransitionScope.BudgetsScreen(
                                 editingBudgetId = null
                                 budgetViewModel.clearEditState()
                             },
-                            onError = {}
+                            onError = { ToastManager.showError(it) }
                         )
                     }
                 },
@@ -170,8 +178,7 @@ fun SharedTransitionScope.BudgetsScreen(
             selectedKeys = persistentSetOf(),
             searchable = false,
             onSingleSelect = { type ->
-                budgetViewModel.initNewBudget()
-                budgetViewModel.updateBudgetType(type)
+                budgetViewModel.initNewBudget(budgetType = type)
                 showTypeWizard = false
                 showTrackWizard = true
             },
@@ -276,13 +283,15 @@ fun SharedTransitionScope.BudgetsScreen(
             )
         },
         floatingActionButton = {
-            VittifyFab(
-                onClick = { showTypeWizard = true },
-                icon = Icons.Rounded.Add,
-                label = stringResource(R.string.new_budget),
-                contentDescription = stringResource(R.string.new_budget),
-                expanded = fabExpanded
-            )
+            if (!uiState.isLoading && uiState.budgets.isNotEmpty()) {
+                VittifyFab(
+                    onClick = { showTypeWizard = true },
+                    icon = Icons.Rounded.Add,
+                    label = stringResource(R.string.new_budget),
+                    contentDescription = stringResource(R.string.new_budget),
+                    expanded = fabExpanded
+                )
+            }
         }
     ) { innerPadding ->
         LazyColumn(

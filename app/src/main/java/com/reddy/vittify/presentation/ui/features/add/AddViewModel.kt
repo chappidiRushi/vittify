@@ -20,11 +20,18 @@ import com.reddy.vittify.data.nlp.ParsedTransactionDraft
 import com.reddy.vittify.data.nlp.ReceiptTransactionParser
 import com.reddy.vittify.data.preferences.UserPreferencesRepository
 import com.reddy.vittify.data.repository.AccountBalanceRepository
+import com.reddy.vittify.data.repository.PersonLedgerRepository
 import com.reddy.vittify.data.repository.SubcategoryRepository
 import com.reddy.vittify.data.repository.SubscriptionRepository
+import com.reddy.vittify.data.repository.TagRepository
 import com.reddy.vittify.data.repository.TransactionRepository
+import com.reddy.vittify.data.database.entity.LedgerDirection
+import com.reddy.vittify.data.database.entity.TagEntity
+import com.reddy.vittify.data.database.entity.TagType
+import com.reddy.vittify.presentation.ui.features.tags.DebtTrackingMode
 import com.reddy.vittify.data.service.AttachmentService
 import com.reddy.vittify.data.sync.P2pSyncPreferencesRepository
+import com.reddy.vittify.data.sync.model.coupleViewState
 import com.reddy.vittify.domain.usecase.AddSubscriptionUseCase
 import com.reddy.vittify.domain.usecase.AddTransactionUseCase
 import com.reddy.vittify.domain.usecase.GetCategoriesUseCase
@@ -79,6 +86,8 @@ constructor(
     private val userPreferencesRepository: UserPreferencesRepository,
     private val receiptTransactionParser: ReceiptTransactionParser,
     private val aiPreferencesRepository: AiPreferencesRepository,
+    private val tagRepository: TagRepository,
+    private val personLedgerRepository: PersonLedgerRepository,
     val attachmentService: AttachmentService,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
@@ -89,6 +98,20 @@ constructor(
 
     private var initDataJob: Job? = null
     private var transferRateJob: Job? = null
+
+    val allTags: StateFlow<List<TagEntity>> = combine(
+        tagRepository.getAllTags(),
+        p2pPreferences.coupleViewState
+    ) { tags, coupleState ->
+        val myDeviceId = p2pPreferences.getDeviceId()
+        tags.filter { tag ->
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                ownerId = tag.ownerId,
+                myDeviceId = myDeviceId,
+                partnerDeviceId = coupleState.partnerDeviceId
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Receipt scanning states
     val isAiEnabled: StateFlow<Boolean> = aiPreferencesRepository.isAiEnabled
@@ -152,10 +175,17 @@ constructor(
     // Accounts for dropdown (filtered to current user only, respecting preserveAccountOrder)
     val accounts: StateFlow<List<AccountBalanceEntity>> = combine(
         accountBalanceRepository.getAllLatestBalances().distinctUntilChanged(),
-        userPreferencesRepository.preserveAccountOrder.distinctUntilChanged()
-    ) { list, preserveOrder ->
+        userPreferencesRepository.preserveAccountOrder.distinctUntilChanged(),
+        p2pPreferences.coupleViewState
+    ) { list, preserveOrder, coupleState ->
         val myDeviceId = p2pPreferences.getDeviceId()
-        val filtered = list.filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+        val filtered = list.filter {
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                ownerId = it.ownerId,
+                myDeviceId = myDeviceId,
+                partnerDeviceId = coupleState.partnerDeviceId
+            )
+        }
         if (preserveOrder) {
             filtered.sortedWith(compareBy({ it.bankName.lowercase() }, { it.accountLast4 }))
         } else {
@@ -258,20 +288,32 @@ constructor(
             try {
                 val (availableAccounts, mainAccountKey) = withContext(Dispatchers.IO) {
                     val myDeviceId = p2pPreferences.getDeviceId()
+                    val partnerId = p2pPreferences.getPartnerUserId()
                     val list = accountBalanceRepository.getAllLatestBalances().first()
-                        .filter { it.ownerId.isBlank() || it.ownerId == myDeviceId }
+                        .filter {
+                            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                                ownerId = it.ownerId,
+                                myDeviceId = myDeviceId,
+                                partnerDeviceId = partnerId
+                            )
+                        }
                     val key = sharedPrefs.getString("main_account", null)
                     list to key
                 }
                 val mainAccount = if (mainAccountKey != null) {
-                    availableAccounts.find { "${it.bankName}_${it.accountLast4}" == mainAccountKey }
+                    availableAccounts.find {
+                        it.id == mainAccountKey || "${it.bankName}_${it.accountLast4}" == mainAccountKey
+                    }
                 } else {
                     availableAccounts.firstOrNull()
                 }
                 _transactionUiState.update { state ->
+                    val resolvedAccount = state.selectedAccount ?: mainAccount
                     state.copy(
-                        selectedAccount = state.selectedAccount ?: mainAccount,
-                        currency = state.selectedAccount?.currency ?: mainAccount?.currency ?: state.currency,
+                        selectedAccount = resolvedAccount,
+                        currency = resolvedAccount?.currency ?: state.currency,
+                        hasAvailableAccounts = availableAccounts.isNotEmpty(),
+                        accountError = null,
                         isInitializing = false
                     )
                 }
@@ -282,6 +324,8 @@ constructor(
                         isInitializing = false
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("AddViewModel", "Error initializing Add form data", e)
                 _transactionUiState.update { it.copy(isInitializing = false) }
@@ -339,21 +383,50 @@ constructor(
     }
 
     fun updateTransactionType(type: TransactionType) {
+        val currentState = _transactionUiState.value
         val newCategory = when (type) {
             TransactionType.INCOME -> "Income"
             TransactionType.EXPENSE -> "Miscellaneous"
             TransactionType.INVESTMENT -> "Investment"
             TransactionType.CREDIT -> "Credit Bill"
-            TransactionType.TRANSFER -> "Self Transfer"
-            else -> _transactionUiState.value.category
+            TransactionType.TRANSFER -> if (currentState.targetAccount?.accountLast4 == "wallet") {
+                "Cash Withdrawal"
+            } else {
+                "Self Transfer"
+            }
+            else -> currentState.category
         }
 
-        _transactionUiState.update { currentState ->
-            currentState.copy(
+        _transactionUiState.update { state ->
+            val switchingToTransfer = type == TransactionType.TRANSFER
+            val switchingFromTransfer = state.transactionType == TransactionType.TRANSFER && !switchingToTransfer
+            val autoTransferLabel = if (switchingToTransfer) {
+                buildTransferLabel(state.selectedAccount, state.targetAccount)
+            } else {
+                null
+            }
+            val nextMerchant = when {
+                switchingToTransfer && (state.merchant.isBlank() || state.isTransferLabelAuto) ->
+                    autoTransferLabel.orEmpty()
+                switchingFromTransfer && state.isTransferLabelAuto -> ""
+                else -> state.merchant
+            }
+            val nextIsAuto = when {
+                switchingToTransfer && (state.merchant.isBlank() || state.isTransferLabelAuto) ->
+                    !autoTransferLabel.isNullOrBlank()
+                switchingFromTransfer && state.isTransferLabelAuto -> false
+                else -> state.isTransferLabelAuto
+            }
+            state.copy(
                 transactionType = type,
                 category = newCategory,
                 subcategory = null,
-                categoryError = validateCategory(newCategory)
+                categoryError = if (switchingToTransfer) null else validateCategory(newCategory),
+                merchant = nextMerchant,
+                merchantError = null,
+                isTransferLabelAuto = nextIsAuto,
+                targetAccountError = null,
+                error = null
             )
         }
 
@@ -363,7 +436,11 @@ constructor(
 
     fun updateTransactionMerchant(merchant: String) {
         _transactionUiState.update { currentState ->
-            currentState.copy(merchant = merchant, merchantError = validateMerchant(merchant))
+            currentState.copy(
+                merchant = merchant,
+                merchantError = validateMerchant(merchant),
+                isTransferLabelAuto = false
+            )
         }
     }
 
@@ -427,36 +504,31 @@ constructor(
         _transactionUiState.update { currentState -> currentState.copy(notes = notes) }
     }
 
-    fun updateTransactionRecurring(isRecurring: Boolean) {
-        _transactionUiState.update { currentState -> currentState.copy(isRecurring = isRecurring) }
-    }
-
     fun saveTransaction(onSuccess: () -> Unit) {
         val state = _transactionUiState.value
+        if (state.isLoading) return
+        val isTransfer = state.transactionType == TransactionType.TRANSFER
+
+        val effectiveMerchant = if (isTransfer && state.merchant.isBlank()) {
+            buildTransferLabel(state.selectedAccount, state.targetAccount).orEmpty()
+        } else {
+            state.merchant
+        }
 
         val amountError = validateAmount(state.amount)
-        val merchantError = validateMerchant(state.merchant)
-        val categoryError = validateCategory(state.category)
-
-        // Additional validation for Transfer transactions
-        if (state.transactionType == TransactionType.TRANSFER) {
-            if (state.selectedAccount == null || state.targetAccount == null) {
-                _transactionUiState.update { currentState ->
-                    currentState.copy(
-                        error = context.getString(R.string.err_source_target_required)
-                    )
-                }
-                return
-            }
-            
-            if (state.selectedAccount?.id == state.targetAccount?.id) {
-                _transactionUiState.update { currentState ->
-                    currentState.copy(
-                        error = context.getString(R.string.err_accounts_different)
-                    )
-                }
-                return
-            }
+        val merchantError = validateMerchant(effectiveMerchant)
+        val categoryError = if (isTransfer) null else validateCategory(state.category)
+        val accountError = when {
+            isTransfer && state.selectedAccount == null -> context.getString(R.string.err_source_account_required)
+            !isTransfer && state.hasAvailableAccounts && state.selectedAccount == null ->
+                context.getString(R.string.err_account_required)
+            else -> null
+        }
+        val targetAccountError = when {
+            isTransfer && state.targetAccount == null -> context.getString(R.string.err_target_account_required)
+            isTransfer && state.selectedAccount != null && state.selectedAccount.id == state.targetAccount?.id ->
+                context.getString(R.string.err_accounts_different)
+            else -> null
         }
 
         if (state.items.isNotEmpty() && state.items.any { it.amount <= BigDecimal.ZERO }) {
@@ -466,20 +538,26 @@ constructor(
             return
         }
 
-        if (amountError != null || merchantError != null || categoryError != null) {
+        if (amountError != null || merchantError != null || categoryError != null ||
+            accountError != null || targetAccountError != null
+        ) {
             _transactionUiState.update { currentState ->
                 currentState.copy(
+                    merchant = effectiveMerchant,
                     amountError = amountError,
                     merchantError = merchantError,
-                    categoryError = categoryError
+                    categoryError = categoryError,
+                    accountError = accountError,
+                    targetAccountError = targetAccountError,
+                    error = targetAccountError ?: accountError
                 )
             }
             return
         }
 
+        _transactionUiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
             try {
-                _transactionUiState.update { it.copy(isLoading = true) }
 
                 val amount = if (state.items.isNotEmpty()) {
                     state.items.fold(BigDecimal.ZERO) { acc, item -> acc + item.amount }
@@ -487,7 +565,7 @@ constructor(
                     BigDecimal(state.amount)
                 }
 
-                val resolvedTargetAmount = if (state.transactionType == TransactionType.TRANSFER) {
+                val resolvedTargetAmount = if (isTransfer) {
                     val sourceAcc = state.selectedAccount
                     val targetAcc = state.targetAccount
                     when {
@@ -501,18 +579,25 @@ constructor(
                     null
                 }
 
-                val finalCategory = if (state.items.size > 1) "Split" else state.category
-                val finalSubcategory = if (state.items.size > 1) null else state.subcategory
+                val finalCategory = when {
+                    isTransfer && state.targetAccount?.accountLast4 == "wallet" -> "Cash Withdrawal"
+                    isTransfer -> "Self Transfer"
+                    state.items.size > 1 -> "Split"
+                    else -> state.category
+                }
+                val finalSubcategory = if (isTransfer || state.items.size > 1) null else state.subcategory
 
                 val transactionId = addTransactionUseCase.execute(
                     amount = amount,
-                    merchant = state.merchant.trim(),
+                    merchant = effectiveMerchant.trim(),
                     category = finalCategory,
                     subcategory = finalSubcategory,
                     type = state.transactionType,
                     date = state.date,
                     notes = state.notes.takeIf { it.isNotBlank() },
-                    isRecurring = state.isRecurring,
+                    isRecurring = false,
+                    billingCycle = null,
+                    createSubscription = false,
                     bankName = state.selectedAccount?.bankName,
                     accountLast4 = state.selectedAccount?.accountLast4,
                     currency = state.currency,
@@ -524,11 +609,74 @@ constructor(
                     targetAmount = resolvedTargetAmount
                 )
 
-                // Insert items
-                if (state.items.isNotEmpty() && transactionId != -1L) {
-                    transactionRepository.insertTransactionItems(state.items.map {
-                        it.copy(id = 0, transactionId = transactionId)
-                    })
+                // Insert items & tags/people/ledger entries
+                if (transactionId != -1L) {
+                    if (state.items.isNotEmpty()) {
+                        val itemTagIdsByItemId = mutableMapOf<Long, Set<Long>>()
+                        state.items.forEachIndexed { idx, item ->
+                            val newItemId = transactionRepository.insertTransactionItem(
+                                item.copy(id = 0, transactionId = transactionId)
+                            )
+                            val pIds = state.itemPeopleIds[idx].orEmpty()
+                            val tIds = state.itemEventTagIds[idx].orEmpty()
+                            itemTagIdsByItemId[newItemId] = pIds + tIds
+
+                            val itemDebtMode = state.itemDebtModes[idx] ?: DebtTrackingMode.NONE
+                            val ledgerDir = itemDebtMode.toLedgerDirection()
+                            if (ledgerDir != null && pIds.isNotEmpty() && item.amount > BigDecimal.ZERO) {
+                                val shares = splitEqually(item.amount, pIds.toList())
+                                shares.forEach { (personId, shareAmt) ->
+                                    personLedgerRepository.addEntry(
+                                        personTagId = personId,
+                                        direction = ledgerDir,
+                                        amount = shareAmt,
+                                        currency = state.currency,
+                                        transactionId = transactionId,
+                                        transactionItemId = newItemId,
+                                        note = item.name.ifBlank { state.merchant.trim() },
+                                        dateTime = state.date
+                                    )
+                                }
+                            }
+                        }
+                        transactionRepository.trackTransactionItemsSnapshot(transactionId)
+                        tagRepository.replaceSplitTransactionTags(transactionId, itemTagIdsByItemId)
+                    } else {
+                        val allSelectedTagIds = state.selectedPeopleIds + state.selectedEventTagIds
+                        if (allSelectedTagIds.isNotEmpty()) {
+                            tagRepository.replaceTransactionTags(transactionId, allSelectedTagIds)
+                        }
+                        val ledgerDir = state.debtTrackingMode.toLedgerDirection()
+                        if (ledgerDir != null && state.selectedPeopleIds.isNotEmpty() && amount > BigDecimal.ZERO) {
+                            val shares = splitEqually(amount, state.selectedPeopleIds.toList())
+                            shares.forEach { (personId, shareAmt) ->
+                                personLedgerRepository.addEntry(
+                                    personTagId = personId,
+                                    direction = ledgerDir,
+                                    amount = shareAmt,
+                                    currency = state.currency,
+                                    transactionId = transactionId,
+                                    note = state.notes.trim().ifBlank { state.merchant.trim() },
+                                    dateTime = state.date
+                                )
+                            }
+                        } else if (state.settleWithPersonId != null && amount > BigDecimal.ZERO) {
+                            val settleDir = if (state.transactionType == TransactionType.INCOME) {
+                                LedgerDirection.SETTLEMENT_RECEIVED
+                            } else {
+                                LedgerDirection.SETTLEMENT_PAID
+                            }
+                            personLedgerRepository.addEntry(
+                                personTagId = state.settleWithPersonId,
+                                direction = settleDir,
+                                amount = amount,
+                                currency = state.currency,
+                                transactionId = transactionId,
+                                note = state.notes.trim().ifBlank { "Settlement" },
+                                dateTime = state.date
+                            )
+                        }
+                    }
                 }
 
                 _transactionUiState.update { it.copy(isLoading = false) }
@@ -549,11 +697,23 @@ constructor(
     fun updateTransactionAccount(
         account: AccountBalanceEntity?
     ) {
-        _transactionUiState.update { currentState -> 
+        _transactionUiState.update { currentState ->
+            val isTransfer = currentState.transactionType == TransactionType.TRANSFER
+            val autoLabel = if (isTransfer && (currentState.merchant.isBlank() || currentState.isTransferLabelAuto)) {
+                buildTransferLabel(account, currentState.targetAccount)
+            } else {
+                null
+            }
+            val sameAcc = isTransfer && account != null && account.id == currentState.targetAccount?.id
             currentState.copy(
                 selectedAccount = account,
-                currency = account?.currency ?: "INR"
-            ) 
+                currency = account?.currency ?: currentState.currency,
+                accountError = null,
+                targetAccountError = if (sameAcc) context.getString(R.string.err_accounts_different) else null,
+                merchant = autoLabel ?: currentState.merchant,
+                isTransferLabelAuto = if (autoLabel != null) true else currentState.isTransferLabelAuto,
+                merchantError = if (autoLabel != null) null else currentState.merchantError
+            )
         }
         updateTransferRateCalculation()
     }
@@ -561,8 +721,65 @@ constructor(
     fun updateTransactionTargetAccount(
         account: AccountBalanceEntity?
     ) {
-        _transactionUiState.update { currentState -> currentState.copy(targetAccount = account) }
+        _transactionUiState.update { currentState ->
+            val isTransfer = currentState.transactionType == TransactionType.TRANSFER
+            val autoLabel = if (isTransfer && (currentState.merchant.isBlank() || currentState.isTransferLabelAuto)) {
+                buildTransferLabel(currentState.selectedAccount, account)
+            } else {
+                null
+            }
+            val sameAcc = isTransfer && account != null && account.id == currentState.selectedAccount?.id
+            val nextCategory = if (isTransfer) {
+                if (account?.accountLast4 == "wallet") "Cash Withdrawal" else "Self Transfer"
+            } else {
+                currentState.category
+            }
+            currentState.copy(
+                targetAccount = account,
+                category = nextCategory,
+                targetAccountError = if (sameAcc) context.getString(R.string.err_accounts_different) else null,
+                merchant = autoLabel ?: currentState.merchant,
+                isTransferLabelAuto = if (autoLabel != null) true else currentState.isTransferLabelAuto,
+                merchantError = if (autoLabel != null) null else currentState.merchantError
+            )
+        }
         updateTransferRateCalculation()
+    }
+
+    fun swapTransferAccounts() {
+        _transactionUiState.update { currentState ->
+            val oldSource = currentState.selectedAccount
+            val oldTarget = currentState.targetAccount
+            val isTransfer = currentState.transactionType == TransactionType.TRANSFER
+            val autoLabel = if (isTransfer && (currentState.merchant.isBlank() || currentState.isTransferLabelAuto)) {
+                buildTransferLabel(oldTarget, oldSource)
+            } else {
+                null
+            }
+            currentState.copy(
+                selectedAccount = oldTarget,
+                targetAccount = oldSource,
+                currency = oldTarget?.currency ?: currentState.currency,
+                accountError = null,
+                targetAccountError = null,
+                merchant = autoLabel ?: currentState.merchant,
+                isTransferLabelAuto = if (autoLabel != null) true else currentState.isTransferLabelAuto
+            )
+        }
+        updateTransferRateCalculation()
+    }
+
+    private fun buildTransferLabel(
+        source: AccountBalanceEntity?,
+        target: AccountBalanceEntity?
+    ): String? {
+        if (source == null || target == null) return null
+        val isCashWithdrawal = target.isWallet || target.accountLast4.equals("wallet", ignoreCase = true)
+        return if (isCashWithdrawal) {
+            "Cash Withdrawal"
+        } else {
+            "${source.bankName} → ${target.bankName}"
+        }
     }
 
     private fun updateTransferRateCalculation() {
@@ -617,15 +834,109 @@ constructor(
         }
     }
 
+    fun updateTransactionPeople(personIds: Set<Long>) {
+        _transactionUiState.update { state ->
+            state.copy(
+                selectedPeopleIds = personIds,
+                debtTrackingMode = if (personIds.isEmpty()) DebtTrackingMode.NONE else state.debtTrackingMode,
+                settleWithPersonId = state.settleWithPersonId?.takeIf { it in personIds }
+            )
+        }
+    }
+
+    fun updateTransactionEventTags(tagIds: Set<Long>) {
+        _transactionUiState.update { it.copy(selectedEventTagIds = tagIds) }
+    }
+
+    fun updateDebtTrackingMode(mode: DebtTrackingMode) {
+        _transactionUiState.update { it.copy(debtTrackingMode = mode, settleWithPersonId = null) }
+    }
+
+    fun updateSettleWithPerson(personId: Long?) {
+        _transactionUiState.update {
+            it.copy(
+                settleWithPersonId = personId,
+                debtTrackingMode = if (personId != null) DebtTrackingMode.NONE else it.debtTrackingMode
+            )
+        }
+    }
+
+    fun quickCreateTag(name: String, type: TagType, onCreated: (TagEntity) -> Unit) {
+        viewModelScope.launch {
+            val tag = tagRepository.getOrCreateTag(name, type)
+            if (tag != null) onCreated(tag)
+        }
+    }
+
+    fun updateItemPeople(index: Int, personIds: Set<Long>) {
+        _transactionUiState.update { state ->
+            val updatedPeople = state.itemPeopleIds.toMutableMap()
+            updatedPeople[index] = personIds
+            val updatedDebt = state.itemDebtModes.toMutableMap()
+            if (personIds.isEmpty()) updatedDebt[index] = DebtTrackingMode.NONE
+            state.copy(itemPeopleIds = updatedPeople, itemDebtModes = updatedDebt)
+        }
+    }
+
+    fun updateItemEventTags(index: Int, tagIds: Set<Long>) {
+        _transactionUiState.update { state ->
+            val updated = state.itemEventTagIds.toMutableMap()
+            updated[index] = tagIds
+            state.copy(itemEventTagIds = updated)
+        }
+    }
+
+    fun updateItemDebtMode(index: Int, mode: DebtTrackingMode) {
+        _transactionUiState.update { state ->
+            val updated = state.itemDebtModes.toMutableMap()
+            updated[index] = mode
+            state.copy(itemDebtModes = updated)
+        }
+    }
+
+    private fun splitEqually(total: BigDecimal, ids: List<Long>): List<Pair<Long, BigDecimal>> {
+        if (ids.isEmpty()) return emptyList()
+        if (ids.size == 1) return listOf(ids.first() to total)
+        val count = BigDecimal(ids.size)
+        val baseShare = total.divide(count, 2, RoundingMode.DOWN)
+        val remainder = total - baseShare.multiply(count)
+        return ids.mapIndexed { idx, id ->
+            val amt = if (idx == 0) baseShare + remainder else baseShare
+            id to amt
+        }
+    }
+
     fun addTransactionItem() {
-        val currentItems = _transactionUiState.value.items
+        val state = _transactionUiState.value
+        val currentItems = state.items
+        val newIndex = currentItems.size
         val newItem = TransactionItemEntity(
             transactionId = 0,
             name = "",
             amount = BigDecimal.ZERO,
-            category = _transactionUiState.value.category
+            category = state.category
         )
-        _transactionUiState.update { it.copy(items = currentItems + newItem) }
+        // Copy parent tags/people down when splitting an already-tagged transaction
+        val newItemPeople = state.itemPeopleIds.toMutableMap()
+        val newItemTags = state.itemEventTagIds.toMutableMap()
+        val newItemDebt = state.itemDebtModes.toMutableMap()
+        if (state.selectedPeopleIds.isNotEmpty() && !newItemPeople.containsKey(newIndex)) {
+            newItemPeople[newIndex] = state.selectedPeopleIds
+        }
+        if (state.selectedEventTagIds.isNotEmpty() && !newItemTags.containsKey(newIndex)) {
+            newItemTags[newIndex] = state.selectedEventTagIds
+        }
+        if (state.debtTrackingMode != DebtTrackingMode.NONE && !newItemDebt.containsKey(newIndex)) {
+            newItemDebt[newIndex] = state.debtTrackingMode
+        }
+        _transactionUiState.update {
+            it.copy(
+                items = currentItems + newItem,
+                itemPeopleIds = newItemPeople,
+                itemEventTagIds = newItemTags,
+                itemDebtModes = newItemDebt
+            )
+        }
     }
 
     fun updateTransactionItem(index: Int, updatedItem: TransactionItemEntity) {
@@ -638,10 +949,26 @@ constructor(
     }
 
     fun removeTransactionItem(index: Int) {
-        val currentItems = _transactionUiState.value.items.toMutableList()
+        val state = _transactionUiState.value
+        val currentItems = state.items.toMutableList()
         if (index in currentItems.indices) {
             currentItems.removeAt(index)
-            _transactionUiState.update { it.copy(items = currentItems) }
+            fun <V> shiftDown(map: Map<Int, V>): Map<Int, V> = buildMap {
+                map.forEach { (k, v) ->
+                    when {
+                        k < index -> put(k, v)
+                        k > index -> put(k - 1, v)
+                    }
+                }
+            }
+            _transactionUiState.update {
+                it.copy(
+                    items = currentItems,
+                    itemPeopleIds = shiftDown(state.itemPeopleIds),
+                    itemEventTagIds = shiftDown(state.itemEventTagIds),
+                    itemDebtModes = shiftDown(state.itemDebtModes)
+                )
+            }
             recalculateTransactionTotalFromItems()
         }
     }
@@ -1142,26 +1469,7 @@ constructor(
                         throw Exception(context.getString(R.string.err_subscription_not_found))
                     }
                 } else {
-                    // Create new subscription
-                    val transactionDate = state.nextPaymentDate.atTime(LocalTime.now())
-                    
-                    addTransactionUseCase.execute(
-                        amount = amount,
-                        merchant = state.serviceName.trim(),
-                        category = state.category,
-                        subcategory = state.subcategory,
-                        type = TransactionType.EXPENSE, // Subscriptions are expenses
-                        date = transactionDate,
-                        notes = state.notes.takeIf { it.isNotBlank() },
-                        isRecurring = true, // It is part of a subscription
-                        bankName = state.selectedAccount?.bankName,
-                        accountLast4 = state.selectedAccount?.accountLast4,
-                        currency = state.currency,
-                        sourceAccountId = state.selectedAccount?.id,
-                        billingCycle = billingCycleToSave,
-                        createSubscription = false
-                    )
-
+                    // Create new subscription first so the initial transaction carries its subscriptionId
                     val actualNextPaymentDate = SubscriptionUtils.calculateNextPaymentDate(state.nextPaymentDate, billingCycleToSave)
                     Log.d("AddViewModel", "DEBUG_SUBSCRIPTION: fromDate=${state.nextPaymentDate}, billingCycle=$billingCycleToSave, today=${LocalDate.now()}, result=$actualNextPaymentDate")
 
@@ -1180,6 +1488,26 @@ constructor(
                             notes = state.notes.takeIf { it.isNotBlank() },
                             lastPaidDate = state.nextPaymentDate
                         )
+
+                    val transactionDate = state.nextPaymentDate.atTime(LocalTime.now())
+
+                    addTransactionUseCase.execute(
+                        amount = amount,
+                        merchant = state.serviceName.trim(),
+                        category = state.category,
+                        subcategory = state.subcategory,
+                        type = TransactionType.EXPENSE, // Subscriptions are expenses
+                        date = transactionDate,
+                        notes = state.notes.takeIf { it.isNotBlank() },
+                        isRecurring = true, // It is part of a subscription
+                        bankName = state.selectedAccount?.bankName,
+                        accountLast4 = state.selectedAccount?.accountLast4,
+                        currency = state.currency,
+                        sourceAccountId = state.selectedAccount?.id,
+                        billingCycle = billingCycleToSave,
+                        createSubscription = false,
+                        subscriptionId = subscriptionId
+                    )
 
                     Log.d("AddViewModel", "Subscription saved successfully with ID: $subscriptionId")
                 }
@@ -1237,14 +1565,17 @@ data class TransactionUiState(
     val transactionType: TransactionType = TransactionType.EXPENSE,
     val merchant: String = "",
     val merchantError: String? = null,
+    val isTransferLabelAuto: Boolean = false,
     val category: String = "Miscellaneous",
     val subcategory: String? = null,
     val categoryError: String? = null,
     val date: LocalDateTime = LocalDateTime.now(),
     val notes: String = "",
-    val isRecurring: Boolean = false,
     val selectedAccount: AccountBalanceEntity? = null,
     val targetAccount: AccountBalanceEntity? = null,
+    val hasAvailableAccounts: Boolean = false,
+    val accountError: String? = null,
+    val targetAccountError: String? = null,
     val currency: String = "INR",
     val transferExchangeRate: BigDecimal? = null,
     val targetAmount: BigDecimal? = null,
@@ -1252,18 +1583,40 @@ data class TransactionUiState(
     val isInitializing: Boolean = true,
     val isLoading: Boolean = false,
     val error: String? = null,
-    val items: List<TransactionItemEntity> = emptyList()
+    val items: List<TransactionItemEntity> = emptyList(),
+    val selectedPeopleIds: Set<Long> = emptySet(),
+    val selectedEventTagIds: Set<Long> = emptySet(),
+    val debtTrackingMode: DebtTrackingMode = DebtTrackingMode.NONE,
+    val settleWithPersonId: Long? = null,
+    val itemPeopleIds: Map<Int, Set<Long>> = emptyMap(),
+    val itemEventTagIds: Map<Int, Set<Long>> = emptyMap(),
+    val itemDebtModes: Map<Int, DebtTrackingMode> = emptyMap()
 ) {
     val isValid: Boolean
-        get() =
-            amount.isNotBlank() &&
-                    amount.toDoubleOrNull() != null &&
-                    amount.toDouble() > 0 &&
-                    merchant.isNotBlank() &&
-                    category.isNotBlank() &&
-                    amountError == null &&
-                    merchantError == null &&
-                    categoryError == null
+        get() {
+            val isTransfer = transactionType == TransactionType.TRANSFER
+            val parsedAmount = amount.toBigDecimalOrNull()
+            val hasPositiveAmount = parsedAmount != null && parsedAmount > BigDecimal.ZERO
+            val hasValidMerchant = merchant.trim().length >= 2
+            val hasValidAccounts = if (isTransfer) {
+                selectedAccount != null && targetAccount != null && selectedAccount.id != targetAccount.id
+            } else {
+                !hasAvailableAccounts || selectedAccount != null
+            }
+            val hasValidCategory = isTransfer || (category.isNotBlank() && categoryError == null)
+            val hasValidItems = items.isEmpty() || items.all {
+                it.amount > BigDecimal.ZERO && it.category.isNotBlank()
+            }
+            return hasPositiveAmount &&
+                hasValidMerchant &&
+                hasValidAccounts &&
+                hasValidCategory &&
+                hasValidItems &&
+                amountError == null &&
+                merchantError == null &&
+                accountError == null &&
+                targetAccountError == null
+        }
 }
 
 @Immutable

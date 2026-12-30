@@ -76,12 +76,29 @@ class BackupImporter @Inject constructor(
                 return@withContext ImportResult.Error("Incompatible backup version")
             }
 
-            val existingTxnCount = database.transactionDao().getTransactionCount().first()
-            val existingAccCount = database.accountBalanceDao().getAllBalances().first().size
-            val hasExistingData = (existingTxnCount > 0 || existingAccCount > 0)
+            val partnerId = p2pPreferences.getPartnerUserId()
+            val clusterId = p2pPreferences.getClusterId()
+            val isPaired = !partnerId.isNullOrBlank() || !clusterId.isNullOrBlank() || p2pPreferences.isCoupleTrackingEnabled()
             val currentDeviceId = p2pPreferences.getDeviceId()
+            val existingLocalTxnCount = database.transactionDao().getAllTransactionsIncludingDeleted().first()
+                .count {
+                    !it.isDeleted && com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                        ownerId = it.ownerId,
+                        myDeviceId = currentDeviceId,
+                        partnerDeviceId = partnerId
+                    )
+                }
+            val existingLocalAccCount = database.accountBalanceDao().getAllBalances().first()
+                .count {
+                    com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                        ownerId = it.ownerId,
+                        myDeviceId = currentDeviceId,
+                        partnerDeviceId = partnerId
+                    )
+                }
+            val hasExistingLocalData = (existingLocalTxnCount > 0 || existingLocalAccCount > 0)
 
-            val targetOwnerId: String = if (!hasExistingData) {
+            val targetOwnerId: String = if (!hasExistingLocalData && !isPaired) {
                 val backupOwnerId = backup.metadata.ownerId?.trim()?.ifBlank { null }
                     ?: findDominantOwnerId(backup)?.trim()?.ifBlank { null }
                 if (!backupOwnerId.isNullOrBlank()) {
@@ -92,10 +109,9 @@ class BackupImporter @Inject constructor(
                     currentDeviceId
                 }
             } else {
-                Log.d("BackupImporter", "Existing data present; retaining current device ID ($currentDeviceId) and applying to restoring records")
+                Log.d("BackupImporter", "Retaining current device ID ($currentDeviceId) for restored records")
                 currentDeviceId
             }
-            p2pPreferences.setInitialDataSeeded(false)
 
             // Import based on strategy
             val result = when (strategy) {
@@ -106,6 +122,12 @@ class BackupImporter @Inject constructor(
 
             // Run post-import migration to map NanoIDs and link legacy account transactions
             runPostImportMigrations()
+
+            if (result is ImportResult.Success &&
+                (strategy == ImportStrategy.REPLACE_ALL || result.importedTransactions > 0 || result.importedCategories > 0)
+            ) {
+                p2pPreferences.setInitialDataSeeded(false)
+            }
 
             result
         } catch (e: Exception) {
@@ -269,19 +291,63 @@ class BackupImporter @Inject constructor(
         return database.withTransaction {
             try {
                 val backupCategories = backup.database.categories ?: emptyList()
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerUserId()
+                val preservePartnerRows = !partnerId.isNullOrBlank() || p2pPreferences.isCoupleTrackingEnabled()
 
-                // Clear existing data
-                database.transactionDao().deleteAllTransactions()
-                database.cardDao().deleteAllCards()
-                database.accountBalanceDao().deleteAllBalances()
-                database.subscriptionDao().deleteAllSubscriptions()
+                // Clear existing local data (preserve paired partner data so Replace-All never wipes partner records)
+                if (preservePartnerRows) {
+                    val isLocal: (String) -> Boolean = { owner ->
+                        com.reddy.vittify.data.sync.model.isLocalOwnerRecord(owner, myDeviceId, partnerId)
+                    }
+                    val localTxIds = database.transactionDao().getAllTransactionsIncludingDeleted().first()
+                        .filter { isLocal(it.ownerId) }
+                        .map { it.id }
+                    localTxIds.chunked(500).forEach { chunk ->
+                        database.transactionDao().deleteTransactionsByIds(chunk)
+                    }
+                    database.cardDao().getAllCards().first()
+                        .filter { isLocal(it.ownerId) }
+                        .forEach { database.cardDao().deleteCard(it) }
+                    database.accountBalanceDao().getAllBalances().first()
+                        .filter { isLocal(it.ownerId) }
+                        .forEach { database.accountBalanceDao().deleteBalance(it) }
+                    database.subscriptionDao().getAllSubscriptions().first()
+                        .filter { isLocal(it.ownerId) }
+                        .forEach { database.subscriptionDao().deleteSubscription(it) }
+                    database.budgetDao().getAllBudgets().first()
+                        .filter { isLocal(it.ownerId) }
+                        .forEach { b ->
+                            database.budgetDao().deleteBudgetTagsForBudget(b.id)
+                            database.budgetDao().deleteScopeCategoriesForBudget(b.id)
+                            database.budgetDao().deleteCategoryLimitsForBudget(b.id)
+                            database.budgetDao().deleteBudget(b.id)
+                        }
+                    database.personLedgerDao().getAllEntriesSync()
+                        .filter { isLocal(it.ownerId) }
+                        .forEach { database.personLedgerDao().deleteEntryById(it.id) }
+                    database.tagDao().getAllTagsSync()
+                        .filter { isLocal(it.ownerId) }
+                        .forEach { database.tagDao().deleteTagById(it.id) }
+                } else {
+                    database.transactionDao().deleteAllTransactions()
+                    database.cardDao().deleteAllCards()
+                    database.accountBalanceDao().deleteAllBalances()
+                    database.subscriptionDao().deleteAllSubscriptions()
+                    database.budgetDao().deleteAllBudgets()
+                    database.transactionItemDao().deleteAllItems()
+                    database.personLedgerDao().deleteAllEntries()
+                    database.budgetDao().deleteAllBudgetTags()
+                    database.budgetDao().deleteAllScopeCategories()
+                    database.tagDao().deleteAllTransactionItemTags()
+                    database.tagDao().deleteAllTransactionTags()
+                    database.tagDao().deleteAllTags()
+                }
                 database.merchantMappingDao().deleteAllMappings()
                 database.unrecognizedSmsDao().purgeAll()
-                database.budgetDao().deleteAllBudgets()
                 database.ruleDao().deleteAllRules()
                 database.ruleApplicationDao().deleteAllApplications()
                 database.exchangeRateDao().deleteAllRates()
-                database.transactionItemDao().deleteAllItems()
 
                 val categoryIdMap = mutableMapOf<Long, Long>()
                 val validCategoryIds = mutableSetOf<Long>()
@@ -394,14 +460,41 @@ class BackupImporter @Inject constructor(
                     importedTransactions++
                 }
 
-                // Import transaction items only when parent transaction exists
+                // Import transaction items only when parent transaction exists (track oldItemId -> newItemId)
+                val itemIdMap = mutableMapOf<Long, Long>()
+                val validItemIds = mutableSetOf<Long>()
                 (backup.database.transactionItems ?: emptyList()).forEach { item ->
                     val sanitized = item.sanitize()
                     val resolvedTxId = transactionIdMap[sanitized.transactionId]
                         ?: sanitized.transactionId.takeIf { it in validTransactionIds }
                         ?: return@forEach
-                    database.transactionItemDao().insertItem(sanitized.copy(transactionId = resolvedTxId))
+                    val insertedItemId = database.transactionItemDao().insertItem(sanitized.copy(id = 0, transactionId = resolvedTxId))
+                    if (insertedItemId > 0L) {
+                        if (sanitized.id != 0L) itemIdMap[sanitized.id] = insertedItemId
+                        validItemIds.add(insertedItemId)
+                    }
                 }
+
+                // Import tags & people with old -> new ID remapping
+                val tagIdMap = importTagsWithMerge(
+                    tags = backup.database.tags ?: emptyList(),
+                    targetOwnerId = targetOwnerId
+                )
+
+                // Import transaction tags & split item tags
+                val txTagRefs = (backup.database.transactionTags ?: emptyList()).mapNotNull { ref ->
+                    val newTxId = transactionIdMap[ref.transactionId] ?: ref.transactionId.takeIf { it in validTransactionIds } ?: return@mapNotNull null
+                    val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                    TransactionTagEntity(newTxId, newTagId)
+                }
+                if (txTagRefs.isNotEmpty()) database.tagDao().insertTransactionTags(txTagRefs)
+
+                val itemTagRefs = (backup.database.transactionItemTags ?: emptyList()).mapNotNull { ref ->
+                    val newItemId = itemIdMap[ref.transactionItemId] ?: ref.transactionItemId.takeIf { it in validItemIds } ?: return@mapNotNull null
+                    val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                    TransactionItemTagEntity(newItemId, newTagId)
+                }
+                if (itemTagRefs.isNotEmpty()) database.tagDao().insertTransactionItemTags(itemTagRefs)
 
                 // Import subscriptions
                 (backup.database.subscriptions ?: emptyList()).forEach { subscription ->
@@ -423,12 +516,14 @@ class BackupImporter @Inject constructor(
                     database.exchangeRateDao().insertExchangeRate(rate.sanitize())
                 }
 
-                // Import budgets and track valid budget IDs for limits
+                // Import budgets and track valid budget IDs for limits (remap accountIds!)
                 val budgetIdMap = mutableMapOf<Long, Long>()
                 val validBudgetIds = mutableSetOf<Long>()
                 (backup.database.budgets ?: emptyList()).forEach { budget ->
-                    val sanitized = budget.sanitize().copy(ownerId = targetOwnerId)
-                    val rowId = database.budgetDao().insertBudget(sanitized)
+                    val sanitized = budget.sanitize()
+                    val remappedAccounts = sanitized.accountIds.map { ref -> accountIdMap[ref] ?: ref }
+                    val finalBudget = sanitized.copy(accountIds = remappedAccounts, ownerId = targetOwnerId)
+                    val rowId = database.budgetDao().insertBudget(finalBudget)
                     val finalBudgetId = if (rowId > 0L) rowId else sanitized.id
                     if (sanitized.id != 0L) budgetIdMap[sanitized.id] = finalBudgetId
                     validBudgetIds.add(finalBudgetId)
@@ -440,6 +535,30 @@ class BackupImporter @Inject constructor(
                         ?: return@forEach
                     database.budgetDao().insertCategoryLimit(limit.copy(budgetId = resolvedBudgetId))
                 }
+
+                // Import budget scope tags and categories
+                val budgetTagRefs = (backup.database.budgetTags ?: emptyList()).mapNotNull { ref ->
+                    val resolvedBudgetId = budgetIdMap[ref.budgetId] ?: ref.budgetId.takeIf { it in validBudgetIds } ?: return@mapNotNull null
+                    val resolvedTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+                    BudgetTagEntity(resolvedBudgetId, resolvedTagId)
+                }
+                if (budgetTagRefs.isNotEmpty()) database.budgetDao().insertBudgetTags(budgetTagRefs)
+
+                val budgetScopeCats = (backup.database.budgetScopeCategories ?: emptyList()).mapNotNull { scope ->
+                    val sanitized = scope.sanitize()
+                    val resolvedBudgetId = budgetIdMap[sanitized.budgetId] ?: sanitized.budgetId.takeIf { it in validBudgetIds } ?: return@mapNotNull null
+                    sanitized.copy(id = 0, budgetId = resolvedBudgetId)
+                }
+                if (budgetScopeCats.isNotEmpty()) database.budgetDao().insertScopeCategories(budgetScopeCats)
+
+                // Import person ledger entries (two-pass so settledEntryId remaps cleanly)
+                importPersonLedgerEntriesWithMerge(
+                    entries = backup.database.personLedgerEntries ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    transactionIdMap = transactionIdMap,
+                    itemIdMap = itemIdMap,
+                    targetOwnerId = targetOwnerId
+                )
 
                 // Import rules and rule applications only when both rule & transaction exist
                 val validRuleIds = mutableSetOf<String>()
@@ -495,13 +614,18 @@ class BackupImporter @Inject constructor(
             try {
                 // Build identity lookup maps — UUID takes priority, smsBody is the fallback
                 // for backups that pre-date the UUID column.
-                val existingTransactions = database.transactionDao()
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerUserId()
+                val localTransactions = database.transactionDao()
                     .getAllTransactionsIncludingDeleted().first()
-                val existingByUuid = existingTransactions
+                    .filter {
+                        com.reddy.vittify.data.sync.model.isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)
+                    }
+                val existingByUuid = localTransactions
                     .filter { it.uuid.isNotBlank() }
                     .associateBy { it.uuid }
-                val existingBySmsBody = existingTransactions
-                    .filter { !it.smsBody.isNullOrBlank() }
+                val existingBySmsBody = localTransactions
+                    .filter { !it.smsBody.isNullOrBlank() && it.smsBody != "[REDACTED]" }
                     .associateBy { it.smsBody!! }
 
                 val existingCategories = database.categoryDao()
@@ -550,6 +674,13 @@ class BackupImporter @Inject constructor(
                 importCardsWithMerge(backup.database.cards ?: emptyList(), targetOwnerId)
 
                 val accountsInDb = database.accountBalanceDao().getAllBalances().first()
+                    .filter {
+                        com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                            ownerId = it.ownerId,
+                            myDeviceId = myDeviceId,
+                            partnerDeviceId = partnerId
+                        )
+                    }
                 val accountsByLast4 = accountsInDb
                     .filter { it.accountLast4.isNotBlank() }
                     .groupBy { it.accountLast4 }
@@ -558,6 +689,7 @@ class BackupImporter @Inject constructor(
                 val transactionIdMap = mutableMapOf<Long, Long>()
                 val txnItemsActionMap = mutableMapOf<Long, Pair<Long, Boolean>>()
                 val newlyInsertedTxns = mutableListOf<TransactionEntity>()
+                val updatedTxnsForRecalc = mutableListOf<Pair<TransactionEntity, TransactionEntity>>()
 
                 // Import transactions — UUID-first identity, smsBody fallback
                 (backup.database.transactions ?: emptyList()).forEach { backupTxn ->
@@ -590,10 +722,10 @@ class BackupImporter @Inject constructor(
                         toAccountId = mappedToAccountId
                     )
 
-                    // Look up by UUID first (stable identity), then fall back to smsBody
+                    // Look up by UUID first (stable identity), then fall back to raw (non-redacted) smsBody
                     val existingTxn = when {
                         preparedTxn.uuid.isNotBlank() -> existingByUuid[preparedTxn.uuid]
-                        !preparedTxn.smsBody.isNullOrBlank() -> existingBySmsBody[preparedTxn.smsBody]
+                        !preparedTxn.smsBody.isNullOrBlank() && preparedTxn.smsBody != "[REDACTED]" -> existingBySmsBody[preparedTxn.smsBody]
                         else -> null
                     }
                     if (existingTxn == null) {
@@ -633,6 +765,7 @@ class BackupImporter @Inject constructor(
                             database.transactionDao().updateTransaction(updatedTxn)
                             database.transactionItemDao().deleteItemsForTransaction(existingTxn.id)
                             txnItemsActionMap[backupTxn.id] = existingTxn.id to true
+                            updatedTxnsForRecalc.add(existingTxn to updatedTxn)
                             importedTransactions++
                         } else {
                             // Even if not updating, ensure existingTxn gets accountId linked if it was missing
@@ -664,15 +797,50 @@ class BackupImporter @Inject constructor(
                         )
                     }
                 }
+                updatedTxnsForRecalc.forEach { (oldTxn, newTxn) ->
+                    val touchedAccounts = listOfNotNull(
+                        oldTxn.accountId, oldTxn.fromAccountId, oldTxn.toAccountId,
+                        newTxn.accountId, newTxn.fromAccountId, newTxn.toAccountId
+                    )
+                    if (touchedAccounts.any { it !in accountsWithBackupBalance }) {
+                        transactionBalanceService.get().updateTransaction(oldTxn, newTxn)
+                    }
+                }
 
                 // Import transaction items with re-parenting (skip orphans, never duplicate on skipped txns)
+                val itemIdMap = mutableMapOf<Long, Long>()
+                val refreshedTxIds = mutableSetOf<Long>()
                 (backup.database.transactionItems ?: emptyList()).forEach { item ->
                     val action = txnItemsActionMap[item.transactionId] ?: return@forEach
                     val (newTxId, shouldInsertItems) = action
                     if (newTxId != 0L && shouldInsertItems) {
-                        database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                        val newItemId = database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                        if (item.id != 0L && newItemId > 0L) itemIdMap[item.id] = newItemId
+                        refreshedTxIds.add(newTxId)
                     }
                 }
+
+                // Import tags & people (merge by ownerId + type + normalizedName)
+                val tagIdMap = importTagsWithMerge(backup.database.tags ?: emptyList(), targetOwnerId)
+
+                // Import transaction & item tags for newly inserted or updated transactions
+                importTransactionTagsWithMerge(
+                    txTags = backup.database.transactionTags ?: emptyList(),
+                    itemTags = backup.database.transactionItemTags ?: emptyList(),
+                    transactionIdMap = transactionIdMap,
+                    txnItemsActionMap = txnItemsActionMap,
+                    itemIdMap = itemIdMap,
+                    tagIdMap = tagIdMap
+                )
+
+                // Import person ledger entries
+                importPersonLedgerEntriesWithMerge(
+                    entries = backup.database.personLedgerEntries ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    transactionIdMap = transactionIdMap,
+                    itemIdMap = itemIdMap,
+                    targetOwnerId = targetOwnerId
+                )
 
                 // Import rules (merge by name/ID)
                 (backup.database.rules ?: emptyList()).forEach { rule ->
@@ -691,7 +859,14 @@ class BackupImporter @Inject constructor(
                 // Import other entities with duplicate checking
                 importSubscriptionsWithMerge(backup.database.subscriptions ?: emptyList(), targetOwnerId)
                 importMerchantMappingsWithMerge(backup.database.merchantMappings ?: emptyList())
-                importBudgetsWithMerge(backup.database.budgets ?: emptyList(), backup.database.budgetCategoryLimits ?: emptyList(), targetOwnerId)
+                importBudgetsWithMerge(
+                    budgets = backup.database.budgets ?: emptyList(),
+                    limits = backup.database.budgetCategoryLimits ?: emptyList(),
+                    budgetTags = backup.database.budgetTags ?: emptyList(),
+                    scopeCategories = backup.database.budgetScopeCategories ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    targetOwnerId = targetOwnerId
+                )
                 importWebhookProfilesWithMerge(backup.database.webhookProfiles ?: emptyList())
                 importExchangeRatesWithMerge(backup.database.exchangeRates ?: emptyList())
 
@@ -725,13 +900,18 @@ class BackupImporter @Inject constructor(
             try {
                 // Build identity lookup maps — UUID takes priority, smsBody is the fallback
                 // for backups that pre-date the UUID column.
-                val existingTransactions = database.transactionDao()
+                val myDeviceId = p2pPreferences.getDeviceId()
+                val partnerId = p2pPreferences.getPartnerUserId()
+                val localTransactions = database.transactionDao()
                     .getAllTransactionsIncludingDeleted().first()
-                val existingByUuid = existingTransactions
+                    .filter {
+                        com.reddy.vittify.data.sync.model.isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)
+                    }
+                val existingByUuid = localTransactions
                     .filter { it.uuid.isNotBlank() }
                     .associateBy { it.uuid }
-                val existingBySmsBody = existingTransactions
-                    .filter { !it.smsBody.isNullOrBlank() }
+                val existingBySmsBody = localTransactions
+                    .filter { !it.smsBody.isNullOrBlank() && it.smsBody != "[REDACTED]" }
                     .associateBy { it.smsBody!! }
 
                 val existingCategories = database.categoryDao()
@@ -795,6 +975,13 @@ class BackupImporter @Inject constructor(
                 }
 
                 val accountsInDb = database.accountBalanceDao().getAllBalances().first()
+                    .filter {
+                        com.reddy.vittify.data.sync.model.isLocalOwnerRecord(
+                            ownerId = it.ownerId,
+                            myDeviceId = myDeviceId,
+                            partnerDeviceId = partnerId
+                        )
+                    }
                 val accountsByLast4 = accountsInDb
                     .filter { it.accountLast4.isNotBlank() }
                     .groupBy { it.accountLast4 }
@@ -834,10 +1021,10 @@ class BackupImporter @Inject constructor(
                             toAccountId = mappedToAccountId
                         )
 
-                        // Look up by UUID first (stable identity), then fall back to smsBody
+                        // Look up by UUID first (stable identity), then fall back to non-redacted smsBody
                         val existingTxn = when {
                             preparedTxn.uuid.isNotBlank() -> existingByUuid[preparedTxn.uuid]
-                            !preparedTxn.smsBody.isNullOrBlank() -> existingBySmsBody[preparedTxn.smsBody]
+                            !preparedTxn.smsBody.isNullOrBlank() && preparedTxn.smsBody != "[REDACTED]" -> existingBySmsBody[preparedTxn.smsBody]
                             else -> null
                         }
                         if (existingTxn == null) {
@@ -897,19 +1084,49 @@ class BackupImporter @Inject constructor(
                         val needsBalanceUpdate = (primaryId != null && primaryId !in accountsWithBackupBalance) ||
                             (inserted.transactionType == TransactionType.TRANSFER && toId != null && toId !in accountsWithBackupBalance)
                         if (needsBalanceUpdate) {
-                            transactionBalanceService.get().applyTransaction(inserted, inserted.id)
+                            transactionBalanceService.get().applyTransaction(
+                                transaction = inserted,
+                                transactionId = inserted.id,
+                                skipAccounts = accountsWithBackupBalance
+                            )
                         }
                     }
                 }
 
+                val itemIdMap = mutableMapOf<Long, Long>()
                 if (filter.includeTransactionItems && filter.includeTransactions) {
                     (backup.database.transactionItems ?: emptyList()).forEach { item ->
                         val action = txnItemsActionMap[item.transactionId] ?: return@forEach
                         val (newTxId, shouldInsertItems) = action
                         if (newTxId != 0L && shouldInsertItems) {
-                            database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                            val newItemId = database.transactionItemDao().insertItem(item.sanitize().copy(id = 0, transactionId = newTxId))
+                            if (item.id != 0L && newItemId > 0L) itemIdMap[item.id] = newItemId
                         }
                     }
+                }
+
+                val tagIdMap = if (filter.includeTransactions || filter.includeBudgets || filter.includeCategories) {
+                    importTagsWithMerge(backup.database.tags ?: emptyList(), targetOwnerId)
+                } else {
+                    emptyMap()
+                }
+
+                if (filter.includeTransactions && tagIdMap.isNotEmpty()) {
+                    importTransactionTagsWithMerge(
+                        txTags = backup.database.transactionTags ?: emptyList(),
+                        itemTags = backup.database.transactionItemTags ?: emptyList(),
+                        transactionIdMap = transactionIdMap,
+                        txnItemsActionMap = txnItemsActionMap,
+                        itemIdMap = itemIdMap,
+                        tagIdMap = tagIdMap
+                    )
+                    importPersonLedgerEntriesWithMerge(
+                        entries = backup.database.personLedgerEntries ?: emptyList(),
+                        tagIdMap = tagIdMap,
+                        transactionIdMap = transactionIdMap,
+                        itemIdMap = itemIdMap,
+                        targetOwnerId = targetOwnerId
+                    )
                 }
 
                 if (filter.includeRules) {
@@ -935,7 +1152,14 @@ class BackupImporter @Inject constructor(
                     importMerchantMappingsWithMerge(backup.database.merchantMappings ?: emptyList())
                 }
                 if (filter.includeBudgets) {
-                    importBudgetsWithMerge(backup.database.budgets ?: emptyList(), backup.database.budgetCategoryLimits ?: emptyList(), targetOwnerId)
+                    importBudgetsWithMerge(
+                    budgets = backup.database.budgets ?: emptyList(),
+                    limits = backup.database.budgetCategoryLimits ?: emptyList(),
+                    budgetTags = backup.database.budgetTags ?: emptyList(),
+                    scopeCategories = backup.database.budgetScopeCategories ?: emptyList(),
+                    tagIdMap = tagIdMap,
+                    targetOwnerId = targetOwnerId
+                )
                 }
                 if (filter.includeWebhookProfiles) {
                     importWebhookProfilesWithMerge(backup.database.webhookProfiles ?: emptyList())
@@ -963,10 +1187,18 @@ class BackupImporter @Inject constructor(
      * Import cards with duplicate checking and merging.
      */
     private suspend fun importCardsWithMerge(cards: List<CardEntity>, targetOwnerId: String) {
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val localCards = database.cardDao().getAllCards().first().filter { card ->
+            card.ownerId == targetOwnerId ||
+                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(card.ownerId, myDeviceId, partnerId)
+        }
         cards.forEach { card ->
             val sanitizedCard = card.sanitize()
-            val existing = database.cardDao().getCard(sanitizedCard.bankName, sanitizedCard.cardLast4)
             val owner = targetOwnerId.ifBlank { sanitizedCard.ownerId }
+            val existing = localCards.firstOrNull {
+                it.bankName == sanitizedCard.bankName && it.cardLast4 == sanitizedCard.cardLast4
+            }
             if (existing == null) {
                 val newCard = sanitizedCard.copy(id = 0, ownerId = owner)
                 database.cardDao().insertCard(newCard)
@@ -991,6 +1223,14 @@ class BackupImporter @Inject constructor(
         accountsWithBackupBalance: MutableSet<String> = mutableSetOf()
     ): Map<String, String> {
         val accountIdMap = mutableMapOf<String, String>()
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val allBalances = database.accountBalanceDao().getAllBalances().first()
+        val localBalances = allBalances.filter { bal ->
+            bal.ownerId == targetOwnerId ||
+                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(bal.ownerId, myDeviceId, partnerId)
+        }
+        val allIds = allBalances.map { it.id }.toSet()
 
         balances
             .groupBy { it.bankName to it.accountLast4 }
@@ -998,12 +1238,17 @@ class BackupImporter @Inject constructor(
             .forEach { group ->
                 val latest = group.maxByOrNull { it.timestamp } ?: return@forEach
                 val sanitized = latest.sanitize()
-                val existing = database.accountBalanceDao().getLatestBalance(sanitized.bankName, sanitized.accountLast4)
-                    ?: (if (sanitized.id.isNotBlank()) database.accountBalanceDao().getAccountById(sanitized.id) else null)
+                val existing = localBalances.firstOrNull {
+                    it.bankName == sanitized.bankName && it.accountLast4 == sanitized.accountLast4
+                } ?: localBalances.firstOrNull { sanitized.id.isNotBlank() && it.id == sanitized.id }
 
                 val owner = targetOwnerId.ifBlank { sanitized.ownerId }
                 val finalId = if (existing == null) {
-                    val id = sanitized.id.ifBlank { com.reddy.vittify.utils.NanoId.generate() }
+                    val id = if (sanitized.id.isNotBlank() && sanitized.id !in allIds) {
+                        sanitized.id
+                    } else {
+                        com.reddy.vittify.utils.NanoId.generate()
+                    }
                     database.accountBalanceDao().insertBalance(sanitized.copy(id = id, ownerId = owner))
                     accountsWithBackupBalance.add(id)
                     id
@@ -1057,7 +1302,12 @@ class BackupImporter @Inject constructor(
         subscriptions: List<SubscriptionEntity>,
         targetOwnerId: String
     ) {
-        val existingSubscriptions = database.subscriptionDao().getAllSubscriptions().first()
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerUserId()
+        val existingSubscriptions = database.subscriptionDao().getAllSubscriptions().first().filter { sub ->
+            sub.ownerId == targetOwnerId ||
+                com.reddy.vittify.data.sync.model.isLocalOwnerRecord(sub.ownerId, myDeviceId, partnerId)
+        }
         val existingKeys = existingSubscriptions.map {
             "${it.merchantName.trim().lowercase()}_${normalizedAmountKey(it.amount)}"
         }.toSet()
@@ -1089,21 +1339,27 @@ class BackupImporter @Inject constructor(
     private suspend fun importBudgetsWithMerge(
         budgets: List<BudgetEntity>,
         limits: List<BudgetCategoryLimitEntity>,
+        budgetTags: List<BudgetTagEntity> = emptyList(),
+        scopeCategories: List<BudgetScopeCategoryEntity> = emptyList(),
+        tagIdMap: Map<Long, Long> = emptyMap(),
         targetOwnerId: String
     ) {
         val existingBudgets = database.budgetDao().getAllBudgets().first()
-        // Key by Name + Year + Month
-        val existingKeys = existingBudgets.map { "${it.name}_${it.year}_${it.month}" }.toSet()
+        // Key by Name + Year + Month + Owner so partner/device budgets with the same name never collide
+        val existingKeys = existingBudgets.map { existing ->
+            val owner = targetOwnerId.ifBlank { existing.ownerId }
+            "${existing.name}_${existing.year}_${existing.month}_${existing.ownerId.ifBlank { owner }}"
+        }.toSet()
 
-        // Map to track OldID -> NewID for limits
+        // Map to track OldID -> NewID for limits & scopes
         val idMap = mutableMapOf<Long, Long>()
 
         budgets.forEach { budget ->
             val sanitizedBudget = budget.sanitize()
-            val key = "${sanitizedBudget.name}_${sanitizedBudget.year}_${sanitizedBudget.month}"
+            val owner = targetOwnerId.ifBlank { sanitizedBudget.ownerId }
+            val key = "${sanitizedBudget.name}_${sanitizedBudget.year}_${sanitizedBudget.month}_$owner"
             if (!existingKeys.contains(key)) {
                 val oldId = sanitizedBudget.id
-                val owner = targetOwnerId.ifBlank { sanitizedBudget.ownerId }
                 val newBudget = sanitizedBudget.copy(id = 0, ownerId = owner)
                 val newId = database.budgetDao().insertBudget(newBudget)
 
@@ -1117,10 +1373,144 @@ class BackupImporter @Inject constructor(
         limits.forEach { limit ->
             val newBudgetId = idMap[limit.budgetId]
             if (newBudgetId != null) {
-                // Check if limit already exists for this budget?
-                // Since this is a NEW budget (checked above), limits naturally won't exist.
                 val newLimit = limit.copy(id = 0, budgetId = newBudgetId)
                 database.budgetDao().insertCategoryLimit(newLimit)
+            }
+        }
+
+        // Import budget scope tags and categories using remapped IDs
+        val mappedBudgetTags = budgetTags.mapNotNull { ref ->
+            val newBudgetId = idMap[ref.budgetId] ?: return@mapNotNull null
+            val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+            BudgetTagEntity(newBudgetId, newTagId)
+        }
+        if (mappedBudgetTags.isNotEmpty()) database.budgetDao().insertBudgetTags(mappedBudgetTags)
+
+        val mappedScopeCats = scopeCategories.mapNotNull { sc ->
+            val newBudgetId = idMap[sc.budgetId] ?: return@mapNotNull null
+            sc.sanitize().copy(id = 0, budgetId = newBudgetId)
+        }
+        if (mappedScopeCats.isNotEmpty()) database.budgetDao().insertScopeCategories(mappedScopeCats)
+    }
+
+    private suspend fun importTagsWithMerge(
+        tags: List<TagEntity>,
+        targetOwnerId: String
+    ): Map<Long, Long> {
+        val idMap = mutableMapOf<Long, Long>()
+        tags.forEach { rawTag ->
+            val tag = rawTag.sanitize()
+            if (tag.name.isBlank()) return@forEach
+            val owner = targetOwnerId.ifBlank { tag.ownerId }
+            val existing = database.tagDao().findTagByNaturalKey(owner, tag.type, tag.normalizedName)
+                ?: database.tagDao().findTagByNaturalKey("", tag.type, tag.normalizedName)
+            val resolvedId = if (existing == null) {
+                database.tagDao().insertTagReplace(tag.copy(id = 0, ownerId = owner))
+            } else {
+                if (tag.updatedAt.isAfter(existing.updatedAt)) {
+                    database.tagDao().updateTag(
+                        tag.copy(
+                            id = existing.id,
+                            ownerId = existing.ownerId.ifBlank { owner }
+                        )
+                    )
+                }
+                existing.id
+            }
+            if (rawTag.id != 0L && resolvedId > 0L) {
+                idMap[rawTag.id] = resolvedId
+            }
+        }
+        return idMap
+    }
+
+    private suspend fun importTransactionTagsWithMerge(
+        txTags: List<TransactionTagEntity>,
+        itemTags: List<TransactionItemTagEntity>,
+        transactionIdMap: Map<Long, Long>,
+        txnItemsActionMap: Map<Long, Pair<Long, Boolean>>,
+        itemIdMap: Map<Long, Long>,
+        tagIdMap: Map<Long, Long>
+    ) {
+        val txRefs = txTags.mapNotNull { ref ->
+            val action = txnItemsActionMap[ref.transactionId]
+            val newTxId = transactionIdMap[ref.transactionId] ?: return@mapNotNull null
+            if (action != null && !action.second) {
+                // Existing transaction was older/unchanged — only fill if currently untagged
+                if (database.tagDao().getTagIdsForTransactionSync(newTxId).isNotEmpty()) return@mapNotNull null
+            }
+            val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+            TransactionTagEntity(newTxId, newTagId)
+        }
+        if (txRefs.isNotEmpty()) database.tagDao().insertTransactionTags(txRefs)
+
+        val itemRefs = itemTags.mapNotNull { ref ->
+            val newItemId = itemIdMap[ref.transactionItemId] ?: return@mapNotNull null
+            val newTagId = tagIdMap[ref.tagId] ?: return@mapNotNull null
+            TransactionItemTagEntity(newItemId, newTagId)
+        }
+        if (itemRefs.isNotEmpty()) database.tagDao().insertTransactionItemTags(itemRefs)
+    }
+
+    private suspend fun importPersonLedgerEntriesWithMerge(
+        entries: List<PersonLedgerEntryEntity>,
+        tagIdMap: Map<Long, Long>,
+        transactionIdMap: Map<Long, Long>,
+        itemIdMap: Map<Long, Long>,
+        targetOwnerId: String
+    ) {
+        if (entries.isEmpty()) return
+        val entryIdMap = mutableMapOf<Long, Long>()
+        val pendingSettledLinks = mutableListOf<Pair<Long, Long>>()
+
+        entries.forEach { raw ->
+            val entry = raw.sanitize()
+            val newPersonId = tagIdMap[entry.personTagId] ?: return@forEach
+            val existing = database.personLedgerDao().getEntryByUuid(entry.uuid)
+            val newTxId = entry.transactionId?.let { transactionIdMap[it] }
+            val newItemId = entry.transactionItemId?.let { itemIdMap[it] }
+            val owner = targetOwnerId.ifBlank { entry.ownerId }
+
+            val finalId = if (existing == null) {
+                database.personLedgerDao().insertEntry(
+                    entry.copy(
+                        id = 0,
+                        personTagId = newPersonId,
+                        transactionId = newTxId,
+                        transactionItemId = newItemId,
+                        settledEntryId = null,
+                        ownerId = owner
+                    )
+                )
+            } else {
+                if (entry.updatedAt.isAfter(existing.updatedAt)) {
+                    database.personLedgerDao().updateEntry(
+                        entry.copy(
+                            id = existing.id,
+                            personTagId = newPersonId,
+                            transactionId = newTxId ?: existing.transactionId,
+                            transactionItemId = newItemId ?: existing.transactionItemId,
+                            settledEntryId = existing.settledEntryId,
+                            ownerId = existing.ownerId.ifBlank { owner }
+                        )
+                    )
+                }
+                existing.id
+            }
+            if (raw.id != 0L && finalId > 0L) {
+                entryIdMap[raw.id] = finalId
+            }
+            if (raw.settledEntryId != null && finalId > 0L) {
+                pendingSettledLinks.add(finalId to raw.settledEntryId)
+            }
+        }
+
+        // Second pass: wire settledEntryId links once all entries exist
+        pendingSettledLinks.forEach { (newEntryId, oldSettledId) ->
+            val resolvedTarget = entryIdMap[oldSettledId] ?: return@forEach
+            val entry = database.personLedgerDao().getEntryById(newEntryId) ?: return@forEach
+            if (entry.settledEntryId != resolvedTarget) {
+                database.personLedgerDao().updateEntry(entry.copy(settledEntryId = resolvedTarget))
             }
         }
     }
@@ -1362,52 +1752,62 @@ class BackupImporter @Inject constructor(
      */
     private suspend fun runPostImportMigrations() {
         val db = database.openHelper.writableDatabase
+        val myDeviceId = p2pPreferences.getDeviceId()
+        val partnerId = p2pPreferences.getPartnerUserId().orEmpty()
 
-        // 1. Fetch all account_balances
-        val balanceCursor = db.query("SELECT id, bank_name, account_last4 FROM account_balances")
-        val accounts = mutableListOf<Triple<String, String, String>>()
+        // 1. Fetch account_balances with owner_id
+        val balanceCursor = db.query("SELECT id, bank_name, account_last4, owner_id FROM account_balances")
+        data class AccMigrationInfo(val id: String, val bankName: String, val last4: String, val ownerId: String)
+        val accounts = mutableListOf<AccMigrationInfo>()
         while (balanceCursor.moveToNext()) {
             val id = balanceCursor.getString(0) ?: ""
             val bankName = balanceCursor.getString(1) ?: ""
             val accountLast4 = balanceCursor.getString(2) ?: ""
+            val ownerId = balanceCursor.getString(3) ?: ""
             if (id.isNotBlank() && bankName.isNotBlank() && accountLast4.isNotBlank()) {
-                accounts.add(Triple(id, bankName, accountLast4))
+                accounts.add(AccMigrationInfo(id, bankName, accountLast4, ownerId))
             }
         }
         balanceCursor.close()
 
-        // Only auto-link by account_last4 when it uniquely identifies a single account
-        val last4Counts = accounts.groupingBy { it.third }.eachCount()
+        // Only auto-link by account_last4 when it uniquely identifies a single local account
+        val localAccounts = accounts.filter {
+            com.reddy.vittify.data.sync.model.isLocalOwnerRecord(it.ownerId, myDeviceId, partnerId)
+        }
+        val localLast4Counts = localAccounts.groupingBy { it.last4 }.eachCount()
 
-        // 2. Link transactions to unambiguous account_balances
-        for ((id, _, accountLast4) in accounts) {
-            if ((last4Counts[accountLast4] ?: 0) != 1) continue
+        // 2. Link local transactions to unambiguous local account_balances
+        for (acc in localAccounts) {
+            if ((localLast4Counts[acc.last4] ?: 0) != 1) continue
+            val accountLast4 = acc.last4
+            val id = acc.id
+            val ownerPredicate = "(owner_id = '' OR owner_id = ? OR (? != '' AND owner_id != ?))"
             val useSuffixLike = accountLast4.length >= 4 && accountLast4.all { it.isDigit() }
             if (useSuffixLike) {
                 db.execSQL(
-                    "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND (from_account = ? OR from_account LIKE '%' || ?)",
-                    arrayOf<Any?>(id, accountLast4, accountLast4)
+                    "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND (from_account = ? OR from_account LIKE '%' || ?) AND $ownerPredicate",
+                    arrayOf<Any?>(id, accountLast4, accountLast4, myDeviceId, partnerId, partnerId)
                 )
                 db.execSQL(
-                    "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND (to_account = ? OR to_account LIKE '%' || ?)",
-                    arrayOf<Any?>(id, accountLast4, accountLast4)
+                    "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND (to_account = ? OR to_account LIKE '%' || ?) AND $ownerPredicate",
+                    arrayOf<Any?>(id, accountLast4, accountLast4, myDeviceId, partnerId, partnerId)
                 )
                 db.execSQL(
-                    "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR from_account LIKE '%' || ? OR to_account = ? OR to_account LIKE '%' || ?)",
-                    arrayOf<Any?>(id, accountLast4, accountLast4, accountLast4, accountLast4)
+                    "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR from_account LIKE '%' || ? OR to_account = ? OR to_account LIKE '%' || ?) AND $ownerPredicate",
+                    arrayOf<Any?>(id, accountLast4, accountLast4, accountLast4, accountLast4, myDeviceId, partnerId, partnerId)
                 )
             } else {
                 db.execSQL(
-                    "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND from_account = ?",
-                    arrayOf<Any?>(id, accountLast4)
+                    "UPDATE transactions SET from_account_id = ? WHERE (from_account_id IS NULL OR from_account_id = '') AND from_account = ? AND $ownerPredicate",
+                    arrayOf<Any?>(id, accountLast4, myDeviceId, partnerId, partnerId)
                 )
                 db.execSQL(
-                    "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND to_account = ?",
-                    arrayOf<Any?>(id, accountLast4)
+                    "UPDATE transactions SET to_account_id = ? WHERE (to_account_id IS NULL OR to_account_id = '') AND to_account = ? AND $ownerPredicate",
+                    arrayOf<Any?>(id, accountLast4, myDeviceId, partnerId, partnerId)
                 )
                 db.execSQL(
-                    "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR to_account = ?)",
-                    arrayOf<Any?>(id, accountLast4, accountLast4)
+                    "UPDATE transactions SET account_id = ? WHERE (account_id IS NULL OR account_id = '') AND (from_account = ? OR to_account = ?) AND $ownerPredicate",
+                    arrayOf<Any?>(id, accountLast4, accountLast4, myDeviceId, partnerId, partnerId)
                 )
             }
         }

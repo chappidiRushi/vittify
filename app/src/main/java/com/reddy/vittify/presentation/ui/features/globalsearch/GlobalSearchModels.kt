@@ -42,6 +42,7 @@ private val SEARCH_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPatte
 
 @Immutable
 data class GlobalSearchAccountUiItem(
+    val id: String = "",
     val bankName: String,
     val accountName: String?,
     val accountLast4: String,
@@ -49,6 +50,7 @@ data class GlobalSearchAccountUiItem(
     val iconName: String,
     val isCreditCard: Boolean,
     val isWallet: Boolean,
+    val ownerLabel: String? = null,
     val money: MoneyDisplay
 ) {
     val badgeTone: VittifyBadgeTone
@@ -59,7 +61,11 @@ data class GlobalSearchAccountUiItem(
         }
 
     companion object {
-        fun fromEntity(account: AccountBalanceEntity): GlobalSearchAccountUiItem = GlobalSearchAccountUiItem(
+        fun fromEntity(
+            account: AccountBalanceEntity,
+            ownerLabel: String? = null
+        ): GlobalSearchAccountUiItem = GlobalSearchAccountUiItem(
+            id = account.id,
             bankName = account.bankName,
             accountName = account.accountName,
             accountLast4 = account.accountLast4,
@@ -67,6 +73,7 @@ data class GlobalSearchAccountUiItem(
             iconName = account.iconName,
             isCreditCard = account.isCreditCard,
             isWallet = account.isWallet,
+            ownerLabel = ownerLabel,
             money = MoneyFormatter.format(
                 amount = account.balance,
                 currencyCode = account.currency,
@@ -273,9 +280,9 @@ object GlobalSearchIndex {
         ),
         GlobalSearchSettingItem(
             id = "couple_tracker",
-            title = "Couple Tracker",
+            title = "Partner Sync",
             subtitle = "Track joint spending and pair with your partner",
-            keywords = listOf("couple", "couple tracker", "partner", "wife", "husband", "pair", "qr pair", "household", "shared finances", "joint budget"),
+            keywords = listOf("couple", "couple tracker", "partner", "partner sync", "nearby devices", "device name", "auto-sync", "wife", "husband", "pair", "qr pair", "household", "shared finances", "joint budget"),
             iconVector = Icons.Rounded.People,
             badgeTone = VittifyBadgeTone.RED,
             destination = CoupleTracker,
@@ -468,18 +475,6 @@ object GlobalSearchIndex {
             parentSection = "Appearance",
             destination = Appearance(targetOptionId = "hide-pill-indicator"),
             deepLinkUri = "settings/appearance/hide-pill-indicator"
-        ),
-        GlobalSearchSettingItem(
-            id = "appearance_profile_switcher_footer",
-            title = "Footer Profile Switcher",
-            subtitle = "Show quick profile/couple switcher directly in footer",
-            keywords = listOf("profile switcher footer", "couple switcher", "footer profile", "avatar footer"),
-            iconVector = Icons.Rounded.Person,
-            badgeTone = VittifyBadgeTone.ORANGE,
-            targetSettingId = "appearance",
-            parentSection = "Appearance",
-            destination = Appearance(targetOptionId = "profile-switcher-footer"),
-            deepLinkUri = "settings/appearance/profile-switcher-footer"
         ),
         GlobalSearchSettingItem(
             id = "appearance_app_logo",
@@ -1014,9 +1009,9 @@ object GlobalSearchIndex {
         ),
         GlobalSearchPageItem(
             id = "couple_tracker",
-            title = "Couple Tracker",
-            subtitle = "Shared finances and partner spending mode",
-            keywords = listOf("couple", "partner", "couple tracker", "wife", "husband", "pair devices", "household", "shared finances"),
+            title = "Partner Sync",
+            subtitle = "Shared finances and nearby partner pairing",
+            keywords = listOf("couple", "partner", "partner sync", "nearby devices", "device name", "couple tracker", "wife", "husband", "pair devices", "household", "shared finances"),
             iconVector = Icons.Rounded.People,
             destination = CoupleTracker
         ),

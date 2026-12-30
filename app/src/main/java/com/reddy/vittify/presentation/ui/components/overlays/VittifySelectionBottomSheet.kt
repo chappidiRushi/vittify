@@ -318,7 +318,7 @@ fun <K> VittifySelectionBottomSheet(
                                 {
                                     Text(
                                         text = sub,
-                                        maxLines = 1,
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }

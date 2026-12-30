@@ -102,6 +102,11 @@ fun TransactionsFilterBottomSheet(
     val accountsFilter by viewModel.accountsFilter.collectAsStateWithLifecycle()
     val currenciesFilter by viewModel.currenciesFilter.collectAsStateWithLifecycle()
     val typeFilter by viewModel.transactionTypeFilter.collectAsStateWithLifecycle()
+    val peopleFilter by viewModel.peopleTagFilter.collectAsStateWithLifecycle()
+    val eventTagFilter by viewModel.eventTagFilter.collectAsStateWithLifecycle()
+    val allTags by viewModel.allTags.collectAsStateWithLifecycle()
+    val peopleOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.PERSON } }
+    val eventTagOptions = remember(allTags) { allTags.filter { it.type == com.reddy.vittify.data.database.entity.TagType.TAG } }
     val categoriesMap by viewModel.categories.collectAsStateWithLifecycle()
     val subcategoriesMap by viewModel.subcategories.collectAsStateWithLifecycle()
     val accountsMap by viewModel.accountsMap.collectAsStateWithLifecycle()
@@ -201,6 +206,75 @@ fun TransactionsFilterBottomSheet(
                 .padding(bottom = spacing.compact),
             verticalArrangement = Arrangement.spacedBy(spacing.tight)
         ) {
+            // 0. People & Tags (separate sections)
+            if (peopleOptions.isNotEmpty()) {
+                VittifyPlatter(
+                    containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+                    contentPadding = PaddingValues(spacing.compact)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                        VittifySectionHeader(
+                            title = "People",
+                            actionLabel = if (peopleFilter.isNotEmpty()) stringResource(R.string.clear) else null,
+                            onActionClick = viewModel::clearPeopleTagFilter
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                        ) {
+                            peopleOptions.forEach { person ->
+                                VittifyChip(
+                                    label = person.name,
+                                    variant = VittifyChipVariant.Filter,
+                                    selected = person.id in peopleFilter,
+                                    accentColor = com.reddy.vittify.presentation.ui.features.tags.parseTagColor(
+                                        person.color,
+                                        MaterialTheme.colorScheme.primary
+                                    ),
+                                    leadingContent = com.reddy.vittify.presentation.ui.features.tags.TagChipLeading(person),
+                                    onClick = { viewModel.togglePeopleTagFilter(person.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (eventTagOptions.isNotEmpty()) {
+                VittifyPlatter(
+                    containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
+                    contentPadding = PaddingValues(spacing.compact)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(spacing.tight)) {
+                        VittifySectionHeader(
+                            title = "Tags",
+                            actionLabel = if (eventTagFilter.isNotEmpty()) stringResource(R.string.clear) else null,
+                            onActionClick = viewModel::clearEventTagFilter
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(spacing.tight),
+                            verticalArrangement = Arrangement.spacedBy(spacing.micro)
+                        ) {
+                            eventTagOptions.forEach { tag ->
+                                VittifyChip(
+                                    label = tag.name,
+                                    variant = VittifyChipVariant.Filter,
+                                    selected = tag.id in eventTagFilter,
+                                    accentColor = com.reddy.vittify.presentation.ui.features.tags.parseTagColor(
+                                        tag.color,
+                                        colors.transfer
+                                    ),
+                                    leadingContent = com.reddy.vittify.presentation.ui.features.tags.TagChipLeading(tag),
+                                    onClick = { viewModel.toggleEventTagFilter(tag.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Transaction Type
             VittifyPlatter(
                 containerColor = VittifyTheme.platterColor(MaterialTheme.colorScheme.surfaceContainer),
