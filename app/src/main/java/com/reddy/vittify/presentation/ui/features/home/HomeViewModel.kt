@@ -886,6 +886,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    fun duplicateTransaction(transaction: TransactionEntity) {
+        viewModelScope.launch {
+            try {
+                transactionRepository.duplicateTransaction(transaction)
+            } catch (e: Exception) {
+                Log.e("HomeViewModel", "Failed to duplicate transaction", e)
+            }
+        }
+    }
+
     fun clearDeletedTransaction() {
         _deletedTransaction.value = null
     }
