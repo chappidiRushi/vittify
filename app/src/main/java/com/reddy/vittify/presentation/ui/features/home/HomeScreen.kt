@@ -499,7 +499,8 @@ fun HomeScreen(
                                 onViewAllClick = onNavigateToTransactions,
                                 onTransactionClick = onTransactionClick,
                                 onDeleteTransaction = homeViewModel::deleteTransaction,
-                                onHardDeleteTransaction = { transactionPendingHardDelete = it }
+                                onHardDeleteTransaction = { transactionPendingHardDelete = it },
+                                onDuplicateTransaction = homeViewModel::duplicateTransaction
                             )
                         }
 

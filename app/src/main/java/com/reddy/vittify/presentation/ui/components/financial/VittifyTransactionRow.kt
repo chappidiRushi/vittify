@@ -99,16 +99,19 @@ fun VittifyTransactionRow(
 
     val hasOverflowActions = !isSelectionMode && (onDuplicate != null || onDelete != null || onHardDelete != null || onReport != null)
     val resolvedShape = position?.let { shapes.forListPosition(it) } ?: shapes.platter
+    val swipeDeleteAction = onDelete ?: onHardDelete
 
     VittifySwipeableRow(
         modifier = modifier.fillMaxWidth(),
-        enabled = !isSelectionMode && (onDelete != null || onDuplicate != null),
+        enabled = !isSelectionMode && (swipeDeleteAction != null || onDuplicate != null),
         shape = resolvedShape,
-        onSwipeLeftDelete = onDelete,
+        onSwipeLeftDelete = swipeDeleteAction,
         onSwipeRightAction = onDuplicate,
-        swipeLeftLabel = "Archive",
-        swipeLeftIcon = Icons.Rounded.Archive,
-        archiveCountdownMillis = 3000L
+        swipeLeftLabel = "Delete",
+        swipeLeftIcon = Icons.Rounded.DeleteOutline,
+        swipeRightLabel = "Duplicate",
+        swipeRightIcon = Icons.Rounded.ContentCopy,
+        tapToExecute = true
     ) {
         VittifyListItem(
             position = position,
