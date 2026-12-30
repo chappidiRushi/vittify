@@ -82,8 +82,6 @@ import com.reddy.vittify.presentation.navigation.SyncSms
 import com.reddy.vittify.presentation.navigation.UnrecognizedSms
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySegmentedSwitcher
-import com.reddy.vittify.presentation.ui.components.buttons.VittifySwitcherStyle
 import com.reddy.vittify.presentation.ui.components.feedback.VittifySnackbarHost
 import com.reddy.vittify.presentation.ui.components.financial.VittifyProfileAvatar
 import com.reddy.vittify.presentation.ui.components.foundation.VittifyScreenScaffold
@@ -98,7 +96,8 @@ import com.reddy.vittify.data.database.entity.TransactionEntity
 import com.reddy.vittify.presentation.ui.components.overlays.VittifyMenuAction
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchResultsOverlay
 import com.reddy.vittify.presentation.ui.features.globalsearch.GlobalSearchViewModel
-import com.reddy.vittify.presentation.ui.features.sync.rememberCoupleSwitcherOptions
+import com.reddy.vittify.presentation.ui.features.sync.LedgerLensPill
+import com.reddy.vittify.presentation.ui.features.sync.LedgerLensState
 import com.reddy.vittify.presentation.ui.icons.Convertshape2
 import com.reddy.vittify.presentation.ui.icons.Iconax
 import com.reddy.vittify.presentation.ui.icons.Setting2
@@ -254,15 +253,33 @@ fun HomeScreen(
     val effectivePartnerName = remember(uiState.partnerName) {
         uiState.partnerName?.ifBlank { null }?.substringBefore(" ") ?: "Partner"
     }
-    val coupleOptions = rememberCoupleSwitcherOptions(
-        effectiveUserName = effectiveUserName,
-        effectivePartnerName = effectivePartnerName,
-        userProfileImageUri = uiState.profileImageUri,
-        userBackgroundColor = uiState.profileBackgroundColor,
-        partnerProfileImageUri = uiState.partnerProfileImageUri,
-        partnerBackgroundColor = uiState.partnerProfileBackgroundColor,
-        isPartnerOnline = uiState.isPartnerOnline
-    )
+    val homeLensState = remember(
+        uiState.isCoupleTrackingEnabled,
+        uiState.activeViewMode,
+        effectiveUserName,
+        effectivePartnerName,
+        uiState.profileImageUri,
+        uiState.profileBackgroundColor,
+        uiState.partnerProfileImageUri,
+        uiState.partnerProfileBackgroundColor,
+        uiState.isPartnerOnline
+    ) {
+        if (uiState.isCoupleTrackingEnabled) {
+            LedgerLensState(
+                activeViewMode = uiState.activeViewMode,
+                userName = effectiveUserName,
+                partnerName = effectivePartnerName,
+                userProfileImageUri = uiState.profileImageUri,
+                userBackgroundColor = uiState.profileBackgroundColor,
+                partnerProfileImageUri = uiState.partnerProfileImageUri,
+                partnerBackgroundColor = uiState.partnerProfileBackgroundColor,
+                isPartnerOnline = uiState.isPartnerOnline,
+                onSelectViewMode = homeViewModel::setViewMode
+            )
+        } else {
+            null
+        }
+    }
     val partnerStatusDotColor = if (uiState.isPartnerOnline) {
         VittifyTheme.colors.success
     } else {
@@ -326,7 +343,13 @@ fun HomeScreen(
                                     )
                                 }
                                 Text(
-                                    text = stringResource(resolveGreetingRes()),
+                                    text = when {
+                                        uiState.isCoupleTrackingEnabled && uiState.activeViewMode == ViewMode.COMBINED ->
+                                            "Combined • $effectiveUserName + $effectivePartnerName"
+                                        uiState.isCoupleTrackingEnabled && uiState.activeViewMode == ViewMode.PARTNER ->
+                                            "Viewing $effectivePartnerName's ledger"
+                                        else -> stringResource(resolveGreetingRes())
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -338,13 +361,8 @@ fun HomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(spacing.micro)
                             ) {
-                                if (uiState.isCoupleTrackingEnabled) {
-                                    VittifySegmentedSwitcher(
-                                        options = coupleOptions,
-                                        selected = uiState.activeViewMode,
-                                        onSelect = homeViewModel::setViewMode,
-                                        style = VittifySwitcherStyle.Compact
-                                    )
+                                homeLensState?.let { lensState ->
+                                    LedgerLensPill(state = lensState)
                                 }
                                 if (uiState.unreadUpdatesCount > 0) {
                                     VittifyIconButton(

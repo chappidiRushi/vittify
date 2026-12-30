@@ -42,6 +42,9 @@ import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.lerp
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButton
 import com.reddy.vittify.presentation.ui.components.buttons.VittifyIconButtonVariant
+import com.reddy.vittify.presentation.ui.features.sync.LedgerLensPill
+import com.reddy.vittify.presentation.ui.features.sync.LocalLedgerLensState
+import com.reddy.vittify.presentation.ui.features.sync.resolveIdentityLabel
 import com.reddy.vittify.presentation.ui.theme.tokens.VittifyTheme
 
 @Immutable
@@ -86,8 +89,16 @@ fun VittifyTopAppBar(
     modifier: Modifier = Modifier,
     scrollBehavior: TopAppBarScrollBehavior? = null
 ) {
+    val ledgerLens = LocalLedgerLensState.current
+    val spacing = VittifyTheme.spacing
+
     when (mode) {
         is VittifyTopBarMode.Standard -> {
+            val lensLabel = if (mode.subtitle.isNullOrBlank() && ledgerLens?.showIdentityStamp == true) {
+                ledgerLens.resolveIdentityLabel()
+            } else {
+                null
+            }
             TopAppBar(
                 modifier = modifier,
                 title = {
@@ -99,9 +110,10 @@ fun VittifyTopAppBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (!mode.subtitle.isNullOrBlank()) {
+                        val subtitleText = mode.subtitle?.takeIf { it.isNotBlank() } ?: lensLabel
+                        if (!subtitleText.isNullOrBlank()) {
                             Text(
-                                text = mode.subtitle,
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -122,6 +134,12 @@ fun VittifyTopAppBar(
                 },
                 actions = {
                     mode.actions?.invoke(this)
+                    if (ledgerLens != null && ledgerLens.showPill) {
+                        LedgerLensPill(
+                            state = ledgerLens,
+                            modifier = Modifier.padding(end = spacing.tight)
+                        )
+                    }
                 },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -132,6 +150,11 @@ fun VittifyTopAppBar(
         }
 
         is VittifyTopBarMode.CollapsingLarge -> {
+            val lensLabel = if (mode.subtitle.isNullOrBlank() && ledgerLens?.showIdentityStamp == true) {
+                ledgerLens.resolveIdentityLabel()
+            } else {
+                null
+            }
             LargeTopAppBar(
                 modifier = modifier,
                 title = {
@@ -142,9 +165,10 @@ fun VittifyTopAppBar(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (!mode.subtitle.isNullOrBlank()) {
+                        val subtitleText = mode.subtitle?.takeIf { it.isNotBlank() } ?: lensLabel
+                        if (!subtitleText.isNullOrBlank()) {
                             Text(
-                                text = mode.subtitle,
+                                text = subtitleText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -165,6 +189,12 @@ fun VittifyTopAppBar(
                 },
                 actions = {
                     mode.actions?.invoke(this)
+                    if (ledgerLens != null && ledgerLens.showPill) {
+                        LedgerLensPill(
+                            state = ledgerLens,
+                            modifier = Modifier.padding(end = spacing.tight)
+                        )
+                    }
                 },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(

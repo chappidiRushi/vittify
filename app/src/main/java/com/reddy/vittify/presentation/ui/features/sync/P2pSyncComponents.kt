@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.core.content.ContextCompat
 import com.reddy.vittify.R
-import com.reddy.vittify.data.sync.ViewMode
 import com.reddy.vittify.data.sync.model.DiscoveredNearbyDevice
 import com.reddy.vittify.data.sync.model.IncomingPairRequest
 import com.reddy.vittify.data.sync.model.OutgoingPairState
@@ -976,75 +975,6 @@ fun CoupleOverlapAvatars(
             modifier = Modifier
                 .offset(x = overlapOffset)
                 .border(sizes.borderThin, ringColor, shapes.pill)
-        )
-    }
-}
-
-@Composable
-fun rememberCoupleSwitcherOptions(
-    effectiveUserName: String,
-    effectivePartnerName: String,
-    userProfileImageUri: Uri?,
-    userBackgroundColor: Color,
-    partnerProfileImageUri: Uri?,
-    partnerBackgroundColor: Color,
-    isPartnerOnline: Boolean
-): ImmutableList<VittifySwitcherOption<ViewMode>> {
-    val sizes = VittifyTheme.sizes
-    val onlineDotColor = if (isPartnerOnline) {
-        VittifyTheme.colors.success
-    } else {
-        MaterialTheme.colorScheme.outline
-    }
-
-    return remember(
-        effectiveUserName,
-        effectivePartnerName,
-        userProfileImageUri,
-        userBackgroundColor,
-        partnerProfileImageUri,
-        partnerBackgroundColor,
-        onlineDotColor
-    ) {
-        persistentListOf(
-            VittifySwitcherOption(
-                value = ViewMode.PERSONAL,
-                label = effectiveUserName,
-                leadingContent = {
-                    VittifyProfileAvatar(
-                        profileImageUri = userProfileImageUri,
-                        backgroundColor = userBackgroundColor,
-                        size = sizes.avatarMicro,
-                        defaultAvatarRes = R.drawable.avatar_1
-                    )
-                }
-            ),
-            VittifySwitcherOption(
-                value = ViewMode.COMBINED,
-                label = "Both",
-                leadingContent = {
-                    CoupleOverlapAvatars(
-                        userProfileImageUri = userProfileImageUri,
-                        userBackgroundColor = userBackgroundColor,
-                        partnerProfileImageUri = partnerProfileImageUri,
-                        partnerBackgroundColor = partnerBackgroundColor,
-                        avatarSize = sizes.iconXxs
-                    )
-                }
-            ),
-            VittifySwitcherOption(
-                value = ViewMode.PARTNER,
-                label = effectivePartnerName,
-                statusDotColor = onlineDotColor,
-                leadingContent = {
-                    VittifyProfileAvatar(
-                        profileImageUri = partnerProfileImageUri,
-                        backgroundColor = partnerBackgroundColor,
-                        size = sizes.avatarMicro,
-                        defaultAvatarRes = R.drawable.avatar_2
-                    )
-                }
-            )
         )
     }
 }

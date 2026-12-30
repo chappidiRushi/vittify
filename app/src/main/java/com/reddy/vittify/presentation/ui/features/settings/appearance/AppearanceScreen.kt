@@ -136,7 +136,7 @@ fun AppearanceScreen(
     val bringIntoViewRequesters = remember {
         listOf(
             "dynamic-theme", "theme-mode", "amoled-black", "curated-palette", "custom-seed",
-            "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo", "global-search",
+            "navigation-style", "hide-nav-labels", "hide-pill-indicator", "app-logo", "global-search",
             "playful-animation", "background-effects", "app-font", "surface-geometry"
         ).associateWith { BringIntoViewRequester() }
     }
@@ -146,7 +146,7 @@ fun AppearanceScreen(
         targetOptionId?.let { rawId ->
             val id = com.reddy.vittify.presentation.navigation.SettingsDeepLink.normalizeOptionSlug("appearance", rawId)
             selectedTabIndex = when (id) {
-                "navigation-style", "hide-nav-labels", "hide-pill-indicator", "profile-switcher-footer", "app-logo", "global-search" -> 1
+                "navigation-style", "hide-nav-labels", "hide-pill-indicator", "app-logo", "global-search" -> 1
                 "playful-animation", "background-effects", "app-font", "surface-geometry" -> 2
                 else -> 0
             }
@@ -696,10 +696,10 @@ private fun NavigationAndIconsTab(
                 secondIcon = Icons.Rounded.Dock
             )
 
-            VittifyHorizontalDivider()
+            if (!isFloating) {
+                VittifyHorizontalDivider()
 
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
-                if (!isFloating) {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing.segmentedGap)) {
                     VittifyPreferenceSwitch(
                         modifier = Modifier.settingOptionHighlight(
                             id = "hide-nav-labels",
@@ -718,31 +718,15 @@ private fun NavigationAndIconsTab(
                             id = "hide-pill-indicator",
                             requester = bringIntoViewRequesters["hide-pill-indicator"],
                             highlightedId = highlightedOptionId,
-                            shape = shapes.forListPosition(ListItemPosition.Middle)
+                            shape = shapes.forListPosition(ListItemPosition.Bottom)
                         ),
                         title = stringResource(R.string.hide_pill_indicator),
                         subtitle = stringResource(R.string.hide_pill_indicator_desc),
                         checked = themeUiState.hidePillIndicator,
                         onCheckedChange = themeViewModel::updateHidePillIndicator,
-                        position = ListItemPosition.Middle
+                        position = ListItemPosition.Bottom
                     )
                 }
-
-                VittifyPreferenceSwitch(
-                    modifier = Modifier.settingOptionHighlight(
-                        id = "profile-switcher-footer",
-                        requester = bringIntoViewRequesters["profile-switcher-footer"],
-                        highlightedId = highlightedOptionId,
-                        shape = shapes.forListPosition(
-                            if (isFloating) ListItemPosition.Single else ListItemPosition.Bottom
-                        )
-                    ),
-                    title = stringResource(R.string.move_profile_switcher_to_footer),
-                    subtitle = stringResource(R.string.move_profile_switcher_to_footer_desc),
-                    checked = themeUiState.profileSwitcherInFooter,
-                    onCheckedChange = themeViewModel::updateProfileSwitcherInFooter,
-                    position = if (isFloating) ListItemPosition.Single else ListItemPosition.Bottom
-                )
             }
         }
 

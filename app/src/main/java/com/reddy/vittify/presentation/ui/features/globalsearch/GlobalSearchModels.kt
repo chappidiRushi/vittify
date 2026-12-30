@@ -477,18 +477,6 @@ object GlobalSearchIndex {
             deepLinkUri = "settings/appearance/hide-pill-indicator"
         ),
         GlobalSearchSettingItem(
-            id = "appearance_profile_switcher_footer",
-            title = "Footer Profile Switcher",
-            subtitle = "Show quick profile/couple switcher directly in footer",
-            keywords = listOf("profile switcher footer", "couple switcher", "footer profile", "avatar footer"),
-            iconVector = Icons.Rounded.Person,
-            badgeTone = VittifyBadgeTone.ORANGE,
-            targetSettingId = "appearance",
-            parentSection = "Appearance",
-            destination = Appearance(targetOptionId = "profile-switcher-footer"),
-            deepLinkUri = "settings/appearance/profile-switcher-footer"
-        ),
-        GlobalSearchSettingItem(
             id = "appearance_app_logo",
             title = "App Logo & Launcher Icon",
             subtitle = "Choose custom launcher icon and app logo styling",

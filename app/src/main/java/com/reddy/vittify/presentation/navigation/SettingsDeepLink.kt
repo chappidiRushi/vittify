@@ -233,7 +233,6 @@ object SettingsDeepLink {
                 "navigation-style", "floating-nav", "nav-style", "navigation-bar", "docked-nav" -> "navigation-style"
                 "hide-nav-labels", "nav-labels", "hide-labels" -> "hide-nav-labels"
                 "hide-pill-indicator", "pill-indicator", "hide-indicator" -> "hide-pill-indicator"
-                "profile-switcher-footer", "footer-profile", "footer-switcher" -> "profile-switcher-footer"
                 "app-logo", "app-icon", "launcher-icon", "logo", "icon" -> "app-logo"
                 "playful-animation", "playful-animations", "animations", "motion", "spring" -> "playful-animation"
                 "background-effects", "canvas-effects", "canvas", "particles" -> "background-effects"
